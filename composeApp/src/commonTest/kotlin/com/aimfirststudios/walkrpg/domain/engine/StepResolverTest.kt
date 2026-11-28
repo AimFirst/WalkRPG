@@ -1,11 +1,24 @@
 package com.aimfirststudios.walkrpg.domain.engine
 
+import com.aimfirststudios.walkrpg.domain.model.EquippedItem
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.Player
+import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
+import com.aimfirststudios.walkrpg.domain.model.PlayerSkill
+import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.StarterZone
+import com.aimfirststudios.walkrpg.domain.model.TribeBuilding
+import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.steps.MockStepSource
+import com.kinhearth.domain.catalog.BuildingType
+import com.kinhearth.domain.catalog.CraftRecipe
+import com.kinhearth.domain.catalog.CraftingCalculator
+import com.kinhearth.domain.catalog.EquipmentItem
+import com.kinhearth.domain.catalog.EquipmentSlot
+import com.kinhearth.domain.catalog.PetTreatItem
+import com.kinhearth.domain.catalog.SkillType
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -17,8 +30,6 @@ import kotlinx.coroutines.test.runTest
 class StepResolverTest {
 
     private fun basePlayer(
-        bootsTier: Int = 1,
-        weaponTier: Int = 1,
         level: Int = 1,
         xp: Long = 0L,
     ) = Player(
@@ -28,9 +39,19 @@ class StepResolverTest {
         level = level,
         xp = xp,
         lastStepSyncEpochMillis = 1_000L,
-        bootsTier = bootsTier,
-        weaponTier = weaponTier,
     )
+
+    private fun loadoutWith(vararg items: EquipmentItem): PlayerLoadout =
+        PlayerLoadout(
+            equipped = items.associate { item ->
+                item.slot to EquippedItem(
+                    playerId = "player-1",
+                    slot = item.slot,
+                    itemKey = item.id,
+                    enhanceLevel = 1,
+                )
+            }
+        )
 
     private fun starterEgg(remaining: Int = 2000) = Pet(
         id = "pet-1",
@@ -43,76 +64,144 @@ class StepResolverTest {
     )
 
     @Test
-    fun stepsPerActionFollowsBootsFormulaWithFloorOfTen() {
-        assertEquals(50, StepResolver.stepsPerAction(bootsTier = 1))
-        assertEquals(48, StepResolver.stepsPerAction(bootsTier = 2))
-        assertEquals(42, StepResolver.stepsPerAction(bootsTier = 5))
-        assertEquals(10, StepResolver.stepsPerAction(bootsTier = 21))
-        assertEquals(10, StepResolver.stepsPerAction(bootsTier = 35))
+    fun swiftleafBootsVsIronshodGreavesStatTradeoffs() {
+        val player = basePlayer()
+        val skills = PlayerSkillsMap.defaultFor(player.id)
+        val buildings = TribeBuildingsMap.defaultFor("tribe-1")
+
+        val swiftStats = PlayerStatsCalculator.compute(
+            player = player,
+            skills = skills,
+            loadout = loadoutWith(EquipmentItem.SwiftleafBoots),
+            tribeBuildings = buildings,
+        )
+        assertEquals(46, swiftStats.stepsPerAction)
+        assertEquals(1.10, swiftStats.berryYieldMultiplier, 0.0001)
+        assertEquals(10, swiftStats.baseDefense)
+
+        val greavesStats = PlayerStatsCalculator.compute(
+            player = player,
+            skills = skills,
+            loadout = loadoutWith(EquipmentItem.IronshodGreaves),
+            tribeBuildings = buildings,
+        )
+        assertEquals(50, greavesStats.stepsPerAction)
+        assertEquals(16, greavesStats.baseDefense)
+        assertEquals(20, greavesStats.effectiveDefenseInMonsterEncounter)
+        assertEquals(1.10, greavesStats.stoneYieldMultiplier, 0.0001)
     }
 
     @Test
-    fun resolvesActionsDropsAndPlayerXpInWhisperingWoods() {
+    fun weaponsApplyDistinctCritAndBeastDamageTradeoffs() {
+        val player = basePlayer()
+        val skills = PlayerSkillsMap.defaultFor(player.id)
+        val buildings = TribeBuildingsMap.defaultFor("tribe-1")
+
+        val clubStats = PlayerStatsCalculator.compute(
+            player = player,
+            skills = skills,
+            loadout = loadoutWith(EquipmentItem.OakClub),
+            tribeBuildings = buildings,
+        )
+        assertEquals(18, clubStats.effectiveAttack(StarterZone.WHISPERING_WOODS))
+        assertEquals(12, clubStats.baseDefense)
+        assertEquals(1.05, clubStats.woodYieldMultiplier, 0.0001)
+
+        val daggerStats = PlayerStatsCalculator.compute(
+            player = player,
+            skills = skills,
+            loadout = loadoutWith(EquipmentItem.FlintDagger),
+            tribeBuildings = buildings,
+        )
+        assertEquals(16, daggerStats.effectiveAttack(StarterZone.WHISPERING_WOODS))
+        assertEquals(0.20, daggerStats.critRareDropChance, 0.0001)
+
+        val sunfireStats = PlayerStatsCalculator.compute(
+            player = player,
+            skills = skills,
+            loadout = loadoutWith(EquipmentItem.SunfireBlade),
+            tribeBuildings = buildings,
+        )
+        // Base 10 + 14 Sunfire = 24; vs Forest/Swamp beasts (+40%) = 34; vs Quarry (non-beast) = 24
+        assertEquals(34, sunfireStats.effectiveAttack(StarterZone.WHISPERING_WOODS))
+        assertEquals(34, sunfireStats.effectiveAttack(StarterZone.MISTFEN_HOLLOW))
+        assertEquals(24, sunfireStats.effectiveAttack(StarterZone.MOSSY_QUARRY))
+    }
+
+    @Test
+    fun resolvesActionsUsageSkillXpAndLootInWhisperingWoods() {
         val resolver = StepResolver(random = Random(42))
-        val player = basePlayer(bootsTier = 1, weaponTier = 1)
+        val player = basePlayer()
 
         val result = resolver.resolve(
             stepDelta = 525L,
             zone = StarterZone.WHISPERING_WOODS,
             player = player,
+            playerSkills = PlayerSkillsMap.defaultFor(player.id),
+            loadout = loadoutWith(EquipmentItem.SwiftleafBoots),
+            tribeBuildings = TribeBuildingsMap.defaultFor("tribe-1"),
             activePartnerPet = null,
         )
 
-        assertEquals(50, result.stepsPerAction)
-        assertEquals(10, result.actionsResolved)
-        assertEquals(25L, result.remainderSteps)
-        assertEquals(150L, result.xpGained)
-        assertEquals(150L, result.updatedPlayer.xp)
-        assertEquals(2, result.updatedPlayer.level)
-        assertTrue(result.leveledUp)
-        assertEquals(10L, result.resourceDrops.values.sum())
+        assertEquals(46, result.stepsPerAction)
+        assertEquals(11, result.actionsResolved)
+        assertEquals(19L, result.remainderSteps)
+        assertTrue(result.xpGained >= 11L * StepResolver.BASE_XP_PER_ACTION)
+        assertEquals(result.xpGained, result.updatedPlayer.xp)
+        assertTrue(result.resourceDrops.values.sum() >= 11L)
         assertTrue(result.resourceDrops.keys.all { it in ItemKey.personalResources })
+        assertTrue((result.skillXpGained[SkillType.WOODCUTTING] ?: 0L) > 0L)
+        assertTrue((result.skillXpGained[SkillType.COMBAT] ?: 0L) > 0L)
     }
 
     @Test
-    fun mossyQuarryBiasesTowardRiverStoneOverLongWalk() {
+    fun mossyQuarryGrantsMiningXpAndMistfenGrantsHerbalismXp() {
         val resolver = StepResolver(random = Random(7))
-        val result = resolver.resolve(
+        val player = basePlayer()
+
+        val quarryResult = resolver.resolve(
             stepDelta = 5_000L,
             zone = StarterZone.MOSSY_QUARRY,
-            player = basePlayer(bootsTier = 1, weaponTier = 1),
-            activePartnerPet = null,
+            player = player,
         )
-
-        val stone = result.resourceDrops[ItemKey.RIVER_STONE] ?: 0L
-        val wood = result.resourceDrops[ItemKey.OAK_WOOD] ?: 0L
-        val berries = result.resourceDrops[ItemKey.SUNBERRY] ?: 0L
-        assertEquals(100, result.actionsResolved)
+        val stone = quarryResult.resourceDrops[ItemKey.RIVER_STONE] ?: 0L
+        val wood = quarryResult.resourceDrops[ItemKey.OAK_WOOD] ?: 0L
         assertTrue(stone > wood, "Expected Mossy Quarry to yield more stone ($stone) than wood ($wood)")
-        assertTrue(stone > berries, "Expected Mossy Quarry to yield more stone ($stone) than berries ($berries)")
+        assertTrue((quarryResult.skillXpGained[SkillType.MINING] ?: 0L) > (quarryResult.skillXpGained[SkillType.WOODCUTTING] ?: 0L))
+
+        val swampResult = resolver.resolve(
+            stepDelta = 5_000L,
+            zone = StarterZone.MISTFEN_HOLLOW,
+            player = player,
+        )
+        val berries = swampResult.resourceDrops[ItemKey.SUNBERRY] ?: 0L
+        assertTrue(berries > (swampResult.resourceDrops[ItemKey.RIVER_STONE] ?: 0L))
+        assertTrue((swampResult.skillXpGained[SkillType.HERBALISM] ?: 0L) > (swampResult.skillXpGained[SkillType.MINING] ?: 0L))
     }
 
     @Test
-    fun decrementsEggHatchStepsAndHatchesWithOverflowBondXp() {
+    fun decrementsEggHatchStepsGrantsBeastTamingXpAndRespectsSanctuaryBuffs() {
         val resolver = StepResolver(random = Random(11))
         val egg = starterEgg(remaining = 600)
+        val player = basePlayer()
 
         val firstWalk = resolver.resolve(
             stepDelta = 500L,
             zone = StarterZone.WHISPERING_WOODS,
-            player = basePlayer(),
+            player = player,
             activePartnerPet = egg,
         )
         val afterFirst = assertNotNull(firstWalk.petUpdate)
         assertFalse(afterFirst.didHatch)
         assertEquals(PetStage.EGG, afterFirst.updatedPet.stage)
         assertEquals(100, afterFirst.updatedPet.hatchStepsRemaining)
-        assertEquals(0L, afterFirst.updatedPet.bondXp)
+        assertEquals(20L, firstWalk.skillXpGained[SkillType.BEAST_TAMING])
 
         val secondWalk = resolver.resolve(
             stepDelta = 500L,
             zone = StarterZone.WHISPERING_WOODS,
             player = firstWalk.updatedPlayer,
+            playerSkills = firstWalk.updatedSkills,
             activePartnerPet = afterFirst.updatedPet,
         )
         val afterSecond = assertNotNull(secondWalk.petUpdate)
@@ -124,7 +213,7 @@ class StepResolverTest {
     }
 
     @Test
-    fun feedingSunberryAdvancesBondXpAndEvolvesStages() {
+    fun feedingTreatsAdvancesBondXpAndAppliesMultipliers() {
         val hatchling = Pet(
             id = "pet-2",
             originTribeId = "tribe-1",
@@ -135,10 +224,58 @@ class StepResolverTest {
             hatchStepsRemaining = 0,
         )
 
-        val feedResult = PetProgression.feedSunberry(hatchling)
+        val feedResult = PetProgression.feedTreat(
+            pet = hatchling,
+            treat = PetTreatItem.SunberryTart,
+            bondXpMultiplier = 1.20,
+        )
         assertTrue(feedResult.didEvolve)
         assertEquals(PetStage.JUVENILE, feedResult.updatedPet.stage)
-        assertEquals(1050L, feedResult.updatedPet.bondXp)
+        assertEquals(420L, feedResult.bondXpGained)
+        assertEquals(1320L, feedResult.updatedPet.bondXp)
+        assertEquals(35L, feedResult.beastTamingXpGained)
+    }
+
+    @Test
+    fun tribeBuildingsAndCraftingSkillReduceCraftDurationAndBoostStats() {
+        val player = basePlayer()
+        val skills = PlayerSkillsMap(
+            mapOf(
+                SkillType.WOODCUTTING to PlayerSkill(player.id, SkillType.WOODCUTTING, level = 5, xp = 1_000L),
+                SkillType.CRAFTING to PlayerSkill(player.id, SkillType.CRAFTING, level = 6, xp = 1_500L),
+                SkillType.BEAST_TAMING to PlayerSkill(player.id, SkillType.BEAST_TAMING, level = 4, xp = 600L),
+            )
+        )
+        val buildings = TribeBuildingsMap(
+            mapOf(
+                BuildingType.BLACKSMITH to TribeBuilding("tribe-1", BuildingType.BLACKSMITH, level = 4),
+                BuildingType.STOREHOUSE to TribeBuilding("tribe-1", BuildingType.STOREHOUSE, level = 3),
+                BuildingType.WATCHTOWER to TribeBuilding("tribe-1", BuildingType.WATCHTOWER, level = 4),
+                BuildingType.PET_SANCTUARY to TribeBuilding("tribe-1", BuildingType.PET_SANCTUARY, level = 3),
+            )
+        )
+
+        val stats = PlayerStatsCalculator.compute(
+            player = player,
+            skills = skills,
+            loadout = loadoutWith(EquipmentItem.PackweaverCloak, EquipmentItem.BeastcallerBell),
+            tribeBuildings = buildings,
+        )
+        // Wood: 1.0 + 0.20 (Woodcutting Lv.5) + 0.20 (Packweaver) + 0.12 (Storehouse Lv.3) = 1.52
+        assertEquals(1.52, stats.woodYieldMultiplier, 0.0001)
+        // Watchtower Lv.4: +9% rare drop
+        assertEquals(0.09, stats.critRareDropChance, 0.0001)
+        // Pet Sanctuary Lv.3 (+20% hatch, +16% bond) + Beastcaller Bell (+25%) + Beast-Taming Lv.4 (+15%)
+        assertEquals(1.56, stats.petBondMultiplier, 0.0001)
+        assertEquals(1.60, stats.petHatchSpeedMultiplier, 0.0001)
+
+        // Blacksmith Lv.4 (-18%) + Crafting Lv.6 (-20%) = -38% -> 0.62 * 105s = 65s
+        val craftDuration = CraftingCalculator.effectiveDurationSeconds(
+            recipe = CraftRecipe.CraftSunfireBlade,
+            craftingSkillLevel = 6,
+            stationBuildingLevel = 4,
+        )
+        assertEquals(65L, craftDuration)
     }
 
     @Test
@@ -152,18 +289,5 @@ class StepResolverTest {
         assertEquals(1_000L, drained)
         assertEquals(0L, mockSource.pendingSteps.value)
         assertEquals(0L, mockSource.getNewStepsSince(0L))
-    }
-
-    @Test
-    fun gearUpgradeCostsScaleAndImproveEfficiency() {
-        val bootsUpgrade = GearUpgradeCalculator.bootsUpgradeCost(currentTier = 1)
-        assertEquals(2, bootsUpgrade.toTier)
-        assertEquals(10L, bootsUpgrade.oakWoodCost)
-        assertEquals(6L, bootsUpgrade.riverStoneCost)
-
-        val weaponUpgrade = GearUpgradeCalculator.weaponUpgradeCost(currentTier = 2)
-        assertEquals(3, weaponUpgrade.toTier)
-        assertEquals(12L, weaponUpgrade.oakWoodCost)
-        assertEquals(20L, weaponUpgrade.riverStoneCost)
     }
 }

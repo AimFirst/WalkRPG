@@ -2,6 +2,9 @@ package com.aimfirststudios.walkrpg.domain.engine
 
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetStage
+import com.kinhearth.domain.catalog.PetTreatItem
+import kotlin.math.ceil
+import kotlin.math.roundToLong
 
 object PetProgression {
     const val STARTER_EGG_HATCH_STEPS: Int = 2000
@@ -19,7 +22,12 @@ object PetProgression {
     fun bondLevel(bondXp: Long): Int =
         1 + (bondXp.coerceAtLeast(0L) / BOND_XP_PER_BOND_LEVEL).toInt()
 
-    fun applyWalkSteps(pet: Pet, stepDelta: Long): PetStepUpdate {
+    fun applyWalkSteps(
+        pet: Pet,
+        stepDelta: Long,
+        hatchSpeedMultiplier: Double = 1.0,
+        bondXpMultiplier: Double = 1.0,
+    ): PetStepUpdate {
         if (stepDelta <= 0L) {
             return PetStepUpdate(
                 updatedPet = pet,
@@ -30,10 +38,15 @@ object PetProgression {
             )
         }
 
+        val safeHatchMult = hatchSpeedMultiplier.coerceAtLeast(1.0)
+        val safeBondMult = bondXpMultiplier.coerceAtLeast(1.0)
+
         if (pet.stage == PetStage.EGG) {
             val remainingBefore = pet.hatchStepsRemaining.coerceAtLeast(0)
-            if (stepDelta < remainingBefore) {
-                val applied = stepDelta.toInt()
+            val effectiveHatchProgress = (stepDelta.toDouble() * safeHatchMult).roundToLong()
+
+            if (effectiveHatchProgress < remainingBefore) {
+                val applied = effectiveHatchProgress.toInt()
                 return PetStepUpdate(
                     updatedPet = pet.copy(hatchStepsRemaining = remainingBefore - applied),
                     didHatch = false,
@@ -43,8 +56,11 @@ object PetProgression {
                 )
             }
 
-            val overflowSteps = (stepDelta - remainingBefore).coerceAtLeast(0L)
-            val newBondXp = pet.bondXp + overflowSteps
+            val rawStepsNeededToHatch = ceil(remainingBefore.toDouble() / safeHatchMult).toLong()
+                .coerceIn(0L, stepDelta)
+            val overflowRawSteps = (stepDelta - rawStepsNeededToHatch).coerceAtLeast(0L)
+            val overflowBondXp = (overflowRawSteps.toDouble() * safeBondMult).roundToLong()
+            val newBondXp = pet.bondXp + overflowBondXp
             val evolvedStage = stageForHatchedBondXp(newBondXp)
             val hatchedName = if (pet.name == "Mystery Egg") {
                 defaultHatchedNameForSpecies(pet.species)
@@ -60,12 +76,13 @@ object PetProgression {
                 ),
                 didHatch = true,
                 didEvolve = evolvedStage != PetStage.HATCHLING,
-                bondXpGained = overflowSteps,
+                bondXpGained = overflowBondXp,
                 hatchStepsApplied = remainingBefore,
             )
         }
 
-        val newBondXp = pet.bondXp + stepDelta
+        val gainedBondXp = (stepDelta.toDouble() * safeBondMult).roundToLong()
+        val newBondXp = pet.bondXp + gainedBondXp
         val nextStage = stageForHatchedBondXp(newBondXp)
         return PetStepUpdate(
             updatedPet = pet.copy(
@@ -75,26 +92,35 @@ object PetProgression {
             ),
             didHatch = false,
             didEvolve = nextStage != pet.stage,
-            bondXpGained = stepDelta,
+            bondXpGained = gainedBondXp,
             hatchStepsApplied = 0,
         )
     }
 
-    fun feedSunberry(pet: Pet): PetFeedResult {
+    fun feedTreat(
+        pet: Pet,
+        treat: PetTreatItem,
+        bondXpMultiplier: Double = 1.0,
+    ): PetFeedResult {
         require(pet.stage != PetStage.EGG) {
-            "Walk ${pet.hatchStepsRemaining} more steps to hatch this egg before feeding Sunberries."
+            "Walk ${pet.hatchStepsRemaining} more steps to hatch this egg before feeding treats."
         }
-        val newBondXp = pet.bondXp + SUNBERRY_BOND_XP
+        val gainedBondXp = (treat.baseBondXp.toDouble() * bondXpMultiplier.coerceAtLeast(1.0)).roundToLong()
+        val newBondXp = pet.bondXp + gainedBondXp
         val nextStage = stageForHatchedBondXp(newBondXp)
         return PetFeedResult(
             updatedPet = pet.copy(
                 stage = nextStage,
                 bondXp = newBondXp,
             ),
-            bondXpGained = SUNBERRY_BOND_XP,
+            bondXpGained = gainedBondXp,
+            beastTamingXpGained = treat.beastTamingXp,
             didEvolve = nextStage != pet.stage,
         )
     }
+
+    fun feedSunberry(pet: Pet, bondXpMultiplier: Double = 1.0): PetFeedResult =
+        feedTreat(pet = pet, treat = PetTreatItem.RawSunberry, bondXpMultiplier = bondXpMultiplier)
 
     private fun defaultHatchedNameForSpecies(species: String): String = when (species.lowercase()) {
         "mosskit", "moss_fox" -> "Bramble"
@@ -114,5 +140,6 @@ data class PetStepUpdate(
 data class PetFeedResult(
     val updatedPet: Pet,
     val bondXpGained: Long,
+    val beastTamingXpGained: Long,
     val didEvolve: Boolean,
 )

@@ -7,13 +7,15 @@ import com.aimfirststudios.walkrpg.data.local.InMemorySandboxBackend
 import com.aimfirststudios.walkrpg.data.supabase.SupabaseAuthRepository
 import com.aimfirststudios.walkrpg.data.supabase.SupabaseClientFactory
 import com.aimfirststudios.walkrpg.data.supabase.SupabaseKinhearthRepository
-import com.aimfirststudios.walkrpg.domain.engine.GearUpgradeCalculator
 import com.aimfirststudios.walkrpg.domain.engine.PetProgression
+import com.aimfirststudios.walkrpg.domain.engine.PlayerStatsCalculator
 import com.aimfirststudios.walkrpg.domain.engine.StepResolver
-import com.aimfirststudios.walkrpg.domain.model.GearSlot
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.PetStage
+import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
+import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.StarterZone
+import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.repository.AuthRepository
 import com.aimfirststudios.walkrpg.domain.repository.AuthSessionState
 import com.aimfirststudios.walkrpg.domain.repository.KinhearthRepository
@@ -24,6 +26,17 @@ import com.aimfirststudios.walkrpg.domain.steps.HealthSensorState
 import com.aimfirststudios.walkrpg.domain.steps.MockStepSource
 import com.aimfirststudios.walkrpg.domain.steps.PlatformStepBridge
 import com.aimfirststudios.walkrpg.domain.steps.StepSource
+import com.kinhearth.domain.catalog.BuildingCatalog
+import com.kinhearth.domain.catalog.BuildingType
+import com.kinhearth.domain.catalog.ConsumableCatalog
+import com.kinhearth.domain.catalog.CraftingCalculator
+import com.kinhearth.domain.catalog.EquipmentCatalog
+import com.kinhearth.domain.catalog.EquipmentSlot
+import com.kinhearth.domain.catalog.PetTreatItem
+import com.kinhearth.domain.catalog.RecipeCatalog
+import com.kinhearth.domain.catalog.SkillType
+import kotlin.time.Clock
+import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -139,9 +152,13 @@ class KinhearthViewModel(
                                 isLocalSandboxMode = isSandbox,
                                 isBusy = false,
                                 player = null,
+                                playerSkills = PlayerSkillsMap(),
+                                playerLoadout = PlayerLoadout.empty(),
                                 activeTribe = null,
                                 tribes = emptyList(),
+                                tribeBuildings = TribeBuildingsMap(),
                                 tribePets = emptyList(),
+                                activeCraftingJobs = emptyList(),
                             )
                         }
                     }
@@ -320,6 +337,9 @@ class KinhearthViewModel(
                 stepDelta = stepDelta,
                 zone = state.selectedZone,
                 player = player,
+                playerSkills = state.playerSkills,
+                loadout = state.playerLoadout,
+                tribeBuildings = state.tribeBuildings,
                 activePartnerPet = state.activePartnerPet,
             )
 
@@ -369,6 +389,9 @@ class KinhearthViewModel(
                         leveledUpTo = resolution.updatedPlayer.level.takeIf { resolution.leveledUp },
                         drops = resolution.resourceDrops,
                         petHeadline = petHeadline,
+                        monstersDefeated = resolution.monstersDefeated,
+                        skillXpGained = resolution.skillXpGained,
+                        leveledUpSkills = resolution.leveledUpSkills,
                     ),
                     companionReaction = reaction,
                     companionReactionCount = current.companionReactionCount + 1,
@@ -387,11 +410,13 @@ class KinhearthViewModel(
         }
     }
 
-    fun feedActivePartnerSunberry() {
+    fun feedActivePartnerTreat(treatId: String = PetTreatItem.RawSunberry.id) {
         val state = _uiState.value
         val player = state.player ?: return
         val tribe = state.activeTribe ?: return
         val partner = state.activePartnerPet
+        val treat = ConsumableCatalog.byId(treatId) ?: return
+
         if (partner == null) {
             _uiState.update { it.copy(errorMessage = "Equip a Tribe companion first before feeding treats.") }
             return
@@ -399,31 +424,51 @@ class KinhearthViewModel(
         if (partner.isEgg) {
             _uiState.update {
                 it.copy(
-                    errorMessage = "Walk ${partner.hatchStepsRemaining} more steps to hatch this egg before feeding Sunberries!",
+                    errorMessage = "Walk ${partner.hatchStepsRemaining} more steps to hatch this egg before feeding treats!",
                 )
             }
             return
         }
-        val sunberries = state.personalInventory.quantityOf(ItemKey.SUNBERRY)
-        if (sunberries < 1L) {
+        val ownedCount = state.personalInventory.quantityOf(treat.id)
+        if (ownedCount < 1L) {
             _uiState.update {
-                it.copy(errorMessage = "You need at least 1 Sunberry from Whispering Woods or Mossy Quarry.")
+                it.copy(errorMessage = "You need at least 1 ${treat.displayName} in your pack.")
             }
             return
         }
 
+        val stats = PlayerStatsCalculator.compute(
+            player = player,
+            skills = state.playerSkills,
+            loadout = state.playerLoadout,
+            tribeBuildings = state.tribeBuildings,
+        )
+        val treatMultiplier = stats.petBondMultiplier + stats.alchemyTreatBonusPct
+        val feedResult = PetProgression.feedTreat(
+            pet = partner,
+            treat = treat,
+            bondXpMultiplier = treatMultiplier,
+        )
+        val updatedSkills = state.playerSkills.withAddedXp(
+            playerId = player.id,
+            skill = SkillType.BEAST_TAMING,
+            xpDelta = feedResult.beastTamingXpGained,
+        )
+        val updatedBeastSkill = updatedSkills.skillOf(player.id, SkillType.BEAST_TAMING)
+
         runGuarded {
-            val feedResult = PetProgression.feedSunberry(partner)
-            activeGameRepository.feedPetSunberry(
+            activeGameRepository.feedPetTreat(
                 playerId = player.id,
-                updatedSunberryCount = sunberries - 1L,
+                treatItemId = treat.id,
+                updatedTreatCount = ownedCount - 1L,
                 updatedPet = feedResult.updatedPet,
+                updatedBeastTamingSkill = updatedBeastSkill,
             )
             refreshSnapshot(preferredTribeId = tribe.id)
             val headline = if (feedResult.didEvolve) {
-                "${feedResult.updatedPet.name} loved the Sunberry and evolved into ${feedResult.updatedPet.stage.displayName}!"
+                "${feedResult.updatedPet.name} loved the ${treat.displayName} and evolved into ${feedResult.updatedPet.stage.displayName}!"
             } else {
-                "Fed 1 Sunberry to ${feedResult.updatedPet.name} (+${feedResult.bondXpGained} Bond XP)!"
+                "Fed ${treat.displayName} to ${feedResult.updatedPet.name} (+${feedResult.bondXpGained} Bond XP, +${feedResult.beastTamingXpGained} Beast-Taming XP)!"
             }
             _uiState.update { current ->
                 current.copy(
@@ -463,42 +508,168 @@ class KinhearthViewModel(
         }
     }
 
-    fun upgradeGear(slot: GearSlot) {
+    fun equipGearItem(itemKey: String) {
         val state = _uiState.value
         val player = state.player ?: return
-        val tribe = state.activeTribe ?: return
-
-        val upgrade = when (slot) {
-            GearSlot.BOOTS -> GearUpgradeCalculator.bootsUpgradeCost(player.bootsTier)
-            GearSlot.WEAPON -> GearUpgradeCalculator.weaponUpgradeCost(player.weaponTier)
+        val item = EquipmentCatalog.byId(itemKey) ?: return
+        if (state.personalInventory.quantityOf(item.id) <= 0L) {
+            _uiState.update {
+                it.copy(errorMessage = "Craft ${item.displayName} in the Forge before equipping it.")
+            }
+            return
         }
 
-        if (!state.personalInventory.canAfford(upgrade.costs)) {
+        runGuarded {
+            activeGameRepository.equipItem(
+                playerId = player.id,
+                slot = item.slot,
+                itemKey = item.id,
+            )
+            refreshSnapshot(preferredTribeId = state.activeTribe?.id)
+            _uiState.update {
+                it.copy(statusMessage = "Equipped ${item.displayName} in ${item.slot.displayName} slot!")
+            }
+        }
+    }
+
+    fun unequipGearSlot(slot: EquipmentSlot) {
+        val state = _uiState.value
+        val player = state.player ?: return
+        if (state.playerLoadout.equippedEntry(slot) == null) return
+
+        runGuarded {
+            activeGameRepository.unequipSlot(playerId = player.id, slot = slot)
+            refreshSnapshot(preferredTribeId = state.activeTribe?.id)
+            _uiState.update {
+                it.copy(statusMessage = "Unequipped ${slot.displayName} slot.")
+            }
+        }
+    }
+
+    @OptIn(ExperimentalTime::class)
+    fun startCraft(recipeId: String) {
+        val state = _uiState.value
+        val player = state.player ?: return
+        val recipe = RecipeCatalog.byId(recipeId) ?: return
+        val buildingLevel = state.tribeBuildings.levelOf(recipe.station.buildingType)
+
+        if (buildingLevel < recipe.requiredBuildingLevel) {
             _uiState.update {
                 it.copy(
-                    errorMessage = "Need ${upgrade.oakWoodCost} Oak Wood and ${upgrade.riverStoneCost} River Stone to forge Tier ${upgrade.toTier} ${slot.displayName}.",
+                    errorMessage = "Requires ${recipe.station.displayName} Lv. ${recipe.requiredBuildingLevel} (currently Lv. $buildingLevel).",
                 )
             }
             return
         }
 
-        val updatedInventory = state.personalInventory
-            .withDelta(ItemKey.OAK_WOOD, -upgrade.oakWoodCost)
-            .withDelta(ItemKey.RIVER_STONE, -upgrade.riverStoneCost)
+        if (!state.personalInventory.canAfford(recipe.materialCosts)) {
+            _uiState.update {
+                it.copy(errorMessage = "Insufficient personal materials to craft ${recipe.displayName}.")
+            }
+            return
+        }
 
-        val nextBoots = if (slot == GearSlot.BOOTS) upgrade.toTier else player.bootsTier
-        val nextWeapon = if (slot == GearSlot.WEAPON) upgrade.toTier else player.weaponTier
+        val updatedInventory = recipe.materialCosts.entries.fold(state.personalInventory) { inv, (key, cost) ->
+            inv.withDelta(key, -cost)
+        }
+        val effectiveSeconds = CraftingCalculator.effectiveDurationSeconds(
+            recipe = recipe,
+            craftingSkillLevel = state.playerSkills.levelOf(SkillType.CRAFTING),
+            stationBuildingLevel = buildingLevel,
+        )
+        val startedAt = Clock.System.now().toEpochMilliseconds()
+        val finishesAt = startedAt + (effectiveSeconds * 1000L)
 
         runGuarded {
-            activeGameRepository.upgradePlayerGear(
-                player = player,
+            activeGameRepository.startCraftingJob(
+                playerId = player.id,
+                recipeKey = recipe.id,
                 updatedPersonalInventory = updatedInventory,
-                updatedBootsTier = nextBoots,
-                updatedWeaponTier = nextWeapon,
+                spentItemKeys = recipe.materialCosts.keys,
+                startedAtEpochMillis = startedAt,
+                finishesAtEpochMillis = finishesAt,
+            )
+            refreshSnapshot(preferredTribeId = state.activeTribe?.id)
+            _uiState.update {
+                it.copy(
+                    statusMessage = "Started crafting ${recipe.displayName} (${CraftingCalculator.formatCountdown(effectiveSeconds)})!",
+                )
+            }
+        }
+    }
+
+    @OptIn(ExperimentalTime::class)
+    fun claimCraft(jobId: String) {
+        val state = _uiState.value
+        val player = state.player ?: return
+        val job = state.activeCraftingJobs.firstOrNull { it.id == jobId } ?: return
+        val recipe = RecipeCatalog.byId(job.recipeKey) ?: return
+        val nowMillis = Clock.System.now().toEpochMilliseconds()
+        if (!job.isReadyAt(nowMillis)) {
+            val remaining = CraftingCalculator.formatCountdown(job.remainingSecondsAt(nowMillis))
+            _uiState.update {
+                it.copy(errorMessage = "${recipe.displayName} still has $remaining remaining.")
+            }
+            return
+        }
+
+        val updatedOutputQty = state.personalInventory.quantityOf(recipe.outputItemId) + recipe.outputQuantity
+        val updatedSkills = state.playerSkills.withAddedXp(
+            playerId = player.id,
+            skill = SkillType.CRAFTING,
+            xpDelta = recipe.craftingXpReward,
+        )
+        val updatedCraftingSkill = updatedSkills.skillOf(player.id, SkillType.CRAFTING)
+
+        runGuarded {
+            activeGameRepository.claimCraftingJob(
+                playerId = player.id,
+                jobId = job.id,
+                outputItemId = recipe.outputItemId,
+                updatedOutputQuantity = updatedOutputQty,
+                updatedCraftingSkill = updatedCraftingSkill,
+            )
+            refreshSnapshot(preferredTribeId = state.activeTribe?.id)
+            _uiState.update {
+                it.copy(
+                    statusMessage = "Claimed ${recipe.outputQuantity}x ${recipe.displayName} (+${recipe.craftingXpReward} Crafting XP)!",
+                )
+            }
+        }
+    }
+
+    fun upgradeTribeBuilding(building: BuildingType) {
+        val state = _uiState.value
+        val tribe = state.activeTribe ?: return
+        val currentLevel = state.tribeBuildings.levelOf(building)
+        if (currentLevel >= BuildingCatalog.MAX_LEVEL) {
+            _uiState.update {
+                it.copy(errorMessage = "${building.displayName} is already at maximum level (${BuildingCatalog.MAX_LEVEL}).")
+            }
+            return
+        }
+
+        val cost = BuildingCatalog.upgradeCost(building, currentLevel)
+        if (!state.tribeInventory.canAfford(cost.costsByItem)) {
+            _uiState.update {
+                it.copy(
+                    errorMessage = "Tribe Storehouse needs ${cost.oakWood} Wood, ${cost.riverStone} Stone, and ${cost.sunberry} Sunberries to upgrade ${building.displayName}.",
+                )
+            }
+            return
+        }
+
+        runGuarded {
+            val newLevel = activeGameRepository.upgradeTribeBuilding(
+                tribeId = tribe.id,
+                buildingType = building,
+                woodCost = cost.oakWood,
+                stoneCost = cost.riverStone,
+                berryCost = cost.sunberry,
             )
             refreshSnapshot(preferredTribeId = tribe.id)
             _uiState.update {
-                it.copy(statusMessage = "Forged Tier ${upgrade.toTier} ${slot.displayName}!")
+                it.copy(statusMessage = "Upgraded ${building.displayName} to Lv. $newLevel!")
             }
         }
     }
@@ -581,12 +752,16 @@ class KinhearthViewModel(
                 stage = nextStage,
                 isBusy = false,
                 player = snapshot.player,
+                playerSkills = snapshot.playerSkills,
+                playerLoadout = snapshot.playerLoadout,
                 tribes = snapshot.tribes,
                 activeTribe = snapshot.activeTribe,
                 activeMembership = snapshot.activeMembership,
                 personalInventory = snapshot.personalInventory,
                 tribeInventory = snapshot.tribeInventory,
+                tribeBuildings = snapshot.tribeBuildings,
                 tribePets = snapshot.tribePets,
+                activeCraftingJobs = snapshot.activeCraftingJobs,
             )
         }
     }

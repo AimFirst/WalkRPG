@@ -1,5 +1,10 @@
 package com.aimfirststudios.walkrpg.domain.model
 
+import com.kinhearth.domain.catalog.ConsumableCatalog
+import com.kinhearth.domain.catalog.EquipmentCatalog
+import com.kinhearth.domain.catalog.EquipmentItem
+import com.kinhearth.domain.catalog.EquipmentSlot
+import com.kinhearth.domain.catalog.PetTreatItem
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -46,15 +51,26 @@ enum class ItemKey(
 }
 
 data class InventoryMap(
-    val quantities: Map<ItemKey, Long> = emptyMap(),
+    val quantities: Map<String, Long> = emptyMap(),
 ) {
-    fun quantityOf(key: ItemKey): Long = quantities[key] ?: 0L
+    fun quantityOf(itemId: String): Long = quantities[itemId] ?: 0L
 
-    fun withDelta(key: ItemKey, delta: Long): InventoryMap {
-        val updated = (quantityOf(key) + delta).coerceAtLeast(0L)
-        return copy(quantities = quantities + (key to updated))
+    fun quantityOf(key: ItemKey): Long = quantityOf(key.dbKey)
+
+    fun withDelta(itemId: String, delta: Long): InventoryMap {
+        val updated = (quantityOf(itemId) + delta).coerceAtLeast(0L)
+        return copy(quantities = quantities + (itemId to updated))
     }
+
+    fun withDelta(key: ItemKey, delta: Long): InventoryMap =
+        withDelta(key.dbKey, delta)
 
     fun canAfford(costs: Map<ItemKey, Long>): Boolean =
         costs.all { (key, required) -> quantityOf(key) >= required }
+
+    fun ownedEquipmentForSlot(slot: EquipmentSlot): List<EquipmentItem> =
+        EquipmentCatalog.bySlot(slot).filter { quantityOf(it.id) > 0L }
+
+    fun ownedTreats(): List<PetTreatItem> =
+        ConsumableCatalog.allTreats.filter { quantityOf(it.id) > 0L }
 }

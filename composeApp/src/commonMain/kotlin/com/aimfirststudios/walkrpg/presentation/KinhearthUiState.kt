@@ -1,18 +1,25 @@
 package com.aimfirststudios.walkrpg.presentation
 
+import com.aimfirststudios.walkrpg.domain.model.CraftingJob
 import com.aimfirststudios.walkrpg.domain.model.InventoryMap
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.Player
+import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
+import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.StarterZone
 import com.aimfirststudios.walkrpg.domain.model.Tribe
+import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.model.TribeMembership
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
 import com.aimfirststudios.walkrpg.domain.steps.HealthSensorState
+import com.kinhearth.domain.catalog.SkillType
 
-enum class MainDestination(val label: String) {
-    CAMP("Camp & Trail"),
-    FORGE_STOREHOUSE("Forge & Storehouse"),
+enum class MainDestination(val label: String, val icon: String) {
+    CAMP("Camp", "🌲"),
+    CHARACTER("Hero", "🛡️"),
+    FORGE("Forge", "⚒️"),
+    VILLAGE("Village", "🏘️"),
 }
 
 enum class ScreenStage {
@@ -37,6 +44,9 @@ data class WalkReport(
     val leveledUpTo: Int?,
     val drops: Map<ItemKey, Long>,
     val petHeadline: String?,
+    val monstersDefeated: Int = 0,
+    val skillXpGained: Map<SkillType, Long> = emptyMap(),
+    val leveledUpSkills: Map<SkillType, Int> = emptyMap(),
 )
 
 data class KinhearthUiState(
@@ -48,12 +58,16 @@ data class KinhearthUiState(
     val selectedZone: StarterZone = StarterZone.WHISPERING_WOODS,
     val userEmail: String? = null,
     val player: Player? = null,
+    val playerSkills: PlayerSkillsMap = PlayerSkillsMap(),
+    val playerLoadout: PlayerLoadout = PlayerLoadout.empty(),
     val tribes: List<Tribe> = emptyList(),
     val activeTribe: Tribe? = null,
     val activeMembership: TribeMembership? = null,
     val personalInventory: InventoryMap = InventoryMap(),
     val tribeInventory: InventoryMap = InventoryMap(),
+    val tribeBuildings: TribeBuildingsMap = TribeBuildingsMap(),
     val tribePets: List<TribePetWithCustody> = emptyList(),
+    val activeCraftingJobs: List<CraftingJob> = emptyList(),
     val pendingDebugSteps: Long = 0L,
     val healthSensorState: HealthSensorState = HealthSensorState.NOT_APPLICABLE,
     val lastWalkReport: WalkReport? = null,

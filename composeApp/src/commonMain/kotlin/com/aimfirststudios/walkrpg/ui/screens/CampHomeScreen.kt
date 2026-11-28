@@ -29,24 +29,32 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aimfirststudios.walkrpg.domain.engine.LevelProgression
 import com.aimfirststudios.walkrpg.domain.engine.PetProgression
-import com.aimfirststudios.walkrpg.domain.engine.StepResolver
+import com.aimfirststudios.walkrpg.domain.engine.PlayerStatsCalculator
 import com.aimfirststudios.walkrpg.domain.model.InventoryMap
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.Player
+import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
+import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.StarterZone
 import com.aimfirststudios.walkrpg.domain.model.Tribe
+import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
 import com.aimfirststudios.walkrpg.domain.steps.HealthSensorState
 import com.aimfirststudios.walkrpg.presentation.CompanionReaction
 import com.aimfirststudios.walkrpg.presentation.WalkReport
 import com.aimfirststudios.walkrpg.ui.components.CompanionCanvasWidget
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
+import com.kinhearth.domain.catalog.ConsumableCatalog
+import com.kinhearth.domain.catalog.PetTreatItem
 
 @Composable
 fun CampHomeScreen(
     player: Player,
+    playerSkills: PlayerSkillsMap,
+    playerLoadout: PlayerLoadout,
     tribe: Tribe,
+    tribeBuildings: TribeBuildingsMap,
     personalInventory: InventoryMap,
     selectedZone: StarterZone,
     tribePets: List<TribePetWithCustody>,
@@ -61,15 +69,22 @@ fun CampHomeScreen(
     onAddDebugSteps: () -> Unit,
     onRequestHealthPermissions: () -> Unit,
     onTapCompanion: () -> Unit,
-    onFeedSunberry: () -> Unit,
+    onFeedTreat: (String) -> Unit,
     onEquipPet: (String) -> Unit,
     onReturnPartnerPet: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val levelSnapshot = LevelProgression.currentLevelProgress(player.xp)
+    val effectiveStats = PlayerStatsCalculator.compute(
+        player = player,
+        skills = playerSkills,
+        loadout = playerLoadout,
+        tribeBuildings = tribeBuildings,
+    )
     val activePartnerEntry = tribePets.firstOrNull { it.isEquippedBy(player.id) }
     val activePartner = activePartnerEntry?.pet
     val sunberryCount = personalInventory.quantityOf(ItemKey.SUNBERRY)
+    val availableTreats = ConsumableCatalog.allTreats.filter { personalInventory.quantityOf(it.id) > 0L }
 
     Column(
         modifier = modifier
@@ -134,12 +149,12 @@ fun CampHomeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "XP: ${levelSnapshot.xpIntoCurrentLevel} / ${levelSnapshot.xpNeededForNextLevel} (Total ${player.xp})",
+                        text = "XP: ${levelSnapshot.xpIntoCurrentLevel} / ${levelSnapshot.xpNeededForNextLevel}",
                         style = MaterialTheme.typography.labelSmall,
                         color = KinhearthPalette.MutedSage,
                     )
                     Text(
-                        text = "Boots T${player.bootsTier} (${StepResolver.stepsPerAction(player.bootsTier)} stp/act) • Weapon T${player.weaponTier}",
+                        text = "${effectiveStats.stepsPerAction} stp/act • ${effectiveStats.effectiveAttack(selectedZone)} ATK • ${effectiveStats.baseDefense} DEF",
                         style = MaterialTheme.typography.labelSmall,
                         color = KinhearthPalette.MossGreen,
                     )
@@ -172,7 +187,7 @@ fun CampHomeScreen(
             }
         }
 
-        // Active Starter Zone Selector + Step Controls
+        // Active Zone Selector + Step Controls
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             shape = RoundedCornerShape(20.dp),
@@ -245,7 +260,7 @@ fun CampHomeScreen(
                                 color = KinhearthPalette.Parchment,
                             )
                             Text(
-                                text = "Encounters: ${zone.encounterSummary}",
+                                text = "Encounters: ${zone.encounterSummary} • ${zone.biome.displayName}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = KinhearthPalette.MutedSage,
                             )
@@ -339,27 +354,51 @@ fun CampHomeScreen(
                             color = KinhearthPalette.MossGreen,
                             trackColor = KinhearthPalette.CardElevated,
                         )
+                    } else if (availableTreats.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Feed Companion Treat",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = KinhearthPalette.SunberryCoral,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            availableTreats.forEach { treat ->
+                                val count = personalInventory.quantityOf(treat.id)
+                                Button(
+                                    onClick = { onFeedTreat(treat.id) },
+                                    enabled = !isBusy && count > 0L,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = KinhearthPalette.SunberryCoral,
+                                    ),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text("Feed ${treat.displayName} ($count) • +${treat.baseBondXp}+ Bond")
+                                }
+                            }
+                        }
                     }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Button(
-                            onClick = onFeedSunberry,
-                            enabled = !isBusy && !activePartner.isEgg && sunberryCount > 0L,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = KinhearthPalette.SunberryCoral,
-                            ),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(
-                                if (activePartner.isEgg) {
-                                    "Hatch to Feed Treats"
-                                } else {
-                                    "Feed Sunberry ($sunberryCount)"
-                                }
-                            )
+                        if (activePartner.isEgg || availableTreats.isEmpty()) {
+                            Button(
+                                onClick = { onFeedTreat(PetTreatItem.RawSunberry.id) },
+                                enabled = false,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = KinhearthPalette.SunberryCoral,
+                                ),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(
+                                    if (activePartner.isEgg) {
+                                        "Hatch to Feed Treats"
+                                    } else {
+                                        "Need Sunberry or Treat"
+                                    }
+                                )
+                            }
                         }
                         OutlinedButton(
                             onClick = onReturnPartnerPet,
@@ -502,8 +541,9 @@ private fun WalkReportSummaryCard(report: WalkReport) {
                 color = KinhearthPalette.HearthAmber,
             )
             val levelTag = report.leveledUpTo?.let { " • LEVEL UP -> Lv. $it!" } ?: ""
+            val monsterTag = if (report.monstersDefeated > 0) " • ${report.monstersDefeated} foes defeated" else ""
             Text(
-                text = "${report.stepsWalked} steps -> ${report.actionsResolved} actions • +${report.xpGained} XP$levelTag",
+                text = "${report.stepsWalked} steps -> ${report.actionsResolved} actions • +${report.xpGained} XP$monsterTag$levelTag",
                 style = MaterialTheme.typography.bodySmall,
             )
             if (report.drops.isNotEmpty()) {
@@ -514,6 +554,17 @@ private fun WalkReportSummaryCard(report: WalkReport) {
                     text = "Loot: $lootSummary",
                     style = MaterialTheme.typography.bodySmall,
                     color = KinhearthPalette.MossGreen,
+                )
+            }
+            if (report.skillXpGained.isNotEmpty()) {
+                val skillSummary = report.skillXpGained.entries.joinToString(" • ") { (skill, xp) ->
+                    val lvlUp = report.leveledUpSkills[skill]?.let { " (Lv.$it!)" } ?: ""
+                    "${skill.displayName} +${xp}$lvlUp"
+                }
+                Text(
+                    text = "Skills: $skillSummary",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = KinhearthPalette.HearthAmber,
                 )
             }
             if (report.petHeadline != null) {

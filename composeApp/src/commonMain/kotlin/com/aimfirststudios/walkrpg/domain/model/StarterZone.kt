@@ -1,9 +1,19 @@
 package com.aimfirststudios.walkrpg.domain.model
 
+enum class ZoneBiome(val displayName: String) {
+    FOREST("Forest"),
+    QUARRY_CAVERN("Quarry / Cavern"),
+    SWAMP("Swamp"),
+}
+
 enum class StarterZone(
     val id: String,
     val displayName: String,
     val tierLabel: String,
+    val biome: ZoneBiome,
+    val hasBeasts: Boolean,
+    val monsterEncounterChance: Double,
+    val monsterPower: Int,
     val subtitle: String,
     val encounterSummary: String,
     val woodWeight: Int,
@@ -14,6 +24,10 @@ enum class StarterZone(
         id = "whispering_woods",
         displayName = "Whispering Woods",
         tierLabel = "Tier I Forest",
+        biome = ZoneBiome.FOREST,
+        hasBeasts = true,
+        monsterEncounterChance = 0.30,
+        monsterPower = 14,
         subtitle = "Sun-dappled timberland rich in Oak Wood and wild Sunberries.",
         encounterSummary = "Timber Wolves & Bramble Sprites",
         woodWeight = 55,
@@ -24,10 +38,28 @@ enum class StarterZone(
         id = "mossy_quarry",
         displayName = "Mossy Quarry",
         tierLabel = "Tier I Cavern",
+        biome = ZoneBiome.QUARRY_CAVERN,
+        hasBeasts = false,
+        monsterEncounterChance = 0.40,
+        monsterPower = 18,
         subtitle = "Ancient terraced stoneworks rich in dense River Stone.",
         encounterSummary = "Pebble Golems & Quarry Beetles",
         woodWeight = 20,
         stoneWeight = 60,
         berryWeight = 20,
+    ),
+    MISTFEN_HOLLOW(
+        id = "mistfen_hollow",
+        displayName = "Mistfen Hollow",
+        tierLabel = "Tier I Swamp",
+        biome = ZoneBiome.SWAMP,
+        hasBeasts = true,
+        monsterEncounterChance = 0.50,
+        monsterPower = 22,
+        subtitle = "Steaming marshland thick with Sunberry reeds and lurking swamp beasts.",
+        encounterSummary = "Bogfang Hounds & Mire Lurkers",
+        woodWeight = 25,
+        stoneWeight = 15,
+        berryWeight = 60,
     );
 }

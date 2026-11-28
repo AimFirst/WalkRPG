@@ -39,8 +39,10 @@ import com.aimfirststudios.walkrpg.presentation.MainDestination
 import com.aimfirststudios.walkrpg.presentation.ScreenStage
 import com.aimfirststudios.walkrpg.ui.screens.AuthScreen
 import com.aimfirststudios.walkrpg.ui.screens.CampHomeScreen
-import com.aimfirststudios.walkrpg.ui.screens.ForgeStorehouseScreen
+import com.aimfirststudios.walkrpg.ui.screens.CharacterSkillsScreen
+import com.aimfirststudios.walkrpg.ui.screens.ForgeCraftingScreen
 import com.aimfirststudios.walkrpg.ui.screens.TribeOnboardingScreen
+import com.aimfirststudios.walkrpg.ui.screens.TribeVillageScreen
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthTheme
 
@@ -124,14 +126,7 @@ private fun KinhearthRootContent(
                         NavigationBarItem(
                             selected = selected,
                             onClick = { viewModel.selectDestination(destination) },
-                            icon = {
-                                Text(
-                                    text = when (destination) {
-                                        MainDestination.CAMP -> "🌲"
-                                        MainDestination.FORGE_STOREHOUSE -> "⚒️"
-                                    }
-                                )
-                            },
+                            icon = { Text(text = destination.icon) },
                             label = { Text(destination.label) },
                         )
                     }
@@ -195,7 +190,10 @@ private fun KinhearthRootContent(
                             MainDestination.CAMP -> {
                                 CampHomeScreen(
                                     player = player,
+                                    playerSkills = state.playerSkills,
+                                    playerLoadout = state.playerLoadout,
                                     tribe = tribe,
+                                    tribeBuildings = state.tribeBuildings,
                                     personalInventory = state.personalInventory,
                                     selectedZone = state.selectedZone,
                                     tribePets = state.tribePets,
@@ -210,21 +208,46 @@ private fun KinhearthRootContent(
                                     onAddDebugSteps = viewModel::addDebugSteps,
                                     onRequestHealthPermissions = viewModel::requestHealthPermissions,
                                     onTapCompanion = viewModel::tapCompanion,
-                                    onFeedSunberry = viewModel::feedActivePartnerSunberry,
+                                    onFeedTreat = viewModel::feedActivePartnerTreat,
                                     onEquipPet = viewModel::equipPartnerPet,
                                     onReturnPartnerPet = viewModel::returnActivePartnerToSanctuary,
                                 )
                             }
 
-                            MainDestination.FORGE_STOREHOUSE -> {
-                                ForgeStorehouseScreen(
+                            MainDestination.CHARACTER -> {
+                                CharacterSkillsScreen(
                                     player = player,
+                                    playerSkills = state.playerSkills,
+                                    playerLoadout = state.playerLoadout,
+                                    tribeBuildings = state.tribeBuildings,
+                                    personalInventory = state.personalInventory,
+                                    isBusy = state.isBusy,
+                                    onEquipItem = viewModel::equipGearItem,
+                                    onUnequipSlot = viewModel::unequipGearSlot,
+                                )
+                            }
+
+                            MainDestination.FORGE -> {
+                                ForgeCraftingScreen(
+                                    playerSkills = state.playerSkills,
+                                    tribeBuildings = state.tribeBuildings,
+                                    personalInventory = state.personalInventory,
+                                    activeCraftingJobs = state.activeCraftingJobs,
+                                    isBusy = state.isBusy,
+                                    onStartCraft = viewModel::startCraft,
+                                    onClaimCraft = viewModel::claimCraft,
+                                )
+                            }
+
+                            MainDestination.VILLAGE -> {
+                                TribeVillageScreen(
                                     tribe = tribe,
                                     membership = state.activeMembership,
                                     personalInventory = state.personalInventory,
                                     tribeInventory = state.tribeInventory,
+                                    tribeBuildings = state.tribeBuildings,
                                     isBusy = state.isBusy,
-                                    onUpgradeGear = viewModel::upgradeGear,
+                                    onUpgradeBuilding = viewModel::upgradeTribeBuilding,
                                     onDonateResource = viewModel::donateResourceToTribe,
                                 )
                             }

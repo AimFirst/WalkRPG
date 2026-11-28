@@ -14,39 +14,46 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.aimfirststudios.walkrpg.domain.engine.GearUpgradeCalculator
-import com.aimfirststudios.walkrpg.domain.model.GearSlot
-import com.aimfirststudios.walkrpg.domain.model.GearUpgradeCost
 import com.aimfirststudios.walkrpg.domain.model.InventoryMap
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
-import com.aimfirststudios.walkrpg.domain.model.Player
 import com.aimfirststudios.walkrpg.domain.model.Tribe
+import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.model.TribeMembership
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
+import com.kinhearth.domain.catalog.BuildingCatalog
+import com.kinhearth.domain.catalog.BuildingType
+import com.kinhearth.domain.catalog.BuildingUpgradeCost
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ForgeStorehouseScreen(
-    player: Player,
+fun TribeVillageScreen(
     tribe: Tribe,
     membership: TribeMembership?,
     personalInventory: InventoryMap,
     tribeInventory: InventoryMap,
+    tribeBuildings: TribeBuildingsMap,
     isBusy: Boolean,
-    onUpgradeGear: (GearSlot) -> Unit,
+    onUpgradeBuilding: (BuildingType) -> Unit,
     onDonateResource: (ItemKey, Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bootsUpgrade = GearUpgradeCalculator.bootsUpgradeCost(player.bootsTier)
-    val weaponUpgrade = GearUpgradeCalculator.weaponUpgradeCost(player.weaponTier)
+    var showDonationDrawer by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -55,88 +62,7 @@ fun ForgeStorehouseScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Personal Materials Summary
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            shape = RoundedCornerShape(20.dp),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = "Your Personal Pack",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ResourcePill(
-                        label = "Oak Wood",
-                        quantity = personalInventory.quantityOf(ItemKey.OAK_WOOD),
-                        accent = KinhearthPalette.HearthAmber,
-                        modifier = Modifier.weight(1f),
-                    )
-                    ResourcePill(
-                        label = "River Stone",
-                        quantity = personalInventory.quantityOf(ItemKey.RIVER_STONE),
-                        accent = KinhearthPalette.QuarrySlate,
-                        modifier = Modifier.weight(1f),
-                    )
-                    ResourcePill(
-                        label = "Sunberry",
-                        quantity = personalInventory.quantityOf(ItemKey.SUNBERRY),
-                        accent = KinhearthPalette.SunberryCoral,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
-
-        // Personal Gear Forge Section
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            shape = RoundedCornerShape(20.dp),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = "Trailblazer Forge",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = KinhearthPalette.HearthAmber,
-                )
-                Text(
-                    text = "Reforge your personal gear using gathered Oak Wood and River Stone.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = KinhearthPalette.MutedSage,
-                )
-
-                GearUpgradeCard(
-                    upgrade = bootsUpgrade,
-                    canAfford = personalInventory.canAfford(bootsUpgrade.costs),
-                    isBusy = isBusy,
-                    onUpgrade = { onUpgradeGear(GearSlot.BOOTS) },
-                )
-
-                GearUpgradeCard(
-                    upgrade = weaponUpgrade,
-                    canAfford = personalInventory.canAfford(weaponUpgrade.costs),
-                    isBusy = isBusy,
-                    onUpgrade = { onUpgradeGear(GearSlot.WEAPON) },
-                )
-            }
-        }
-
-        // Tribe Storehouse & Donation Section
+        // Tribe Village & Shared Storehouse Card
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             shape = RoundedCornerShape(20.dp),
@@ -152,18 +78,24 @@ fun ForgeStorehouseScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "${tribe.name} Storehouse",
-                            style = MaterialTheme.typography.titleMedium,
+                            text = "${tribe.name} Village",
+                            style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = KinhearthPalette.MossGreen,
                         )
                         Text(
-                            text = "Citadel Tier ${tribe.citadelTier} • Your Scouting Steps: ${membership?.contributedScoutingSteps ?: 0L}",
+                            text = "Village Lv. ${tribeBuildings.totalVillageLevel} • Your Scouting: ${membership?.contributedScoutingSteps ?: 0L} steps",
                             style = MaterialTheme.typography.labelSmall,
                             color = KinhearthPalette.MutedSage,
                         )
+                    }
+                    Button(
+                        onClick = { showDonationDrawer = true },
+                        enabled = !isBusy,
+                    ) {
+                        Text("Donate")
                     }
                 }
 
@@ -215,20 +147,47 @@ fun ForgeStorehouseScreen(
                         )
                     }
                 }
+            }
+        }
 
+        // Individual Upgradeable Tribe Buildings
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(20.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text(
-                    text = "Donate Personal Materials to Tribe",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
+                    text = "Village Buildings",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = KinhearthPalette.HearthAmber,
+                )
+                Text(
+                    text = "Upgrade buildings from the shared Tribe Storehouse to unlock recipes and Tribe-wide passive buffs.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = KinhearthPalette.MutedSage,
                 )
 
-                ItemKey.personalResources.forEach { itemKey ->
-                    val available = personalInventory.quantityOf(itemKey)
-                    DonationRow(
-                        itemKey = itemKey,
-                        available = available,
+                BuildingType.entries.forEach { buildingType ->
+                    val currentLevel = tribeBuildings.levelOf(buildingType)
+                    val upgradeCost = BuildingCatalog.upgradeCost(buildingType, currentLevel)
+                    val isMaxLevel = currentLevel >= BuildingCatalog.MAX_LEVEL
+                    val canAfford = !isMaxLevel && tribeInventory.canAfford(upgradeCost.costsByItem)
+
+                    TribeBuildingCard(
+                        buildingType = buildingType,
+                        currentLevel = currentLevel,
+                        upgradeCost = upgradeCost,
+                        tribeInventory = tribeInventory,
+                        isMaxLevel = isMaxLevel,
+                        canAfford = canAfford,
                         isBusy = isBusy,
-                        onDonate = { amount -> onDonateResource(itemKey, amount) },
+                        onUpgrade = { onUpgradeBuilding(buildingType) },
                     )
                 }
             }
@@ -236,15 +195,61 @@ fun ForgeStorehouseScreen(
 
         Spacer(Modifier.height(12.dp))
     }
+
+    if (showDonationDrawer) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showDonationDrawer = false },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "Donate Personal Resources to ${tribe.name}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = KinhearthPalette.MossGreen,
+                )
+                Text(
+                    text = "Shared materials remain in the Tribe Storehouse for everyone to upgrade village buildings.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = KinhearthPalette.MutedSage,
+                )
+
+                ItemKey.personalResources.forEach { itemKey ->
+                    DonationDrawerRow(
+                        itemKey = itemKey,
+                        available = personalInventory.quantityOf(itemKey),
+                        isBusy = isBusy,
+                        onDonate = { amount -> onDonateResource(itemKey, amount) },
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
 }
 
 @Composable
-private fun GearUpgradeCard(
-    upgrade: GearUpgradeCost,
+private fun TribeBuildingCard(
+    buildingType: BuildingType,
+    currentLevel: Int,
+    upgradeCost: BuildingUpgradeCost,
+    tribeInventory: InventoryMap,
+    isMaxLevel: Boolean,
     canAfford: Boolean,
     isBusy: Boolean,
     onUpgrade: () -> Unit,
 ) {
+    val activeBuff = BuildingCatalog.currentBuffSummary(buildingType, currentLevel)
+    val nextPreview = BuildingCatalog.nextLevelPreview(buildingType, currentLevel)
+
     Surface(
         color = KinhearthPalette.CardElevated,
         shape = RoundedCornerShape(14.dp),
@@ -261,40 +266,79 @@ private fun GearUpgradeCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "${upgrade.slot.displayName} (Tier ${upgrade.fromTier} -> ${upgrade.toTier})",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${buildingType.icon} ${buildingType.displayName}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = buildingType.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = KinhearthPalette.MutedSage,
+                    )
+                }
+                Surface(
+                    color = KinhearthPalette.HearthAmberDark,
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Text(
+                        text = "Lv. $currentLevel",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = KinhearthPalette.HearthAmber,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
             }
+
             Text(
-                text = upgrade.effectSummary,
-                style = MaterialTheme.typography.bodySmall,
+                text = "Active: $activeBuff",
+                style = MaterialTheme.typography.labelMedium,
                 color = KinhearthPalette.MossGreen,
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+
+            if (!isMaxLevel) {
                 Text(
-                    text = "Cost: ${upgrade.oakWoodCost} Oak Wood • ${upgrade.riverStoneCost} River Stone",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = KinhearthPalette.MutedSage,
+                    text = "Next (Lv. ${upgradeCost.toLevel}): $nextPreview",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = KinhearthPalette.HearthAmber,
                 )
-                Button(
-                    onClick = onUpgrade,
-                    enabled = !isBusy && canAfford,
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Forge T${upgrade.toTier}")
+                    val woodHave = tribeInventory.quantityOf(ItemKey.OAK_WOOD)
+                    val stoneHave = tribeInventory.quantityOf(ItemKey.RIVER_STONE)
+                    val berryHave = tribeInventory.quantityOf(ItemKey.SUNBERRY)
+                    Text(
+                        text = "Cost: $woodHave/${upgradeCost.oakWood} Wood • $stoneHave/${upgradeCost.riverStone} Stone • $berryHave/${upgradeCost.sunberry} Berries",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (canAfford) KinhearthPalette.Parchment else KinhearthPalette.ErrorCrimson,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        onClick = onUpgrade,
+                        enabled = !isBusy && canAfford,
+                    ) {
+                        Text("Upgrade")
+                    }
                 }
+            } else {
+                Text(
+                    text = "Maximum Level Reached",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = KinhearthPalette.HearthAmber,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun DonationRow(
+private fun DonationDrawerRow(
     itemKey: ItemKey,
     available: Long,
     isBusy: Boolean,
@@ -344,12 +388,19 @@ private fun DonationRow(
                 ) {
                     Text("+5")
                 }
+                OutlinedButton(
+                    onClick = { onDonate(10L) },
+                    enabled = !isBusy && available >= 10L,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("+10")
+                }
                 Button(
                     onClick = { onDonate(available) },
                     enabled = !isBusy && available > 0L,
                     modifier = Modifier.weight(1.2f),
                 ) {
-                    Text("Donate All")
+                    Text("All")
                 }
             }
         }

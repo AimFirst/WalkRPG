@@ -1,5 +1,12 @@
 package com.aimfirststudios.walkrpg.domain.model
 
+import com.kinhearth.domain.catalog.EquipmentCatalog
+import com.kinhearth.domain.catalog.EquipmentItem
+import com.kinhearth.domain.catalog.EquipmentSlot
+import com.kinhearth.domain.catalog.EquipmentStats
+import com.kinhearth.domain.catalog.SkillCatalog
+import com.kinhearth.domain.catalog.SkillType
+
 data class Player(
     val id: String,
     val userId: String,
@@ -7,22 +14,110 @@ data class Player(
     val level: Int,
     val xp: Long,
     val lastStepSyncEpochMillis: Long,
-    val bootsTier: Int,
-    val weaponTier: Int,
 )
 
-enum class GearSlot(val displayName: String) {
-    BOOTS("Trailblazer Boots"),
-    WEAPON("Warden Weapon"),
+data class PlayerSkill(
+    val playerId: String,
+    val skillType: SkillType,
+    val level: Int,
+    val xp: Long,
+)
+
+data class PlayerSkillsMap(
+    val skills: Map<SkillType, PlayerSkill> = emptyMap(),
+) {
+    fun levelOf(skill: SkillType): Int = skills[skill]?.level ?: 1
+
+    fun xpOf(skill: SkillType): Long = skills[skill]?.xp ?: 0L
+
+    fun skillOf(playerId: String, skill: SkillType): PlayerSkill =
+        skills[skill] ?: PlayerSkill(playerId = playerId, skillType = skill, level = 1, xp = 0L)
+
+    fun withAddedXp(playerId: String, skill: SkillType, xpDelta: Long): PlayerSkillsMap {
+        if (xpDelta <= 0L) return this
+        val current = skillOf(playerId, skill)
+        val newXp = current.xp + xpDelta
+        val newLevel = SkillCatalog.levelForTotalXp(newXp)
+        return copy(
+            skills = skills + (
+                skill to current.copy(
+                    level = newLevel,
+                    xp = newXp,
+                )
+            )
+        )
+    }
+
+    companion object {
+        fun defaultFor(playerId: String): PlayerSkillsMap =
+            PlayerSkillsMap(
+                skills = SkillType.entries.associateWith { skill ->
+                    PlayerSkill(playerId = playerId, skillType = skill, level = 1, xp = 0L)
+                }
+            )
+    }
 }
 
-data class GearUpgradeCost(
-    val slot: GearSlot,
-    val fromTier: Int,
-    val toTier: Int,
-    val costs: Map<ItemKey, Long>,
-    val effectSummary: String,
+data class EquippedItem(
+    val playerId: String,
+    val slot: EquipmentSlot,
+    val itemKey: String,
+    val enhanceLevel: Int = 1,
+)
+
+data class PlayerLoadout(
+    val equipped: Map<EquipmentSlot, EquippedItem> = emptyMap(),
 ) {
-    val oakWoodCost: Long get() = costs[ItemKey.OAK_WOOD] ?: 0L
-    val riverStoneCost: Long get() = costs[ItemKey.RIVER_STONE] ?: 0L
+    fun equippedEntry(slot: EquipmentSlot): EquippedItem? = equipped[slot]
+
+    fun itemIn(slot: EquipmentSlot): EquipmentItem? =
+        equipped[slot]?.let { EquipmentCatalog.byId(it.itemKey) }
+
+    fun aggregatedStats(): EquipmentStats =
+        EquipmentSlot.entries.fold(EquipmentStats()) { acc, slot ->
+            val item = itemIn(slot)
+            if (item != null) acc + item.stats else acc
+        }
+
+    fun withEquipped(playerId: String, item: EquipmentItem): PlayerLoadout =
+        copy(
+            equipped = equipped + (
+                item.slot to EquippedItem(
+                    playerId = playerId,
+                    slot = item.slot,
+                    itemKey = item.id,
+                    enhanceLevel = 1,
+                )
+            )
+        )
+
+    fun withoutSlot(slot: EquipmentSlot): PlayerLoadout =
+        copy(equipped = equipped - slot)
+
+    companion object {
+        fun empty(): PlayerLoadout = PlayerLoadout()
+    }
+}
+
+data class CraftingJob(
+    val id: String,
+    val playerId: String,
+    val recipeKey: String,
+    val startedAtEpochMillis: Long,
+    val finishesAtEpochMillis: Long,
+    val claimed: Boolean,
+) {
+    fun isReadyAt(nowEpochMillis: Long): Boolean =
+        nowEpochMillis >= finishesAtEpochMillis
+
+    fun remainingSecondsAt(nowEpochMillis: Long): Long {
+        val diffMillis = (finishesAtEpochMillis - nowEpochMillis).coerceAtLeast(0L)
+        return if (diffMillis == 0L) 0L else (diffMillis + 999L) / 1000L
+    }
+
+    fun progressAt(nowEpochMillis: Long): Float {
+        val total = (finishesAtEpochMillis - startedAtEpochMillis).coerceAtLeast(1L)
+        val elapsed = (nowEpochMillis - startedAtEpochMillis).coerceIn(0L, total)
+        return (elapsed.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+    }
 }

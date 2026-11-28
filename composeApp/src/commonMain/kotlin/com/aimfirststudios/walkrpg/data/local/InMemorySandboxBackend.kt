@@ -3,6 +3,8 @@ package com.aimfirststudios.walkrpg.data.local
 import com.aimfirststudios.walkrpg.data.supabase.InviteCodeGenerator
 import com.aimfirststudios.walkrpg.domain.engine.PetProgression
 import com.aimfirststudios.walkrpg.domain.engine.StepResolutionResult
+import com.aimfirststudios.walkrpg.domain.model.CraftingJob
+import com.aimfirststudios.walkrpg.domain.model.EquippedItem
 import com.aimfirststudios.walkrpg.domain.model.InventoryMap
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.Pet
@@ -10,7 +12,12 @@ import com.aimfirststudios.walkrpg.domain.model.PetCustody
 import com.aimfirststudios.walkrpg.domain.model.PetCustodyRole
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.Player
+import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
+import com.aimfirststudios.walkrpg.domain.model.PlayerSkill
+import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.Tribe
+import com.aimfirststudios.walkrpg.domain.model.TribeBuilding
+import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberRole
 import com.aimfirststudios.walkrpg.domain.model.TribeMembership
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
@@ -19,6 +26,9 @@ import com.aimfirststudios.walkrpg.domain.repository.AuthSessionState
 import com.aimfirststudios.walkrpg.domain.repository.KinhearthRepository
 import com.aimfirststudios.walkrpg.domain.repository.KinhearthSnapshot
 import com.aimfirststudios.walkrpg.domain.repository.SignUpOutcome
+import com.kinhearth.domain.catalog.BuildingType
+import com.kinhearth.domain.catalog.EquipmentSlot
+import com.kinhearth.domain.catalog.SkillType
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,10 +41,15 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
     override val sessionState: StateFlow<AuthSessionState> = _sessionState.asStateFlow()
 
     private val playersByUserId = mutableMapOf<String, Player>()
+    private val playerSkillsByPlayerId = mutableMapOf<String, MutableMap<SkillType, PlayerSkill>>()
+    private val playerEquipmentByPlayerId = mutableMapOf<String, MutableMap<EquipmentSlot, EquippedItem>>()
+    private val craftingJobsById = mutableMapOf<String, CraftingJob>()
+
     private val tribesById = mutableMapOf<String, Tribe>()
+    private val tribeBuildingsByTribeId = mutableMapOf<String, MutableMap<BuildingType, TribeBuilding>>()
     private val memberships = mutableListOf<TribeMembership>()
-    private val playerInventories = mutableMapOf<String, MutableMap<ItemKey, Long>>()
-    private val tribeInventories = mutableMapOf<String, MutableMap<ItemKey, Long>>()
+    private val playerInventories = mutableMapOf<String, MutableMap<String, Long>>()
+    private val tribeInventories = mutableMapOf<String, MutableMap<String, Long>>()
     private val petsById = mutableMapOf<String, Pet>()
     private val custodyByPetId = mutableMapOf<String, PetCustody>()
 
@@ -72,11 +87,30 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
             level = 1,
             xp = 0L,
             lastStepSyncEpochMillis = Clock.System.now().toEpochMilliseconds(),
-            bootsTier = 1,
-            weaponTier = 1,
         )
         playersByUserId[userId] = created
+        ensureDefaultSkills(created.id)
         return created
+    }
+
+    private fun ensureDefaultSkills(playerId: String): PlayerSkillsMap {
+        val map = playerSkillsByPlayerId.getOrPut(playerId) { mutableMapOf() }
+        for (skill in SkillType.entries) {
+            map.getOrPut(skill) {
+                PlayerSkill(playerId = playerId, skillType = skill, level = 1, xp = 0L)
+            }
+        }
+        return PlayerSkillsMap(map.toMap())
+    }
+
+    private fun ensureDefaultBuildings(tribeId: String): TribeBuildingsMap {
+        val map = tribeBuildingsByTribeId.getOrPut(tribeId) { mutableMapOf() }
+        for (building in BuildingType.entries) {
+            map.getOrPut(building) {
+                TribeBuilding(tribeId = tribeId, buildingType = building, level = 1)
+            }
+        }
+        return TribeBuildingsMap(map.toMap())
     }
 
     override suspend fun loadSnapshot(
@@ -85,6 +119,12 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         preferredTribeId: String?,
     ): KinhearthSnapshot {
         val player = ensurePlayerProfile(userId, fallbackDisplayName)
+        val playerSkills = ensureDefaultSkills(player.id)
+        val playerLoadout = PlayerLoadout(playerEquipmentByPlayerId[player.id]?.toMap().orEmpty())
+        val activeJobs = craftingJobsById.values
+            .filter { it.playerId == player.id && !it.claimed }
+            .sortedBy { it.finishesAtEpochMillis }
+
         val playerMemberships = memberships.filter { it.playerId == player.id }
         val personalMap = InventoryMap(playerInventories[player.id]?.toMap().orEmpty())
 
@@ -97,17 +137,22 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         if (activeTribe == null) {
             return KinhearthSnapshot(
                 player = player,
+                playerSkills = playerSkills,
+                playerLoadout = playerLoadout,
                 memberships = playerMemberships,
                 tribes = joinedTribes,
                 activeTribe = null,
                 activeMembership = null,
                 personalInventory = personalMap,
                 tribeInventory = InventoryMap(),
+                tribeBuildings = TribeBuildingsMap(),
                 tribePets = emptyList(),
+                activeCraftingJobs = activeJobs,
             )
         }
 
         val tribeInv = InventoryMap(tribeInventories[activeTribe.id]?.toMap().orEmpty())
+        val tribeBuildings = ensureDefaultBuildings(activeTribe.id)
         val tribePets = petsById.values
             .filter { it.originTribeId == activeTribe.id }
             .map { pet ->
@@ -122,13 +167,17 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
 
         return KinhearthSnapshot(
             player = player,
+            playerSkills = playerSkills,
+            playerLoadout = playerLoadout,
             memberships = playerMemberships,
             tribes = joinedTribes,
             activeTribe = activeTribe,
             activeMembership = activeMembership,
             personalInventory = personalMap,
             tribeInventory = tribeInv,
+            tribeBuildings = tribeBuildings,
             tribePets = tribePets,
+            activeCraftingJobs = activeJobs,
         )
     }
 
@@ -143,9 +192,9 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
             id = "tribe-${nextIdCounter++}",
             name = cleanName,
             inviteCode = InviteCodeGenerator.generate(),
-            citadelTier = 1,
         )
         tribesById[tribe.id] = tribe
+        ensureDefaultBuildings(tribe.id)
         memberships.add(
             TribeMembership(
                 tribeId = tribe.id,
@@ -211,9 +260,14 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
             lastStepSyncEpochMillis = nowMillis,
         )
 
+        val skillMap = playerSkillsByPlayerId.getOrPut(player.id) { mutableMapOf() }
+        result.skillXpGained.keys.forEach { skillType ->
+            skillMap[skillType] = result.updatedSkills.skillOf(player.id, skillType)
+        }
+
         val personalMap = playerInventories.getOrPut(player.id) { mutableMapOf() }
         result.resourceDrops.forEach { (key, delta) ->
-            personalMap[key] = (personalMap[key] ?: 0L) + delta
+            personalMap[key.dbKey] = (personalMap[key.dbKey] ?: 0L) + delta
         }
 
         val index = memberships.indexOfFirst { it.tribeId == tribeId && it.playerId == player.id }
@@ -225,8 +279,8 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
 
         if (result.scoutingPointsEarned > 0L) {
             val tribeMap = tribeInventories.getOrPut(tribeId) { mutableMapOf() }
-            tribeMap[ItemKey.SCOUTING_POINTS] =
-                (tribeMap[ItemKey.SCOUTING_POINTS] ?: 0L) + result.scoutingPointsEarned
+            tribeMap[ItemKey.SCOUTING_POINTS.dbKey] =
+                (tribeMap[ItemKey.SCOUTING_POINTS.dbKey] ?: 0L) + result.scoutingPointsEarned
         }
 
         result.petUpdate?.updatedPet?.let { updatedPet ->
@@ -269,29 +323,114 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         }
     }
 
-    override suspend fun feedPetSunberry(
+    override suspend fun feedPetTreat(
         playerId: String,
-        updatedSunberryCount: Long,
+        treatItemId: String,
+        updatedTreatCount: Long,
         updatedPet: Pet,
+        updatedBeastTamingSkill: PlayerSkill,
     ) {
         val personalMap = playerInventories.getOrPut(playerId) { mutableMapOf() }
-        personalMap[ItemKey.SUNBERRY] = updatedSunberryCount.coerceAtLeast(0L)
+        personalMap[treatItemId] = updatedTreatCount.coerceAtLeast(0L)
         petsById[updatedPet.id] = updatedPet
+        val skillMap = playerSkillsByPlayerId.getOrPut(playerId) { mutableMapOf() }
+        skillMap[updatedBeastTamingSkill.skillType] = updatedBeastTamingSkill
     }
 
-    override suspend fun upgradePlayerGear(
-        player: Player,
-        updatedPersonalInventory: InventoryMap,
-        updatedBootsTier: Int,
-        updatedWeaponTier: Int,
+    override suspend fun equipItem(
+        playerId: String,
+        slot: EquipmentSlot,
+        itemKey: String,
     ) {
-        val personalMap = playerInventories.getOrPut(player.id) { mutableMapOf() }
-        personalMap[ItemKey.OAK_WOOD] = updatedPersonalInventory.quantityOf(ItemKey.OAK_WOOD)
-        personalMap[ItemKey.RIVER_STONE] = updatedPersonalInventory.quantityOf(ItemKey.RIVER_STONE)
-        playersByUserId[player.userId] = player.copy(
-            bootsTier = updatedBootsTier,
-            weaponTier = updatedWeaponTier,
+        val eqMap = playerEquipmentByPlayerId.getOrPut(playerId) { mutableMapOf() }
+        eqMap[slot] = EquippedItem(
+            playerId = playerId,
+            slot = slot,
+            itemKey = itemKey,
+            enhanceLevel = 1,
         )
+    }
+
+    override suspend fun unequipSlot(
+        playerId: String,
+        slot: EquipmentSlot,
+    ) {
+        playerEquipmentByPlayerId[playerId]?.remove(slot)
+    }
+
+    override suspend fun startCraftingJob(
+        playerId: String,
+        recipeKey: String,
+        updatedPersonalInventory: InventoryMap,
+        spentItemKeys: Set<ItemKey>,
+        startedAtEpochMillis: Long,
+        finishesAtEpochMillis: Long,
+    ): CraftingJob {
+        val personalMap = playerInventories.getOrPut(playerId) { mutableMapOf() }
+        spentItemKeys.forEach { key ->
+            personalMap[key.dbKey] = updatedPersonalInventory.quantityOf(key)
+        }
+        val job = CraftingJob(
+            id = "craft-${nextIdCounter++}",
+            playerId = playerId,
+            recipeKey = recipeKey,
+            startedAtEpochMillis = startedAtEpochMillis,
+            finishesAtEpochMillis = finishesAtEpochMillis,
+            claimed = false,
+        )
+        craftingJobsById[job.id] = job
+        return job
+    }
+
+    override suspend fun claimCraftingJob(
+        playerId: String,
+        jobId: String,
+        outputItemId: String,
+        updatedOutputQuantity: Long,
+        updatedCraftingSkill: PlayerSkill,
+    ) {
+        val existing = craftingJobsById[jobId] ?: error("Crafting job not found.")
+        craftingJobsById[jobId] = existing.copy(claimed = true)
+
+        val personalMap = playerInventories.getOrPut(playerId) { mutableMapOf() }
+        personalMap[outputItemId] = updatedOutputQuantity.coerceAtLeast(0L)
+
+        val skillMap = playerSkillsByPlayerId.getOrPut(playerId) { mutableMapOf() }
+        skillMap[updatedCraftingSkill.skillType] = updatedCraftingSkill
+    }
+
+    override suspend fun upgradeTribeBuilding(
+        tribeId: String,
+        buildingType: BuildingType,
+        woodCost: Long,
+        stoneCost: Long,
+        berryCost: Long,
+    ): Int {
+        require(woodCost >= 0L && stoneCost >= 0L && berryCost >= 0L) {
+            "Upgrade costs cannot be negative."
+        }
+        val tribeMap = tribeInventories.getOrPut(tribeId) { mutableMapOf() }
+        val woodHave = tribeMap[ItemKey.OAK_WOOD.dbKey] ?: 0L
+        val stoneHave = tribeMap[ItemKey.RIVER_STONE.dbKey] ?: 0L
+        val berryHave = tribeMap[ItemKey.SUNBERRY.dbKey] ?: 0L
+
+        require(woodHave >= woodCost) { "Insufficient Tribe Oak Wood." }
+        require(stoneHave >= stoneCost) { "Insufficient Tribe River Stone." }
+        require(berryHave >= berryCost) { "Insufficient Tribe Sunberries." }
+
+        if (woodCost > 0L) tribeMap[ItemKey.OAK_WOOD.dbKey] = woodHave - woodCost
+        if (stoneCost > 0L) tribeMap[ItemKey.RIVER_STONE.dbKey] = stoneHave - stoneCost
+        if (berryCost > 0L) tribeMap[ItemKey.SUNBERRY.dbKey] = berryHave - berryCost
+
+        val buildings = tribeBuildingsByTribeId.getOrPut(tribeId) { mutableMapOf() }
+        val current = buildings[buildingType]?.level ?: 1
+        val nextLevel = current + 1
+        buildings[buildingType] = TribeBuilding(
+            tribeId = tribeId,
+            buildingType = buildingType,
+            level = nextLevel,
+        )
+        return nextLevel
     }
 
     override suspend fun donateToTribe(
@@ -304,11 +443,11 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
             ?: error("Not authenticated")
         val player = playersByUserId[activeUser.userId] ?: error("Player profile missing")
         val personalMap = playerInventories.getOrPut(player.id) { mutableMapOf() }
-        val currentQty = personalMap[itemKey] ?: 0L
+        val currentQty = personalMap[itemKey.dbKey] ?: 0L
         require(currentQty >= amount) { "Insufficient personal inventory for ${itemKey.displayName}." }
 
-        personalMap[itemKey] = currentQty - amount
+        personalMap[itemKey.dbKey] = currentQty - amount
         val tribeMap = tribeInventories.getOrPut(tribeId) { mutableMapOf() }
-        tribeMap[itemKey] = (tribeMap[itemKey] ?: 0L) + amount
+        tribeMap[itemKey.dbKey] = (tribeMap[itemKey.dbKey] ?: 0L) + amount
     }
 }
