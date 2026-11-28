@@ -15,10 +15,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -114,26 +116,32 @@ fun AuthScreen(
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    SegmentedButton(
                         selected = !isSignUpMode,
                         onClick = { isSignUpMode = false },
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                         label = { Text("Sign In") },
                     )
-                    FilterChip(
+                    SegmentedButton(
                         selected = isSignUpMode,
                         onClick = { isSignUpMode = true },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                         label = { Text("Create Account") },
                     )
                 }
 
-                OutlinedTextField(
-                    value = displayName,
-                    onValueChange = { displayName = it },
-                    label = { Text("Trailblazer Name (used on first login)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                if (isSignUpMode) {
+                    OutlinedTextField(
+                        value = displayName,
+                        onValueChange = { displayName = it },
+                        label = { Text("Trailblazer Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
 
                 OutlinedTextField(
                     value = email,
@@ -165,7 +173,21 @@ fun AuthScreen(
                     enabled = !isBusy,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(if (isSignUpMode) "Create Supabase Account" else "Sign In with Email")
+                    Text(if (isSignUpMode) "Create Account" else "Sign In")
+                }
+
+                TextButton(
+                    onClick = { isSignUpMode = !isSignUpMode },
+                    enabled = !isBusy,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                ) {
+                    Text(
+                        if (isSignUpMode) {
+                            "Already have an account? Sign In"
+                        } else {
+                            "New to Kinhearth? Create an Account"
+                        }
+                    )
                 }
             }
         }

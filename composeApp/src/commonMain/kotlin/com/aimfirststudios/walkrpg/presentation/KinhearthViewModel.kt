@@ -553,7 +553,7 @@ class KinhearthViewModel(
                 it.copy(
                     isBusy = false,
                     stage = ScreenStage.AUTH,
-                    errorMessage = throwable.message ?: "Unable to load player profile.",
+                    errorMessage = formatUserFriendlyError(throwable, fallback = "Unable to load player profile."),
                 )
             }
         }
@@ -600,12 +600,34 @@ class KinhearthViewModel(
                 _uiState.update {
                     it.copy(
                         isBusy = false,
-                        errorMessage = throwable.message ?: "Something went wrong.",
+                        errorMessage = formatUserFriendlyError(throwable),
                     )
                 }
             }.onSuccess {
                 _uiState.update { it.copy(isBusy = false) }
             }
+        }
+    }
+
+    private fun formatUserFriendlyError(
+        throwable: Throwable,
+        fallback: String = "Something went wrong.",
+    ): String {
+        val raw = throwable.message ?: return fallback
+        val sanitized = raw.substringBefore("\nURL:").trim()
+        return when {
+            sanitized.contains("invalid_credentials", ignoreCase = true) ->
+                "Invalid email or password. If you haven't registered yet, switch to 'Create Account' first."
+            sanitized.contains("email_not_confirmed", ignoreCase = true) ->
+                "Please confirm your email address using the link sent to your inbox, then sign in."
+            sanitized.contains("user_already_exists", ignoreCase = true) ||
+                sanitized.contains("already registered", ignoreCase = true) ->
+                "An account with this email already exists. Switch to 'Sign In'."
+            sanitized.contains("over_email_send_rate_limit", ignoreCase = true) ->
+                "Too many confirmation emails sent recently. Please wait a minute and try again."
+            sanitized.contains("signup_disabled", ignoreCase = true) ->
+                "Email sign-ups are currently disabled in your Supabase project Auth settings."
+            else -> sanitized.ifBlank { fallback }
         }
     }
 }
