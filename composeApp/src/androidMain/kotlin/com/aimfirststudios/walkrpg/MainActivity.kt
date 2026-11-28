@@ -1,0 +1,50 @@
+package com.aimfirststudios.walkrpg
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.health.connect.client.PermissionController
+import androidx.lifecycle.lifecycleScope
+import com.aimfirststudios.walkrpg.steps.HealthConnectStepSource
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+
+    private lateinit var healthConnectStepSource: HealthConnectStepSource
+
+    private val requestHealthPermissionsLauncher = registerForActivityResult(
+        PermissionController.createRequestPermissionResultContract()
+    ) {
+        if (::healthConnectStepSource.isInitialized) {
+            lifecycleScope.launch {
+                healthConnectStepSource.refreshStatus()
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+
+        healthConnectStepSource = HealthConnectStepSource(
+            context = applicationContext,
+            onRequestPermissions = { permissions ->
+                requestHealthPermissionsLauncher.launch(permissions)
+            },
+        )
+
+        setContent {
+            App(platformStepSource = healthConnectStepSource)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::healthConnectStepSource.isInitialized) {
+            lifecycleScope.launch {
+                healthConnectStepSource.refreshStatus()
+            }
+        }
+    }
+}
