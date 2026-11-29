@@ -1,5 +1,6 @@
 package com.aimfirststudios.walkrpg.domain.engine
 
+import com.aimfirststudios.walkrpg.domain.model.HexBiome
 import com.aimfirststudios.walkrpg.domain.model.Player
 import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
@@ -32,6 +33,13 @@ data class EffectivePlayerStats(
 ) {
     fun effectiveAttack(zone: StarterZone?): Int =
         if (zone?.hasBeasts == true) {
+            (baseAttack * (1.0 + beastDamageBonusPct)).roundToInt()
+        } else {
+            baseAttack
+        }
+
+    fun effectiveAttack(biome: HexBiome?): Int =
+        if (biome?.hasBeasts == true) {
             (baseAttack * (1.0 + beastDamageBonusPct)).roundToInt()
         } else {
             baseAttack

@@ -1,7 +1,12 @@
 package com.aimfirststudios.walkrpg.data.local
 
+import com.aimfirststudios.walkrpg.domain.engine.ExpeditionResolver
 import com.aimfirststudios.walkrpg.domain.engine.StepResolver
+import com.aimfirststudios.walkrpg.domain.engine.WorldMapGenerator
+import com.aimfirststudios.walkrpg.domain.model.ExpeditionDuration
+import com.aimfirststudios.walkrpg.domain.model.HexCoordinate
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
+import com.aimfirststudios.walkrpg.domain.model.PetCustodyRole
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.StarterZone
 import com.kinhearth.domain.catalog.BuildingCatalog
@@ -13,6 +18,7 @@ import com.kinhearth.domain.catalog.SkillType
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -151,5 +157,120 @@ class KinhearthGameLoopTest {
         assertEquals(2, newWatchtowerLevel)
         val postUpgrade = backend.loadSnapshot("sandbox-rowan@kinhearth.dev", "Rowan")
         assertEquals(2, postUpgrade.tribeBuildings.levelOf(BuildingType.WATCHTOWER))
+    }
+
+    @Test
+    fun fullPhase2BLoopHexUnlockSanctuaryExpeditionAndActivityLog() = runTest {
+        val backend = InMemorySandboxBackend()
+        val resolver = StepResolver(random = Random(77))
+
+        backend.signUpWithEmail("aria@kinhearth.dev", "secret123")
+        val initSnap = backend.loadSnapshot("sandbox-aria@kinhearth.dev", "Aria")
+        val tribe = backend.createTribeWithStarterEgg(initSnap.player, "Starhearth")
+
+        val snap1 = backend.loadSnapshot("sandbox-aria@kinhearth.dev", "Aria")
+        assertEquals(3, snap1.exploredHexes.size)
+        val starterWoods = snap1.exploredHexes.first { it.coordinate == HexCoordinate.STARTER_WOODS }
+
+        // Equip starter Mosskit egg & walk 5,000 steps to hatch + earn 5,000 Scouting Points
+        val starterEgg = snap1.tribePets.single().pet
+        backend.equipPartnerPet(tribe.id, starterEgg.id)
+        val walk1 = resolver.resolve(
+            stepDelta = 5_000L,
+            hex = starterWoods,
+            player = snap1.player,
+            playerSkills = snap1.playerSkills,
+            loadout = snap1.playerLoadout,
+            tribeBuildings = snap1.tribeBuildings,
+            activePartnerPet = starterEgg,
+        )
+        backend.persistStepResolution(
+            player = snap1.player,
+            tribeId = tribe.id,
+            currentMembershipSteps = 0L,
+            currentPersonalInventory = snap1.personalInventory,
+            currentTribeInventory = snap1.tribeInventory,
+            result = walk1,
+        )
+
+        val snap2 = backend.loadSnapshot("sandbox-aria@kinhearth.dev", "Aria")
+        assertEquals(5_000L, snap2.tribeInventory.quantityOf(ItemKey.SCOUTING_POINTS))
+
+        // Unlock a Tier 2 adjacent frontier hex (cost = 4,000 Scouting Points)
+        val frontier = WorldMapGenerator.frontierHexes(tribe.id, snap2.exploredHexes)
+        val tierTwoTarget = frontier.first { it.tier == 2 }
+        backend.unlockTribeHex(
+            tribeId = tribe.id,
+            coordinate = tierTwoTarget.coordinate,
+            biome = tierTwoTarget.biome,
+            tier = tierTwoTarget.tier,
+            scoutingCost = tierTwoTarget.scoutingCost,
+        )
+
+        val snap3 = backend.loadSnapshot("sandbox-aria@kinhearth.dev", "Aria")
+        assertEquals(4, snap3.exploredHexes.size)
+        assertEquals(1_000L, snap3.tribeInventory.quantityOf(ItemKey.SCOUTING_POINTS))
+        assertTrue(snap3.tribeActivityFeed.any { it.eventType == "hex_unlocked" })
+
+        // Return Mosskit to Sanctuary, rename it, dispatch onto a 2-hour expedition, then claim
+        val partnerPet = assertNotNull(snap3.activePartnerPet)
+        backend.renamePet(partnerPet.id, "Bramblefoot")
+        backend.returnPartnerPetToSanctuary(tribe.id, partnerPet.id)
+
+        val startedAt = 10_000L
+        val finishesAt = startedAt + ExpeditionDuration.TWO_HOURS.durationMillis
+        val expedition = backend.dispatchPetExpedition(
+            tribeId = tribe.id,
+            petId = partnerPet.id,
+            dispatchedByPlayerId = snap3.player.id,
+            targetCoordinate = HexCoordinate.STARTER_WOODS,
+            startedAtEpochMillis = startedAt,
+            finishesAtEpochMillis = finishesAt,
+        )
+
+        // Verify pet on expedition cannot be equipped as active partner
+        assertFailsWith<IllegalArgumentException> {
+            backend.equipPartnerPet(tribe.id, partnerPet.id)
+        }
+
+        val snap4 = backend.loadSnapshot("sandbox-aria@kinhearth.dev", "Aria")
+        val petEntry = snap4.tribePets.first { it.pet.id == partnerPet.id }
+        assertEquals("Bramblefoot", petEntry.pet.name)
+        assertEquals(PetCustodyRole.EXPEDITION, petEntry.custody.role)
+        assertEquals(1, snap4.activeExpeditions.size)
+
+        // Claim expedition (Mosskit on Whispering Woods gets +30% element match)
+        val reward = ExpeditionResolver.resolveReward(
+            pet = petEntry.pet,
+            targetHex = starterWoods,
+            durationHours = expedition.durationHours,
+            sanctuaryLevel = snap4.tribeBuildings.levelOf(BuildingType.PET_SANCTUARY),
+            random = Random(17),
+        )
+        assertTrue(reward.elementMatched)
+        val updatedSkill = snap4.playerSkills
+            .withAddedXp(snap4.player.id, SkillType.BEAST_TAMING, reward.beastTamingXpGained)
+            .skillOf(snap4.player.id, SkillType.BEAST_TAMING)
+
+        backend.claimPetExpedition(
+            playerId = snap4.player.id,
+            tribeId = tribe.id,
+            expeditionId = expedition.id,
+            updatedPet = reward.updatedPet,
+            resourceDrops = reward.resourceDrops,
+            currentPersonalInventory = snap4.personalInventory,
+            updatedBeastTamingSkill = updatedSkill,
+        )
+        backend.logTribeActivity(
+            tribeId = tribe.id,
+            actorPlayerId = snap4.player.id,
+            eventType = "expedition_claimed",
+            summary = "Aria claimed Bramblefoot's expedition from Whispering Woods!",
+        )
+
+        val snap5 = backend.loadSnapshot("sandbox-aria@kinhearth.dev", "Aria")
+        assertTrue(snap5.activeExpeditions.isEmpty())
+        assertEquals(PetCustodyRole.SANCTUARY, snap5.tribePets.first().custody.role)
+        assertTrue(snap5.tribeActivityFeed.any { it.eventType == "expedition_claimed" })
     }
 }

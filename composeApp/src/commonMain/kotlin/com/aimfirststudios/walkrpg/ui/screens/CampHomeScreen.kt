@@ -1,7 +1,7 @@
 package com.aimfirststudios.walkrpg.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +17,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -30,23 +31,29 @@ import androidx.compose.ui.unit.dp
 import com.aimfirststudios.walkrpg.domain.engine.LevelProgression
 import com.aimfirststudios.walkrpg.domain.engine.PetProgression
 import com.aimfirststudios.walkrpg.domain.engine.PlayerStatsCalculator
+import com.aimfirststudios.walkrpg.domain.engine.WorldMapGenerator
+import com.aimfirststudios.walkrpg.domain.model.ExploredHex
+import com.aimfirststudios.walkrpg.domain.model.HexBiome
+import com.aimfirststudios.walkrpg.domain.model.HexCoordinate
 import com.aimfirststudios.walkrpg.domain.model.InventoryMap
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.Player
 import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
-import com.aimfirststudios.walkrpg.domain.model.StarterZone
 import com.aimfirststudios.walkrpg.domain.model.Tribe
+import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
 import com.aimfirststudios.walkrpg.domain.steps.HealthSensorState
 import com.aimfirststudios.walkrpg.presentation.CompanionReaction
 import com.aimfirststudios.walkrpg.presentation.WalkReport
 import com.aimfirststudios.walkrpg.ui.components.CompanionCanvasWidget
+import com.aimfirststudios.walkrpg.ui.components.TribeActivityFeedCard
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.catalog.ConsumableCatalog
 import com.kinhearth.domain.catalog.PetTreatItem
+import kotlin.math.roundToInt
 
 @Composable
 fun CampHomeScreen(
@@ -56,15 +63,21 @@ fun CampHomeScreen(
     tribe: Tribe,
     tribeBuildings: TribeBuildingsMap,
     personalInventory: InventoryMap,
-    selectedZone: StarterZone,
+    exploredHexes: List<ExploredHex>,
+    activeAdventureHex: ExploredHex?,
     tribePets: List<TribePetWithCustody>,
+    tribeActivityFeed: List<TribeActivityEvent>,
+    isRealtimeConnected: Boolean,
+    isLocalSandboxMode: Boolean,
     pendingDebugSteps: Long,
     healthSensorState: HealthSensorState,
     lastWalkReport: WalkReport?,
     companionReaction: CompanionReaction,
     companionReactionCount: Int,
     isBusy: Boolean,
-    onSelectZone: (StarterZone) -> Unit,
+    onSelectAdventureHex: (HexCoordinate) -> Unit,
+    onOpenWorldMap: () -> Unit,
+    onOpenSanctuary: () -> Unit,
     onCashInSteps: () -> Unit,
     onAddDebugSteps: () -> Unit,
     onRequestHealthPermissions: () -> Unit,
@@ -81,6 +94,13 @@ fun CampHomeScreen(
         loadout = playerLoadout,
         tribeBuildings = tribeBuildings,
     )
+    val currentHex = activeAdventureHex ?: ExploredHex(
+        tribeId = tribe.id,
+        coordinate = HexCoordinate.STARTER_WOODS,
+        biome = HexBiome.WHISPERING_WOODS,
+        tier = 1,
+    )
+    val wildExploredHexes = exploredHexes.filter { !it.isCitadel }
     val activePartnerEntry = tribePets.firstOrNull { it.isEquippedBy(player.id) }
     val activePartner = activePartnerEntry?.pet
     val sunberryCount = personalInventory.quantityOf(ItemKey.SUNBERRY)
@@ -154,7 +174,7 @@ fun CampHomeScreen(
                         color = KinhearthPalette.MutedSage,
                     )
                     Text(
-                        text = "${effectiveStats.stepsPerAction} stp/act • ${effectiveStats.effectiveAttack(selectedZone)} ATK • ${effectiveStats.baseDefense} DEF",
+                        text = "${effectiveStats.stepsPerAction} stp/act • ${effectiveStats.effectiveAttack(currentHex.biome)} ATK • ${effectiveStats.baseDefense} DEF",
                         style = MaterialTheme.typography.labelSmall,
                         color = KinhearthPalette.MossGreen,
                     )
@@ -204,7 +224,7 @@ fun CampHomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Adventuring Trail",
+                        text = "Active Adventure Hex",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
@@ -214,58 +234,72 @@ fun CampHomeScreen(
                     )
                 }
 
-                StarterZone.entries.forEach { zone ->
-                    val selected = zone == selectedZone
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelectZone(zone) },
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (selected) {
-                                KinhearthPalette.MossGreenDark
-                            } else {
-                                KinhearthPalette.CardElevated
-                            }
-                        ),
-                        border = if (selected) {
-                            BorderStroke(1.5.dp, KinhearthPalette.MossGreen)
-                        } else {
-                            null
-                        },
-                        shape = RoundedCornerShape(14.dp),
+                // Current Hex Summary Card
+                val lootPct = ((WorldMapGenerator.tierLootMultiplier(currentHex.tier) - 1.0) * 100.0).roundToInt()
+                val xpPct = ((WorldMapGenerator.tierXpMultiplier(currentHex.tier) - 1.0) * 100.0).roundToInt()
+                val foePower = WorldMapGenerator.scaledMonsterPower(currentHex.biome, currentHex.tier)
+                Surface(
+                    color = KinhearthPalette.MossGreenDark,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.5.dp, KinhearthPalette.MossGreen),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = zone.displayName,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (selected) KinhearthPalette.MossGreen else KinhearthPalette.Parchment,
-                                )
-                                Text(
-                                    text = zone.tierLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = KinhearthPalette.HearthAmber,
-                                )
-                            }
                             Text(
-                                text = zone.subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = KinhearthPalette.Parchment,
+                                text = currentHex.displayTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = KinhearthPalette.MossGreen,
                             )
                             Text(
-                                text = "Encounters: ${zone.encounterSummary} • ${zone.biome.displayName}",
+                                text = "Hex ${currentHex.coordinate.label()}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = KinhearthPalette.MutedSage,
+                                color = KinhearthPalette.HearthAmber,
+                            )
+                        }
+                        Text(
+                            text = currentHex.biome.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = KinhearthPalette.Parchment,
+                        )
+                        Text(
+                            text = "Foes: ${currentHex.biome.encounterSummary} (Pwr $foePower) • +$lootPct% Loot • +$xpPct% XP",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = KinhearthPalette.MutedSage,
+                        )
+                    }
+                }
+
+                if (wildExploredHexes.size > 1) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        wildExploredHexes.forEach { hex ->
+                            FilterChip(
+                                selected = hex.coordinate == currentHex.coordinate,
+                                onClick = { onSelectAdventureHex(hex.coordinate) },
+                                label = { Text("T${hex.tier} ${hex.biome.displayName}") },
                             )
                         }
                     }
+                }
+
+                OutlinedButton(
+                    onClick = onOpenWorldMap,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Open 2D Hex World Map (${exploredHexes.size} Explored)")
                 }
 
                 Row(
@@ -410,12 +444,21 @@ fun CampHomeScreen(
                     }
                 }
 
-                Text(
-                    text = "Tribe Sanctuary Roster",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = KinhearthPalette.HearthAmber,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Tribe Sanctuary Roster",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = KinhearthPalette.HearthAmber,
+                    )
+                    OutlinedButton(onClick = onOpenSanctuary) {
+                        Text("Open Sanctuary")
+                    }
+                }
 
                 if (tribePets.isEmpty()) {
                     Text(
@@ -451,6 +494,8 @@ fun CampHomeScreen(
                                             "In Sanctuary Incubator • ${entry.pet.hatchStepsRemaining} steps left"
                                         available ->
                                             "Resting in Sanctuary • ${entry.pet.stage.displayName}"
+                                        entry.isOnExpedition ->
+                                            "Out on Sanctuary Expedition"
                                         else -> "Walking with another Tribe member"
                                     }
                                     Text(
@@ -473,6 +518,15 @@ fun CampHomeScreen(
                 }
             }
         }
+
+        // Live Tribe Chronicle Feed
+        TribeActivityFeedCard(
+            events = tribeActivityFeed,
+            isRealtimeConnected = isRealtimeConnected,
+            isLocalSandboxMode = isLocalSandboxMode,
+            maxVisibleCount = 5,
+            maxListHeight = 190.dp,
+        )
 
         Spacer(Modifier.height(12.dp))
     }

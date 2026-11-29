@@ -2,19 +2,25 @@ package com.aimfirststudios.walkrpg.domain.repository
 
 import com.aimfirststudios.walkrpg.domain.engine.StepResolutionResult
 import com.aimfirststudios.walkrpg.domain.model.CraftingJob
+import com.aimfirststudios.walkrpg.domain.model.ExploredHex
+import com.aimfirststudios.walkrpg.domain.model.HexBiome
+import com.aimfirststudios.walkrpg.domain.model.HexCoordinate
 import com.aimfirststudios.walkrpg.domain.model.InventoryMap
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.Pet
+import com.aimfirststudios.walkrpg.domain.model.PetExpedition
 import com.aimfirststudios.walkrpg.domain.model.Player
 import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkill
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.Tribe
+import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.model.TribeMembership
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
 import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.EquipmentSlot
+import kotlinx.coroutines.flow.Flow
 
 data class KinhearthSnapshot(
     val player: Player,
@@ -29,6 +35,9 @@ data class KinhearthSnapshot(
     val tribeBuildings: TribeBuildingsMap,
     val tribePets: List<TribePetWithCustody>,
     val activeCraftingJobs: List<CraftingJob>,
+    val exploredHexes: List<ExploredHex> = emptyList(),
+    val activeExpeditions: List<PetExpedition> = emptyList(),
+    val tribeActivityFeed: List<TribeActivityEvent> = emptyList(),
 ) {
     val activePartnerEntry: TribePetWithCustody?
         get() = tribePets.firstOrNull { it.isEquippedBy(player.id) }
@@ -71,6 +80,17 @@ interface KinhearthRepository {
         updatedBeastTamingSkill: PlayerSkill,
     )
 
+    suspend fun renamePet(petId: String, newName: String)
+
+    suspend fun adoptSanctuaryEgg(
+        playerId: String,
+        tribeId: String,
+        species: String,
+        updatedSunberryCount: Long,
+    ): Pet
+
+    suspend fun updateIncubatorPets(updatedPets: List<Pet>)
+
     suspend fun equipItem(
         playerId: String,
         slot: EquipmentSlot,
@@ -112,4 +132,47 @@ interface KinhearthRepository {
         itemKey: ItemKey,
         amount: Long,
     )
+
+    suspend fun unlockTribeHex(
+        tribeId: String,
+        coordinate: HexCoordinate,
+        biome: HexBiome,
+        tier: Int,
+        scoutingCost: Long,
+    )
+
+    suspend fun dispatchPetExpedition(
+        tribeId: String,
+        petId: String,
+        dispatchedByPlayerId: String,
+        targetCoordinate: HexCoordinate,
+        startedAtEpochMillis: Long,
+        finishesAtEpochMillis: Long,
+    ): PetExpedition
+
+    suspend fun claimPetExpedition(
+        playerId: String,
+        tribeId: String,
+        expeditionId: String,
+        updatedPet: Pet,
+        resourceDrops: Map<ItemKey, Long>,
+        currentPersonalInventory: InventoryMap,
+        updatedBeastTamingSkill: PlayerSkill,
+    )
+
+    suspend fun logTribeActivity(
+        tribeId: String,
+        actorPlayerId: String?,
+        eventType: String,
+        summary: String,
+    )
+
+    fun observeTribeActivity(tribeId: String): Flow<TribeActivityEvent>
+
+    fun observeExploredHexes(tribeId: String): Flow<ExploredHex>
+
+    suspend fun fastForwardExpeditionForSandbox(
+        expeditionId: String,
+        nowEpochMillis: Long,
+    ) {}
 }

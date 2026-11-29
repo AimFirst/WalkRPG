@@ -2,16 +2,21 @@ package com.aimfirststudios.walkrpg.data.dto
 
 import com.aimfirststudios.walkrpg.domain.model.CraftingJob
 import com.aimfirststudios.walkrpg.domain.model.EquippedItem
+import com.aimfirststudios.walkrpg.domain.model.ExploredHex
+import com.aimfirststudios.walkrpg.domain.model.HexBiome
+import com.aimfirststudios.walkrpg.domain.model.HexCoordinate
 import com.aimfirststudios.walkrpg.domain.model.InventoryMap
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetCustody
 import com.aimfirststudios.walkrpg.domain.model.PetCustodyRole
+import com.aimfirststudios.walkrpg.domain.model.PetExpedition
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.Player
 import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkill
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.Tribe
+import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuilding
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberRole
@@ -321,6 +326,142 @@ data class UpgradeTribeBuildingParamsDto(
     @SerialName("p_wood_cost") val woodCost: Long,
     @SerialName("p_stone_cost") val stoneCost: Long,
     @SerialName("p_berry_cost") val berryCost: Long,
+)
+
+@Serializable
+data class ExploredHexDto(
+    @SerialName("tribe_id") val tribeId: String,
+    val q: Int,
+    val r: Int,
+    @SerialName("biome_key") val biomeKey: String,
+    val tier: Int = 1,
+    @SerialName("unlocked_by_player_id") val unlockedByPlayerId: String? = null,
+    @SerialName("unlocked_at") val unlockedAt: String? = null,
+) {
+    @OptIn(ExperimentalTime::class)
+    fun toDomain(): ExploredHex? {
+        val biome = HexBiome.fromDbKey(biomeKey) ?: return null
+        val unlockedMillis = unlockedAt?.let { raw ->
+            runCatching { Instant.parse(raw).toEpochMilliseconds() }.getOrDefault(0L)
+        } ?: 0L
+        return ExploredHex(
+            tribeId = tribeId,
+            coordinate = HexCoordinate(q = q, r = r),
+            biome = biome,
+            tier = tier,
+            unlockedByPlayerId = unlockedByPlayerId,
+            unlockedAtEpochMillis = unlockedMillis,
+        )
+    }
+}
+
+@Serializable
+data class ExploredHexUpsertDto(
+    @SerialName("tribe_id") val tribeId: String,
+    val q: Int,
+    val r: Int,
+    @SerialName("biome_key") val biomeKey: String,
+    val tier: Int = 1,
+)
+
+@Serializable
+data class UnlockTribeHexParamsDto(
+    @SerialName("p_tribe_id") val tribeId: String,
+    @SerialName("p_q") val q: Int,
+    @SerialName("p_r") val r: Int,
+    @SerialName("p_biome_key") val biomeKey: String,
+    @SerialName("p_tier") val tier: Int,
+    @SerialName("p_scouting_cost") val scoutingCost: Long,
+)
+
+@Serializable
+data class PetRenameUpdateDto(
+    val name: String,
+)
+
+@Serializable
+data class PetCustodyRoleUpdateDto(
+    @SerialName("custodian_player_id") val custodianPlayerId: String? = null,
+    val role: PetCustodyRole,
+)
+
+@Serializable
+data class PetExpeditionDto(
+    val id: String,
+    @SerialName("tribe_id") val tribeId: String,
+    @SerialName("pet_id") val petId: String,
+    @SerialName("dispatched_by_player_id") val dispatchedByPlayerId: String,
+    @SerialName("target_q") val targetQ: Int,
+    @SerialName("target_r") val targetR: Int,
+    @SerialName("started_at") val startedAt: String,
+    @SerialName("finishes_at") val finishesAt: String,
+    val claimed: Boolean = false,
+) {
+    @OptIn(ExperimentalTime::class)
+    fun toDomain(): PetExpedition {
+        val startMillis = runCatching { Instant.parse(startedAt).toEpochMilliseconds() }.getOrDefault(0L)
+        val finishMillis = runCatching { Instant.parse(finishesAt).toEpochMilliseconds() }.getOrDefault(startMillis)
+        return PetExpedition(
+            id = id,
+            tribeId = tribeId,
+            petId = petId,
+            dispatchedByPlayerId = dispatchedByPlayerId,
+            targetCoordinate = HexCoordinate(q = targetQ, r = targetR),
+            startedAtEpochMillis = startMillis,
+            finishesAtEpochMillis = finishMillis,
+            claimed = claimed,
+        )
+    }
+}
+
+@Serializable
+data class PetExpeditionInsertDto(
+    @SerialName("tribe_id") val tribeId: String,
+    @SerialName("pet_id") val petId: String,
+    @SerialName("dispatched_by_player_id") val dispatchedByPlayerId: String,
+    @SerialName("target_q") val targetQ: Int,
+    @SerialName("target_r") val targetR: Int,
+    @SerialName("started_at") val startedAt: String,
+    @SerialName("finishes_at") val finishesAt: String,
+    val claimed: Boolean = false,
+)
+
+@Serializable
+data class PetExpeditionClaimUpdateDto(
+    val claimed: Boolean = true,
+)
+
+@Serializable
+data class TribeActivityLogDto(
+    val id: String,
+    @SerialName("tribe_id") val tribeId: String,
+    @SerialName("actor_player_id") val actorPlayerId: String? = null,
+    @SerialName("event_type") val eventType: String,
+    val summary: String,
+    @SerialName("created_at") val createdAt: String? = null,
+) {
+    @OptIn(ExperimentalTime::class)
+    fun toDomain(): TribeActivityEvent {
+        val createdMillis = createdAt?.let { raw ->
+            runCatching { Instant.parse(raw).toEpochMilliseconds() }.getOrDefault(0L)
+        } ?: 0L
+        return TribeActivityEvent(
+            id = id,
+            tribeId = tribeId,
+            actorPlayerId = actorPlayerId,
+            eventType = eventType,
+            summary = summary,
+            createdAtEpochMillis = createdMillis,
+        )
+    }
+}
+
+@Serializable
+data class TribeActivityLogInsertDto(
+    @SerialName("tribe_id") val tribeId: String,
+    @SerialName("actor_player_id") val actorPlayerId: String? = null,
+    @SerialName("event_type") val eventType: String,
+    val summary: String,
 )
 
 fun List<PlayerInventoryRowDto>.toPlayerInventoryMap(): InventoryMap {

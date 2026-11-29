@@ -1,6 +1,9 @@
 package com.aimfirststudios.walkrpg.domain.engine
 
 import com.aimfirststudios.walkrpg.domain.model.EquippedItem
+import com.aimfirststudios.walkrpg.domain.model.ExploredHex
+import com.aimfirststudios.walkrpg.domain.model.HexBiome
+import com.aimfirststudios.walkrpg.domain.model.HexCoordinate
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetStage
@@ -289,5 +292,54 @@ class StepResolverTest {
         assertEquals(1_000L, drained)
         assertEquals(0L, mockSource.pendingSteps.value)
         assertEquals(0L, mockSource.getNewStepsSince(0L))
+    }
+
+    @Test
+    fun higherTierHexIncreasesLootXpScoutingAndCombatDifficulty() {
+        val player = basePlayer()
+        val tierOneWoods = ExploredHex(
+            tribeId = "tribe-1",
+            coordinate = HexCoordinate(1, 0),
+            biome = HexBiome.WHISPERING_WOODS,
+            tier = 1,
+        )
+        val tierThreeRidge = ExploredHex(
+            tribeId = "tribe-1",
+            coordinate = HexCoordinate(2, 1),
+            biome = HexBiome.FROSTPEAK_RIDGE,
+            tier = 3,
+        )
+
+        val tier1Result = StepResolver(random = Random(101)).resolve(
+            stepDelta = 2_000L,
+            hex = tierOneWoods,
+            player = player,
+        )
+        val tier3Naked = StepResolver(random = Random(101)).resolve(
+            stepDelta = 2_000L,
+            hex = tierThreeRidge,
+            player = player,
+        )
+        val tier3Geared = StepResolver(random = Random(101)).resolve(
+            stepDelta = 2_000L,
+            hex = tierThreeRidge,
+            player = player,
+            playerSkills = PlayerSkillsMap(
+                mapOf(
+                    SkillType.COMBAT to PlayerSkill(player.id, SkillType.COMBAT, level = 8, xp = 5_000L),
+                )
+            ),
+            loadout = loadoutWith(EquipmentItem.SunfireBlade, EquipmentItem.StoneguardPlate),
+        )
+
+        assertEquals(2_000L, tier1Result.scoutingPointsEarned)
+        assertEquals(2_000L, tier3Naked.scoutingPointsEarned)
+        assertTrue(tier3Naked.resourceDrops.values.sum() > tier1Result.resourceDrops.values.sum())
+        assertTrue(tier3Naked.xpGained > tier1Result.xpGained)
+        assertTrue(tier3Naked.skillXpGained.values.sum() > tier1Result.skillXpGained.values.sum())
+        assertTrue(
+            tier3Geared.monstersDefeated >= tier3Naked.monstersDefeated,
+            "Expected weapon+armor+combat skill (${tier3Geared.monstersDefeated}) >= naked (${tier3Naked.monstersDefeated})",
+        )
     }
 }

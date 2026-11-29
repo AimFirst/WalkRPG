@@ -1,5 +1,8 @@
 package com.aimfirststudios.walkrpg.domain.model
 
+import com.kinhearth.domain.catalog.PetElement
+import com.kinhearth.domain.catalog.PetSpeciesCatalog
+import com.kinhearth.domain.catalog.PetSpeciesInfo
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -40,6 +43,12 @@ data class Pet(
     val hatchStepsRemaining: Int,
 ) {
     val isEgg: Boolean get() = stage == PetStage.EGG
+
+    val speciesInfo: PetSpeciesInfo
+        get() = PetSpeciesCatalog.infoFor(species)
+
+    val element: PetElement
+        get() = speciesInfo.element
 }
 
 data class PetCustody(
@@ -58,4 +67,7 @@ data class TribePetWithCustody(
 
     val isAvailableInSanctuary: Boolean
         get() = custody.role == PetCustodyRole.SANCTUARY && custody.custodianPlayerId == null
+
+    val isOnExpedition: Boolean
+        get() = custody.role == PetCustodyRole.EXPEDITION
 }

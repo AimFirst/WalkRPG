@@ -16,6 +16,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -24,6 +27,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -31,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aimfirststudios.walkrpg.config.PlatformAppConfig
 import com.aimfirststudios.walkrpg.config.getPlatformAppConfig
+import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.steps.MockStepSource
 import com.aimfirststudios.walkrpg.domain.steps.StepSource
 import com.aimfirststudios.walkrpg.presentation.KinhearthUiState
@@ -41,10 +48,17 @@ import com.aimfirststudios.walkrpg.ui.screens.AuthScreen
 import com.aimfirststudios.walkrpg.ui.screens.CampHomeScreen
 import com.aimfirststudios.walkrpg.ui.screens.CharacterSkillsScreen
 import com.aimfirststudios.walkrpg.ui.screens.ForgeCraftingScreen
+import com.aimfirststudios.walkrpg.ui.screens.SanctuaryScreen
 import com.aimfirststudios.walkrpg.ui.screens.TribeOnboardingScreen
 import com.aimfirststudios.walkrpg.ui.screens.TribeVillageScreen
+import com.aimfirststudios.walkrpg.ui.screens.WorldMapScreen
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthTheme
+
+private enum class HeroSubTab(val label: String) {
+    GEAR_SKILLS("Gear & Skills"),
+    FORGE_ALCHEMY("Forge & Alchemy"),
+}
 
 @Composable
 fun App(
@@ -73,6 +87,8 @@ private fun KinhearthRootContent(
     state: KinhearthUiState,
     viewModel: KinhearthViewModel,
 ) {
+    var heroSubTab by remember { mutableStateOf(HeroSubTab.GEAR_SKILLS) }
+
     Scaffold(
         topBar = {
             if (state.stage == ScreenStage.MAIN_GAME) {
@@ -195,15 +211,21 @@ private fun KinhearthRootContent(
                                     tribe = tribe,
                                     tribeBuildings = state.tribeBuildings,
                                     personalInventory = state.personalInventory,
-                                    selectedZone = state.selectedZone,
+                                    exploredHexes = state.exploredHexes,
+                                    activeAdventureHex = state.activeAdventureHex,
                                     tribePets = state.tribePets,
+                                    tribeActivityFeed = state.tribeActivityFeed,
+                                    isRealtimeConnected = state.isRealtimeConnected,
+                                    isLocalSandboxMode = state.isLocalSandboxMode,
                                     pendingDebugSteps = state.pendingDebugSteps,
                                     healthSensorState = state.healthSensorState,
                                     lastWalkReport = state.lastWalkReport,
                                     companionReaction = state.companionReaction,
                                     companionReactionCount = state.companionReactionCount,
                                     isBusy = state.isBusy,
-                                    onSelectZone = viewModel::selectStarterZone,
+                                    onSelectAdventureHex = viewModel::selectAdventureHex,
+                                    onOpenWorldMap = { viewModel.selectDestination(MainDestination.MAP) },
+                                    onOpenSanctuary = { viewModel.selectDestination(MainDestination.SANCTUARY) },
                                     onCashInSteps = viewModel::cashInSteps,
                                     onAddDebugSteps = viewModel::addDebugSteps,
                                     onRequestHealthPermissions = viewModel::requestHealthPermissions,
@@ -214,29 +236,87 @@ private fun KinhearthRootContent(
                                 )
                             }
 
-                            MainDestination.CHARACTER -> {
-                                CharacterSkillsScreen(
-                                    player = player,
-                                    playerSkills = state.playerSkills,
-                                    playerLoadout = state.playerLoadout,
-                                    tribeBuildings = state.tribeBuildings,
-                                    personalInventory = state.personalInventory,
+                            MainDestination.MAP -> {
+                                WorldMapScreen(
+                                    exploredHexes = state.exploredHexes,
+                                    frontierHexes = state.frontierHexes,
+                                    activeAdventureCoord = state.activeAdventureCoord,
+                                    activeExpeditions = state.activeExpeditions,
+                                    scoutingPoints = state.tribeInventory.quantityOf(ItemKey.SCOUTING_POINTS),
                                     isBusy = state.isBusy,
-                                    onEquipItem = viewModel::equipGearItem,
-                                    onUnequipSlot = viewModel::unequipGearSlot,
+                                    onTravelToHex = viewModel::selectAdventureHex,
+                                    onUnlockFrontierHex = viewModel::unlockFrontierHex,
                                 )
                             }
 
-                            MainDestination.FORGE -> {
-                                ForgeCraftingScreen(
-                                    playerSkills = state.playerSkills,
-                                    tribeBuildings = state.tribeBuildings,
+                            MainDestination.SANCTUARY -> {
+                                SanctuaryScreen(
+                                    player = player,
+                                    tribePets = state.tribePets,
+                                    exploredHexes = state.exploredHexes,
+                                    activeExpeditions = state.activeExpeditions,
                                     personalInventory = state.personalInventory,
-                                    activeCraftingJobs = state.activeCraftingJobs,
+                                    tribeBuildings = state.tribeBuildings,
+                                    isLocalSandboxMode = state.isLocalSandboxMode,
                                     isBusy = state.isBusy,
-                                    onStartCraft = viewModel::startCraft,
-                                    onClaimCraft = viewModel::claimCraft,
+                                    onEquipPet = viewModel::equipPartnerPet,
+                                    onReturnPartnerPet = viewModel::returnActivePartnerToSanctuary,
+                                    onRenamePet = viewModel::renamePet,
+                                    onFeedTreat = viewModel::feedPetTreat,
+                                    onAdoptEgg = viewModel::adoptSanctuaryEgg,
+                                    onDispatchExpedition = viewModel::dispatchExpedition,
+                                    onClaimExpedition = viewModel::claimExpedition,
+                                    onFastForwardSandboxExpedition = viewModel::fastForwardSandboxExpedition,
                                 )
+                            }
+
+                            MainDestination.HERO -> {
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    SingleChoiceSegmentedButtonRow(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    ) {
+                                        HeroSubTab.entries.forEachIndexed { index, tab ->
+                                            SegmentedButton(
+                                                selected = heroSubTab == tab,
+                                                onClick = { heroSubTab = tab },
+                                                shape = SegmentedButtonDefaults.itemShape(
+                                                    index = index,
+                                                    count = HeroSubTab.entries.size,
+                                                ),
+                                            ) {
+                                                Text(tab.label)
+                                            }
+                                        }
+                                    }
+                                    when (heroSubTab) {
+                                        HeroSubTab.GEAR_SKILLS -> {
+                                            CharacterSkillsScreen(
+                                                player = player,
+                                                playerSkills = state.playerSkills,
+                                                playerLoadout = state.playerLoadout,
+                                                tribeBuildings = state.tribeBuildings,
+                                                personalInventory = state.personalInventory,
+                                                isBusy = state.isBusy,
+                                                onEquipItem = viewModel::equipGearItem,
+                                                onUnequipSlot = viewModel::unequipGearSlot,
+                                            )
+                                        }
+
+                                        HeroSubTab.FORGE_ALCHEMY -> {
+                                            ForgeCraftingScreen(
+                                                playerSkills = state.playerSkills,
+                                                tribeBuildings = state.tribeBuildings,
+                                                personalInventory = state.personalInventory,
+                                                activeCraftingJobs = state.activeCraftingJobs,
+                                                isBusy = state.isBusy,
+                                                onStartCraft = viewModel::startCraft,
+                                                onClaimCraft = viewModel::claimCraft,
+                                            )
+                                        }
+                                    }
+                                }
                             }
 
                             MainDestination.VILLAGE -> {
@@ -246,6 +326,9 @@ private fun KinhearthRootContent(
                                     personalInventory = state.personalInventory,
                                     tribeInventory = state.tribeInventory,
                                     tribeBuildings = state.tribeBuildings,
+                                    tribeActivityFeed = state.tribeActivityFeed,
+                                    isRealtimeConnected = state.isRealtimeConnected,
+                                    isLocalSandboxMode = state.isLocalSandboxMode,
                                     isBusy = state.isBusy,
                                     onUpgradeBuilding = viewModel::upgradeTribeBuilding,
                                     onDonateResource = viewModel::donateResourceToTribe,

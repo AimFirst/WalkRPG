@@ -2,6 +2,7 @@ package com.aimfirststudios.walkrpg.domain.engine
 
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetStage
+import com.kinhearth.domain.catalog.PetSpeciesCatalog
 import com.kinhearth.domain.catalog.PetTreatItem
 import kotlin.math.ceil
 import kotlin.math.roundToLong
@@ -122,11 +123,8 @@ object PetProgression {
     fun feedSunberry(pet: Pet, bondXpMultiplier: Double = 1.0): PetFeedResult =
         feedTreat(pet = pet, treat = PetTreatItem.RawSunberry, bondXpMultiplier = bondXpMultiplier)
 
-    private fun defaultHatchedNameForSpecies(species: String): String = when (species.lowercase()) {
-        "mosskit", "moss_fox" -> "Bramble"
-        "emberpup" -> "Cinder"
-        else -> "Sprout"
-    }
+    private fun defaultHatchedNameForSpecies(species: String): String =
+        PetSpeciesCatalog.infoFor(species).defaultHatchedName
 }
 
 data class PetStepUpdate(

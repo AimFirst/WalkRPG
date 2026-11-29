@@ -7,10 +7,17 @@ import com.aimfirststudios.walkrpg.data.local.InMemorySandboxBackend
 import com.aimfirststudios.walkrpg.data.supabase.SupabaseAuthRepository
 import com.aimfirststudios.walkrpg.data.supabase.SupabaseClientFactory
 import com.aimfirststudios.walkrpg.data.supabase.SupabaseKinhearthRepository
+import com.aimfirststudios.walkrpg.domain.engine.ExpeditionResolver
 import com.aimfirststudios.walkrpg.domain.engine.PetProgression
 import com.aimfirststudios.walkrpg.domain.engine.PlayerStatsCalculator
 import com.aimfirststudios.walkrpg.domain.engine.StepResolver
+import com.aimfirststudios.walkrpg.domain.model.ExpeditionDuration
+import com.aimfirststudios.walkrpg.domain.model.ExploredHex
+import com.aimfirststudios.walkrpg.domain.model.FrontierHexPreview
+import com.aimfirststudios.walkrpg.domain.model.HexBiome
+import com.aimfirststudios.walkrpg.domain.model.HexCoordinate
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
+import com.aimfirststudios.walkrpg.domain.model.PetCustodyRole
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
@@ -32,6 +39,7 @@ import com.kinhearth.domain.catalog.ConsumableCatalog
 import com.kinhearth.domain.catalog.CraftingCalculator
 import com.kinhearth.domain.catalog.EquipmentCatalog
 import com.kinhearth.domain.catalog.EquipmentSlot
+import com.kinhearth.domain.catalog.PetSpeciesCatalog
 import com.kinhearth.domain.catalog.PetTreatItem
 import com.kinhearth.domain.catalog.RecipeCatalog
 import com.kinhearth.domain.catalog.SkillType
@@ -41,6 +49,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -89,6 +98,9 @@ class KinhearthViewModel(
     val uiState: StateFlow<KinhearthUiState> = _uiState.asStateFlow()
 
     private var authObserverJob: Job? = null
+    private var realtimeActivityJob: Job? = null
+    private var realtimeHexJob: Job? = null
+    private var observedTribeId: String? = null
     private var pendingDisplayName: String = ""
 
     init {
@@ -146,6 +158,7 @@ class KinhearthViewModel(
                     }
 
                     AuthSessionState.Unauthenticated -> {
+                        stopRealtimeSubscriptions()
                         _uiState.update {
                             it.copy(
                                 stage = ScreenStage.AUTH,
@@ -159,6 +172,10 @@ class KinhearthViewModel(
                                 tribeBuildings = TribeBuildingsMap(),
                                 tribePets = emptyList(),
                                 activeCraftingJobs = emptyList(),
+                                exploredHexes = emptyList(),
+                                activeExpeditions = emptyList(),
+                                tribeActivityFeed = emptyList(),
+                                isRealtimeConnected = false,
                             )
                         }
                     }
@@ -257,6 +274,7 @@ class KinhearthViewModel(
     }
 
     fun signOut() {
+        stopRealtimeSubscriptions()
         runGuarded {
             activeAuthRepository.signOut()
             if (appConfig.isConfigured) {
@@ -265,6 +283,11 @@ class KinhearthViewModel(
                 bindAuthSessionObserver(supabaseAuthRepository, isSandbox = false)
             }
         }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        stopRealtimeSubscriptions()
     }
 
     fun createTribe(tribeName: String) {
@@ -296,7 +319,60 @@ class KinhearthViewModel(
     }
 
     fun selectStarterZone(zone: StarterZone) {
-        _uiState.update { it.copy(selectedZone = zone) }
+        val coord = when (zone) {
+            StarterZone.WHISPERING_WOODS -> HexCoordinate.STARTER_WOODS
+            StarterZone.MOSSY_QUARRY -> HexCoordinate.STARTER_QUARRY
+            StarterZone.MISTFEN_HOLLOW -> HexCoordinate.STARTER_WOODS
+        }
+        _uiState.update { it.copy(selectedZone = zone, activeAdventureCoord = coord) }
+    }
+
+    fun selectAdventureHex(coordinate: HexCoordinate) {
+        val hex = _uiState.value.exploredHexes.firstOrNull { it.coordinate == coordinate } ?: return
+        if (hex.isCitadel) {
+            _uiState.update {
+                it.copy(errorMessage = "The Tribe Citadel is your safe haven—select a wild explored hex to adventure!")
+            }
+            return
+        }
+        _uiState.update {
+            it.copy(
+                activeAdventureCoord = coordinate,
+                statusMessage = "Now adventuring in ${hex.displayTitle} ${coordinate.label()}!",
+                errorMessage = null,
+            )
+        }
+    }
+
+    fun unlockFrontierHex(preview: FrontierHexPreview) {
+        val state = _uiState.value
+        val tribe = state.activeTribe ?: return
+        val scoutingHave = state.tribeInventory.quantityOf(ItemKey.SCOUTING_POINTS)
+        if (scoutingHave < preview.scoutingCost) {
+            _uiState.update {
+                it.copy(
+                    errorMessage = "Need ${preview.scoutingCost} Tribe Scouting Points to dispel mist on ${preview.displayTitle} (have $scoutingHave).",
+                )
+            }
+            return
+        }
+
+        runGuarded {
+            activeGameRepository.unlockTribeHex(
+                tribeId = tribe.id,
+                coordinate = preview.coordinate,
+                biome = preview.biome,
+                tier = preview.tier,
+                scoutingCost = preview.scoutingCost,
+            )
+            refreshSnapshot(preferredTribeId = tribe.id)
+            _uiState.update {
+                it.copy(
+                    activeAdventureCoord = preview.coordinate,
+                    statusMessage = "Dispelled the mist! ${preview.displayTitle} is now open for adventures & expeditions.",
+                )
+            }
+        }
     }
 
     fun selectActiveTribe(tribeId: String) {
@@ -320,6 +396,12 @@ class KinhearthViewModel(
         val player = state.player ?: return
         val tribe = state.activeTribe ?: return
         val membership = state.activeMembership ?: return
+        val targetHex = state.activeAdventureHex ?: ExploredHex(
+            tribeId = tribe.id,
+            coordinate = HexCoordinate.STARTER_WOODS,
+            biome = HexBiome.WHISPERING_WOODS,
+            tier = 1,
+        )
 
         runGuarded {
             val pendingDebugBefore = mockStepSource.pendingSteps.value
@@ -335,7 +417,7 @@ class KinhearthViewModel(
 
             val resolution = stepResolver.resolve(
                 stepDelta = stepDelta,
-                zone = state.selectedZone,
+                hex = targetHex,
                 player = player,
                 playerSkills = state.playerSkills,
                 loadout = state.playerLoadout,
@@ -357,6 +439,51 @@ class KinhearthViewModel(
                     mockStepSource.restoreSteps(pendingDebugBefore)
                 }
                 throw e
+            }
+
+            // Warm shared incubator eggs resting in the Tribe Sanctuary
+            val stats = PlayerStatsCalculator.compute(
+                player = player,
+                skills = state.playerSkills,
+                loadout = state.playerLoadout,
+                tribeBuildings = state.tribeBuildings,
+            )
+            val incubatorUpdates = state.tribePets
+                .filter { it.custody.role == PetCustodyRole.SANCTUARY && it.pet.isEgg }
+                .map { entry ->
+                    PetProgression.applyWalkSteps(
+                        pet = entry.pet,
+                        stepDelta = stepDelta,
+                        hatchSpeedMultiplier = stats.petHatchSpeedMultiplier,
+                        bondXpMultiplier = stats.petBondMultiplier,
+                    )
+                }
+            if (incubatorUpdates.isNotEmpty()) {
+                activeGameRepository.updateIncubatorPets(incubatorUpdates.map { it.updatedPet })
+            }
+
+            // Log any hatched pets (active partner or shared incubator) to the live Tribe Chronicle
+            if (resolution.petUpdate?.didHatch == true) {
+                val hatched = resolution.petUpdate.updatedPet
+                runCatching {
+                    activeGameRepository.logTribeActivity(
+                        tribeId = tribe.id,
+                        actorPlayerId = player.id,
+                        eventType = "pet_hatched",
+                        summary = "${player.displayName} hatched ${hatched.name} (${hatched.species})!",
+                    )
+                }
+            }
+            incubatorUpdates.filter { it.didHatch }.forEach { update ->
+                val hatched = update.updatedPet
+                runCatching {
+                    activeGameRepository.logTribeActivity(
+                        tribeId = tribe.id,
+                        actorPlayerId = player.id,
+                        eventType = "pet_hatched",
+                        summary = "${player.displayName}'s steps hatched ${hatched.name} (${hatched.species}) in the Shared Incubator!",
+                    )
+                }
             }
 
             refreshSnapshot(preferredTribeId = tribe.id)
@@ -382,7 +509,7 @@ class KinhearthViewModel(
             _uiState.update { current ->
                 current.copy(
                     lastWalkReport = WalkReport(
-                        zoneName = state.selectedZone.displayName,
+                        zoneName = targetHex.displayTitle,
                         stepsWalked = resolution.stepsProcessed,
                         actionsResolved = resolution.actionsResolved,
                         xpGained = resolution.xpGained,
@@ -395,7 +522,7 @@ class KinhearthViewModel(
                     ),
                     companionReaction = reaction,
                     companionReactionCount = current.companionReactionCount + 1,
-                    statusMessage = "Cashed in ${resolution.stepsProcessed} steps across ${state.selectedZone.displayName}!",
+                    statusMessage = "Cashed in ${resolution.stepsProcessed} steps across ${targetHex.displayTitle}!",
                 )
             }
         }
@@ -411,21 +538,33 @@ class KinhearthViewModel(
     }
 
     fun feedActivePartnerTreat(treatId: String = PetTreatItem.RawSunberry.id) {
-        val state = _uiState.value
-        val player = state.player ?: return
-        val tribe = state.activeTribe ?: return
-        val partner = state.activePartnerPet
-        val treat = ConsumableCatalog.byId(treatId) ?: return
-
+        val partner = _uiState.value.activePartnerPet
         if (partner == null) {
             _uiState.update { it.copy(errorMessage = "Equip a Tribe companion first before feeding treats.") }
             return
         }
-        if (partner.isEgg) {
+        feedPetTreat(petId = partner.id, treatId = treatId)
+    }
+
+    fun feedPetTreat(petId: String, treatId: String = PetTreatItem.RawSunberry.id) {
+        val state = _uiState.value
+        val player = state.player ?: return
+        val tribe = state.activeTribe ?: return
+        val petEntry = state.tribePets.firstOrNull { it.pet.id == petId } ?: return
+        val pet = petEntry.pet
+        val treat = ConsumableCatalog.byId(treatId) ?: return
+
+        if (pet.isEgg) {
             _uiState.update {
                 it.copy(
-                    errorMessage = "Walk ${partner.hatchStepsRemaining} more steps to hatch this egg before feeding treats!",
+                    errorMessage = "Walk ${pet.hatchStepsRemaining} more steps to hatch this egg before feeding treats!",
                 )
+            }
+            return
+        }
+        if (petEntry.isOnExpedition) {
+            _uiState.update {
+                it.copy(errorMessage = "${pet.name} is currently out on an expedition.")
             }
             return
         }
@@ -445,7 +584,7 @@ class KinhearthViewModel(
         )
         val treatMultiplier = stats.petBondMultiplier + stats.alchemyTreatBonusPct
         val feedResult = PetProgression.feedTreat(
-            pet = partner,
+            pet = pet,
             treat = treat,
             bondXpMultiplier = treatMultiplier,
         )
@@ -476,6 +615,193 @@ class KinhearthViewModel(
                     companionReaction = CompanionReaction.FED_SUNBERRY,
                     companionReactionCount = current.companionReactionCount + 1,
                 )
+            }
+        }
+    }
+
+    fun renamePet(petId: String, newName: String) {
+        val state = _uiState.value
+        val tribe = state.activeTribe ?: return
+        val cleanName = newName.trim()
+        if (cleanName.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Enter a name for your companion.") }
+            return
+        }
+        runGuarded {
+            activeGameRepository.renamePet(petId = petId, newName = cleanName)
+            refreshSnapshot(preferredTribeId = tribe.id)
+            _uiState.update {
+                it.copy(statusMessage = "Renamed companion to $cleanName!")
+            }
+        }
+    }
+
+    fun adoptSanctuaryEgg() {
+        val state = _uiState.value
+        val player = state.player ?: return
+        val tribe = state.activeTribe ?: return
+        val sunberriesHave = state.personalInventory.quantityOf(ItemKey.SUNBERRY)
+        if (sunberriesHave < EGG_ADOPTION_SUNBERRY_COST) {
+            _uiState.update {
+                it.copy(
+                    errorMessage = "Need $EGG_ADOPTION_SUNBERRY_COST Sunberries in your pack to adopt a new Mystery Egg (have $sunberriesHave).",
+                )
+            }
+            return
+        }
+
+        val speciesInfo = PetSpeciesCatalog.nextAdoptionSpecies(state.tribePets.size)
+        runGuarded {
+            activeGameRepository.adoptSanctuaryEgg(
+                playerId = player.id,
+                tribeId = tribe.id,
+                species = speciesInfo.speciesKey,
+                updatedSunberryCount = sunberriesHave - EGG_ADOPTION_SUNBERRY_COST,
+            )
+            refreshSnapshot(preferredTribeId = tribe.id)
+            _uiState.update {
+                it.copy(
+                    statusMessage = "Placed a ${speciesInfo.element.displayName}-attuned ${speciesInfo.displayName} Egg into the Shared Incubator!",
+                )
+            }
+        }
+    }
+
+    @OptIn(ExperimentalTime::class)
+    fun dispatchExpedition(
+        petId: String,
+        targetCoord: HexCoordinate,
+        duration: ExpeditionDuration,
+    ) {
+        val state = _uiState.value
+        val player = state.player ?: return
+        val tribe = state.activeTribe ?: return
+        val petEntry = state.tribePets.firstOrNull { it.pet.id == petId } ?: return
+        val pet = petEntry.pet
+        if (!petEntry.isAvailableInSanctuary) {
+            _uiState.update {
+                it.copy(errorMessage = "Only pets resting in the Sanctuary can be sent on expeditions.")
+            }
+            return
+        }
+        if (pet.isEgg) {
+            _uiState.update {
+                it.copy(errorMessage = "Hatch ${pet.species} first before sending it on an expedition.")
+            }
+            return
+        }
+        val targetHex = state.exploredHexes.firstOrNull { it.coordinate == targetCoord && !it.isCitadel }
+        if (targetHex == null) {
+            _uiState.update {
+                it.copy(errorMessage = "Select an unlocked wild hex to dispatch ${pet.name}.")
+            }
+            return
+        }
+
+        val startedAt = Clock.System.now().toEpochMilliseconds()
+        val finishesAt = startedAt + duration.durationMillis
+        runGuarded {
+            activeGameRepository.dispatchPetExpedition(
+                tribeId = tribe.id,
+                petId = pet.id,
+                dispatchedByPlayerId = player.id,
+                targetCoordinate = targetCoord,
+                startedAtEpochMillis = startedAt,
+                finishesAtEpochMillis = finishesAt,
+            )
+            refreshSnapshot(preferredTribeId = tribe.id)
+            val bonusTag = if (ExpeditionResolver.isElementMatched(pet.element, targetHex.biome)) {
+                " (+30% Element Match!)"
+            } else {
+                ""
+            }
+            _uiState.update {
+                it.copy(
+                    statusMessage = "Dispatched ${pet.name} to ${targetHex.displayTitle} for ${duration.label}$bonusTag!",
+                )
+            }
+        }
+    }
+
+    @OptIn(ExperimentalTime::class)
+    fun claimExpedition(expeditionId: String) {
+        val state = _uiState.value
+        val player = state.player ?: return
+        val tribe = state.activeTribe ?: return
+        val expedition = state.activeExpeditions.firstOrNull { it.id == expeditionId } ?: return
+        val nowMillis = Clock.System.now().toEpochMilliseconds()
+        if (!expedition.isReadyAt(nowMillis)) {
+            val remaining = CraftingCalculator.formatCountdown(expedition.remainingSecondsAt(nowMillis))
+            _uiState.update {
+                it.copy(errorMessage = "Expedition still has $remaining remaining.")
+            }
+            return
+        }
+
+        val petEntry = state.tribePets.firstOrNull { it.pet.id == expedition.petId } ?: return
+        val targetHex = state.exploredHexes.firstOrNull { it.coordinate == expedition.targetCoordinate }
+            ?: ExploredHex(
+                tribeId = tribe.id,
+                coordinate = expedition.targetCoordinate,
+                biome = HexBiome.WHISPERING_WOODS,
+                tier = 1,
+            )
+
+        val reward = ExpeditionResolver.resolveReward(
+            pet = petEntry.pet,
+            targetHex = targetHex,
+            durationHours = expedition.durationHours,
+            sanctuaryLevel = state.tribeBuildings.levelOf(BuildingType.PET_SANCTUARY),
+        )
+        val updatedSkills = state.playerSkills.withAddedXp(
+            playerId = player.id,
+            skill = SkillType.BEAST_TAMING,
+            xpDelta = reward.beastTamingXpGained,
+        )
+        val updatedBeastSkill = updatedSkills.skillOf(player.id, SkillType.BEAST_TAMING)
+
+        runGuarded {
+            activeGameRepository.claimPetExpedition(
+                playerId = player.id,
+                tribeId = tribe.id,
+                expeditionId = expedition.id,
+                updatedPet = reward.updatedPet,
+                resourceDrops = reward.resourceDrops,
+                currentPersonalInventory = state.personalInventory,
+                updatedBeastTamingSkill = updatedBeastSkill,
+            )
+            runCatching {
+                activeGameRepository.logTribeActivity(
+                    tribeId = tribe.id,
+                    actorPlayerId = player.id,
+                    eventType = "expedition_claimed",
+                    summary = "${player.displayName} claimed ${reward.updatedPet.name}'s expedition from ${targetHex.displayTitle} (+${reward.totalLootCount} loot)!",
+                )
+            }
+            refreshSnapshot(preferredTribeId = tribe.id)
+            val lootSummary = reward.resourceDrops.entries.joinToString(", ") { (k, v) -> "+$v ${k.displayName}" }
+            val matchTag = if (reward.elementMatched) " (+30% Element Bonus!)" else ""
+            _uiState.update {
+                it.copy(
+                    statusMessage = "${reward.updatedPet.name} returned from ${targetHex.displayTitle}$matchTag: $lootSummary & +${reward.bondXpGained} Bond XP!",
+                )
+            }
+        }
+    }
+
+    @OptIn(ExperimentalTime::class)
+    fun fastForwardSandboxExpedition(expeditionId: String) {
+        val state = _uiState.value
+        if (!state.isLocalSandboxMode) return
+        val tribe = state.activeTribe ?: return
+        runGuarded {
+            activeGameRepository.fastForwardExpeditionForSandbox(
+                expeditionId = expeditionId,
+                nowEpochMillis = Clock.System.now().toEpochMilliseconds(),
+            )
+            refreshSnapshot(preferredTribeId = tribe.id)
+            _uiState.update {
+                it.copy(statusMessage = "Expedition timer fast-forwarded for sandbox testing!")
             }
         }
     }
@@ -667,6 +993,17 @@ class KinhearthViewModel(
                 stoneCost = cost.riverStone,
                 berryCost = cost.sunberry,
             )
+            val player = state.player
+            if (player != null) {
+                runCatching {
+                    activeGameRepository.logTribeActivity(
+                        tribeId = tribe.id,
+                        actorPlayerId = player.id,
+                        eventType = "building_upgraded",
+                        summary = "${player.displayName} upgraded ${building.displayName} to Lv. $newLevel!",
+                    )
+                }
+            }
             refreshSnapshot(preferredTribeId = tribe.id)
             _uiState.update {
                 it.copy(statusMessage = "Upgraded ${building.displayName} to Lv. $newLevel!")
@@ -747,6 +1084,13 @@ class KinhearthViewModel(
         } else {
             ScreenStage.MAIN_GAME
         }
+        val currentCoord = _uiState.value.activeAdventureCoord
+        val validCoord = snapshot.exploredHexes
+            .firstOrNull { it.coordinate == currentCoord && !it.isCitadel }
+            ?.coordinate
+            ?: snapshot.exploredHexes.firstOrNull { !it.isCitadel }?.coordinate
+            ?: HexCoordinate.STARTER_WOODS
+
         _uiState.update { current ->
             current.copy(
                 stage = nextStage,
@@ -762,8 +1106,71 @@ class KinhearthViewModel(
                 tribeBuildings = snapshot.tribeBuildings,
                 tribePets = snapshot.tribePets,
                 activeCraftingJobs = snapshot.activeCraftingJobs,
+                exploredHexes = snapshot.exploredHexes,
+                activeAdventureCoord = validCoord,
+                activeExpeditions = snapshot.activeExpeditions,
+                tribeActivityFeed = snapshot.tribeActivityFeed,
             )
         }
+
+        val activeTribeId = snapshot.activeTribe?.id
+        if (activeTribeId != null) {
+            ensureRealtimeSubscriptions(activeTribeId)
+        } else {
+            stopRealtimeSubscriptions()
+        }
+    }
+
+    private fun ensureRealtimeSubscriptions(tribeId: String) {
+        if (observedTribeId == tribeId && realtimeActivityJob?.isActive == true) {
+            return
+        }
+        stopRealtimeSubscriptions()
+        observedTribeId = tribeId
+        _uiState.update { it.copy(isRealtimeConnected = true) }
+
+        realtimeActivityJob = viewModelScope.launch {
+            activeGameRepository.observeTribeActivity(tribeId)
+                .catch {
+                    _uiState.update { state -> state.copy(isRealtimeConnected = false) }
+                }
+                .collect { newEvent ->
+                    _uiState.update { current ->
+                        if (current.tribeActivityFeed.any { it.id == newEvent.id }) {
+                            current
+                        } else {
+                            current.copy(
+                                tribeActivityFeed = (listOf(newEvent) + current.tribeActivityFeed).take(40),
+                                isRealtimeConnected = true,
+                            )
+                        }
+                    }
+                }
+        }
+
+        realtimeHexJob = viewModelScope.launch {
+            activeGameRepository.observeExploredHexes(tribeId)
+                .catch { /* Keep snapshot hexes if stream closes */ }
+                .collect { newHex ->
+                    _uiState.update { current ->
+                        if (current.exploredHexes.any { it.coordinate == newHex.coordinate }) {
+                            current
+                        } else {
+                            current.copy(
+                                exploredHexes = current.exploredHexes + newHex,
+                            )
+                        }
+                    }
+                }
+        }
+    }
+
+    private fun stopRealtimeSubscriptions() {
+        realtimeActivityJob?.cancel()
+        realtimeHexJob?.cancel()
+        realtimeActivityJob = null
+        realtimeHexJob = null
+        observedTribeId = null
     }
 
     private fun runGuarded(block: suspend () -> Unit) {
@@ -804,5 +1211,9 @@ class KinhearthViewModel(
                 "Email sign-ups are currently disabled in your Supabase project Auth settings."
             else -> sanitized.ifBlank { fallback }
         }
+    }
+
+    companion object {
+        const val EGG_ADOPTION_SUNBERRY_COST: Long = 5L
     }
 }

@@ -1,5 +1,8 @@
 package com.aimfirststudios.walkrpg.domain.engine
 
+import com.aimfirststudios.walkrpg.domain.model.ExploredHex
+import com.aimfirststudios.walkrpg.domain.model.HexBiome
+import com.aimfirststudios.walkrpg.domain.model.HexCoordinate
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetStage
@@ -12,6 +15,7 @@ import com.aimfirststudios.walkrpg.domain.model.ZoneBiome
 import com.kinhearth.domain.catalog.SkillType
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.roundToLong
 import kotlin.random.Random
 
 class StepResolver(
@@ -21,6 +25,37 @@ class StepResolver(
     fun resolve(
         stepDelta: Long,
         zone: StarterZone,
+        player: Player,
+        playerSkills: PlayerSkillsMap = PlayerSkillsMap.defaultFor(player.id),
+        loadout: PlayerLoadout = PlayerLoadout.empty(),
+        tribeBuildings: TribeBuildingsMap = TribeBuildingsMap(),
+        activePartnerPet: Pet? = null,
+    ): StepResolutionResult {
+        val mappedBiome = when (zone) {
+            StarterZone.WHISPERING_WOODS -> HexBiome.WHISPERING_WOODS
+            StarterZone.MOSSY_QUARRY -> HexBiome.MOSSY_QUARRY
+            StarterZone.MISTFEN_HOLLOW -> HexBiome.MISTY_BOG
+        }
+        val syntheticHex = ExploredHex(
+            tribeId = "starter",
+            coordinate = HexCoordinate.STARTER_WOODS,
+            biome = mappedBiome,
+            tier = 1,
+        )
+        return resolve(
+            stepDelta = stepDelta,
+            hex = syntheticHex,
+            player = player,
+            playerSkills = playerSkills,
+            loadout = loadout,
+            tribeBuildings = tribeBuildings,
+            activePartnerPet = activePartnerPet,
+        )
+    }
+
+    fun resolve(
+        stepDelta: Long,
+        hex: ExploredHex,
         player: Player,
         playerSkills: PlayerSkillsMap = PlayerSkillsMap.defaultFor(player.id),
         loadout: PlayerLoadout = PlayerLoadout.empty(),
@@ -66,32 +101,41 @@ class StepResolver(
         val actionsResolved = (safeSteps / stepsPerAction).toInt()
         val remainderSteps = safeSteps % stepsPerAction
 
+        val biome = hex.biome
+        val hexTier = hex.tier.coerceAtLeast(1)
+        val tierLootMult = WorldMapGenerator.tierLootMultiplier(hexTier)
+        val tierXpMult = WorldMapGenerator.tierXpMultiplier(hexTier)
+        val encounterChance = WorldMapGenerator.scaledEncounterChance(biome, hexTier)
+        val monsterPower = WorldMapGenerator.scaledMonsterPower(biome, hexTier)
+
         val drops = mutableMapOf<ItemKey, Long>()
         val skillXpEarned = mutableMapOf<SkillType, Long>()
         val companionBonusChance = activePartnerBonusDropChance(activePartnerPet)
-        val effectiveAttack = stats.effectiveAttack(zone)
+        val effectiveAttack = stats.effectiveAttack(biome)
         val effectiveDefense = stats.effectiveDefenseInMonsterEncounter
 
         var monstersDefeated = 0
         var combatEncounters = 0
         var bonusCombatPlayerXp = 0L
 
-        fun addSkillXp(skill: SkillType, amount: Long) {
-            if (amount > 0L) {
-                skillXpEarned[skill] = (skillXpEarned[skill] ?: 0L) + amount
-            }
+        fun addSkillXp(skill: SkillType, baseAmount: Long) {
+            val scaled = (baseAmount.toDouble() * tierXpMult).roundToLong().coerceAtLeast(1L)
+            skillXpEarned[skill] = (skillXpEarned[skill] ?: 0L) + scaled
         }
 
+        val baseActionPlayerXp = (BASE_XP_PER_ACTION.toDouble() * tierXpMult).roundToLong()
+        val victoryPlayerXp = (COMBAT_VICTORY_PLAYER_XP.toDouble() * tierXpMult).roundToLong()
+
         repeat(actionsResolved) {
-            val rolledItem = rollZoneItem(zone)
-            val yieldMultiplier = when (rolledItem) {
+            val rolledItem = rollBiomeItem(biome)
+            val baseYieldMultiplier = when (rolledItem) {
                 ItemKey.OAK_WOOD -> stats.woodYieldMultiplier
                 ItemKey.RIVER_STONE -> stats.stoneYieldMultiplier
                 ItemKey.SUNBERRY -> stats.berryYieldMultiplier
                 ItemKey.SCOUTING_POINTS -> 1.0
             }
 
-            var amount = rollMultipliedAmount(yieldMultiplier)
+            var amount = rollMultipliedAmount(baseYieldMultiplier * tierLootMult)
             if (stats.critRareDropChance > 0.0 && random.nextDouble() < stats.critRareDropChance) {
                 amount += 1L
             }
@@ -100,40 +144,42 @@ class StepResolver(
             }
             drops[rolledItem] = (drops[rolledItem] ?: 0L) + amount
 
-            // Usage-based gathering skill XP
+            // Usage-based gathering skill XP scaled by hex tier
             when (rolledItem) {
                 ItemKey.OAK_WOOD -> {
-                    val zoneBonus = if (zone.biome == ZoneBiome.FOREST) 4L else 0L
+                    val zoneBonus = if (biome.zoneBiome == ZoneBiome.FOREST) 4L else 0L
                     addSkillXp(SkillType.WOODCUTTING, BASE_GATHER_SKILL_XP + zoneBonus)
                 }
 
                 ItemKey.RIVER_STONE -> {
-                    val zoneBonus = if (zone.biome == ZoneBiome.QUARRY_CAVERN) 4L else 0L
+                    val zoneBonus = if (biome.zoneBiome == ZoneBiome.QUARRY_CAVERN) 4L else 0L
                     addSkillXp(SkillType.MINING, BASE_GATHER_SKILL_XP + zoneBonus)
                 }
 
                 ItemKey.SUNBERRY -> {
-                    val zoneBonus = if (zone.biome == ZoneBiome.SWAMP) 4L else 0L
+                    val zoneBonus = if (biome.zoneBiome == ZoneBiome.SWAMP) 4L else 0L
                     addSkillXp(SkillType.HERBALISM, BASE_GATHER_SKILL_XP + zoneBonus)
                 }
 
                 ItemKey.SCOUTING_POINTS -> Unit
             }
 
-            // Monster encounter check
-            if (random.nextDouble() < zone.monsterEncounterChance) {
+            // Tier-scaled monster encounter check (weapon + armor + combat skill)
+            if (monsterPower > 0 && random.nextDouble() < encounterChance) {
                 combatEncounters += 1
                 val winProbability = combatWinProbability(
                     attack = effectiveAttack,
                     defense = effectiveDefense,
-                    monsterPower = zone.monsterPower,
+                    monsterPower = monsterPower,
+                    tier = hexTier,
                 )
                 if (random.nextDouble() < winProbability) {
                     monstersDefeated += 1
-                    bonusCombatPlayerXp += COMBAT_VICTORY_PLAYER_XP
+                    bonusCombatPlayerXp += victoryPlayerXp
                     addSkillXp(SkillType.COMBAT, COMBAT_VICTORY_SKILL_XP)
-                    val trophyDrop = rollZoneItem(zone)
-                    drops[trophyDrop] = (drops[trophyDrop] ?: 0L) + 1L
+                    val trophyDrop = rollBiomeItem(biome)
+                    val trophyQty = max(1L, floor(tierLootMult).toLong())
+                    drops[trophyDrop] = (drops[trophyDrop] ?: 0L) + trophyQty
                 } else {
                     addSkillXp(SkillType.COMBAT, COMBAT_SKIRMISH_SKILL_XP)
                 }
@@ -141,7 +187,10 @@ class StepResolver(
         }
 
         val petUpdate = activePartnerPet?.let { pet ->
-            addSkillXp(SkillType.BEAST_TAMING, max(1L, safeSteps / STEPS_PER_BEAST_TAMING_XP))
+            val rawBeastXp = max(1L, safeSteps / STEPS_PER_BEAST_TAMING_XP)
+            skillXpEarned[SkillType.BEAST_TAMING] =
+                (skillXpEarned[SkillType.BEAST_TAMING] ?: 0L) +
+                (rawBeastXp.toDouble() * tierXpMult).roundToLong().coerceAtLeast(1L)
             PetProgression.applyWalkSteps(
                 pet = pet,
                 stepDelta = safeSteps,
@@ -161,7 +210,7 @@ class StepResolver(
             }
         }
 
-        val xpGained = actionsResolved.toLong() * BASE_XP_PER_ACTION + bonusCombatPlayerXp
+        val xpGained = actionsResolved.toLong() * baseActionPlayerXp + bonusCombatPlayerXp
         val newTotalXp = player.xp + xpGained
         val newLevel = LevelProgression.levelForTotalXp(newTotalXp)
         val updatedPlayer = player.copy(
@@ -200,18 +249,20 @@ class StepResolver(
         attack: Int,
         defense: Int,
         monsterPower: Int,
+        tier: Int,
     ): Double {
         val playerPower = attack + (defense * 0.65)
         val ratio = playerPower / (playerPower + monsterPower.toDouble())
-        return ratio.coerceIn(0.35, 0.96)
+        val minFloor = if (tier <= 1) 0.35 else 0.15
+        return ratio.coerceIn(minFloor, 0.96)
     }
 
-    private fun rollZoneItem(zone: StarterZone): ItemKey {
-        val totalWeight = zone.woodWeight + zone.stoneWeight + zone.berryWeight
+    private fun rollBiomeItem(biome: HexBiome): ItemKey {
+        val totalWeight = biome.woodWeight + biome.stoneWeight + biome.berryWeight
         val roll = random.nextInt(totalWeight)
         return when {
-            roll < zone.woodWeight -> ItemKey.OAK_WOOD
-            roll < zone.woodWeight + zone.stoneWeight -> ItemKey.RIVER_STONE
+            roll < biome.woodWeight -> ItemKey.OAK_WOOD
+            roll < biome.woodWeight + biome.stoneWeight -> ItemKey.RIVER_STONE
             else -> ItemKey.SUNBERRY
         }
     }

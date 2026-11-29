@@ -1,14 +1,20 @@
 package com.aimfirststudios.walkrpg.presentation
 
+import com.aimfirststudios.walkrpg.domain.engine.WorldMapGenerator
 import com.aimfirststudios.walkrpg.domain.model.CraftingJob
+import com.aimfirststudios.walkrpg.domain.model.ExploredHex
+import com.aimfirststudios.walkrpg.domain.model.FrontierHexPreview
+import com.aimfirststudios.walkrpg.domain.model.HexCoordinate
 import com.aimfirststudios.walkrpg.domain.model.InventoryMap
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.Pet
+import com.aimfirststudios.walkrpg.domain.model.PetExpedition
 import com.aimfirststudios.walkrpg.domain.model.Player
 import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.StarterZone
 import com.aimfirststudios.walkrpg.domain.model.Tribe
+import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.model.TribeMembership
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
@@ -16,10 +22,11 @@ import com.aimfirststudios.walkrpg.domain.steps.HealthSensorState
 import com.kinhearth.domain.catalog.SkillType
 
 enum class MainDestination(val label: String, val icon: String) {
-    CAMP("Camp", "🌲"),
-    CHARACTER("Hero", "🛡️"),
-    FORGE("Forge", "⚒️"),
-    VILLAGE("Village", "🏘️"),
+    CAMP("Camp", "🏕️"),
+    MAP("Map", "🗺️"),
+    SANCTUARY("Pets", "🐾"),
+    HERO("Hero", "🛡️"),
+    VILLAGE("Tribe", "🏘️"),
 }
 
 enum class ScreenStage {
@@ -56,6 +63,11 @@ data class KinhearthUiState(
     val isBusy: Boolean = false,
     val activeDestination: MainDestination = MainDestination.CAMP,
     val selectedZone: StarterZone = StarterZone.WHISPERING_WOODS,
+    val exploredHexes: List<ExploredHex> = emptyList(),
+    val activeAdventureCoord: HexCoordinate = HexCoordinate.STARTER_WOODS,
+    val activeExpeditions: List<PetExpedition> = emptyList(),
+    val tribeActivityFeed: List<TribeActivityEvent> = emptyList(),
+    val isRealtimeConnected: Boolean = false,
     val userEmail: String? = null,
     val player: Player? = null,
     val playerSkills: PlayerSkillsMap = PlayerSkillsMap(),
@@ -79,5 +91,17 @@ data class KinhearthUiState(
     val activePartnerPet: Pet?
         get() = player?.let { currentPlayer ->
             tribePets.firstOrNull { it.isEquippedBy(currentPlayer.id) }?.pet
+        }
+
+    val activeAdventureHex: ExploredHex?
+        get() = exploredHexes.firstOrNull { it.coordinate == activeAdventureCoord && !it.isCitadel }
+            ?: exploredHexes.firstOrNull { !it.isCitadel }
+            ?: exploredHexes.firstOrNull()
+
+    val frontierHexes: List<FrontierHexPreview>
+        get() {
+            val tribeId = activeTribe?.id ?: return emptyList()
+            if (exploredHexes.isEmpty()) return emptyList()
+            return WorldMapGenerator.frontierHexes(tribeId, exploredHexes)
         }
 }

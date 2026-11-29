@@ -4,12 +4,19 @@ import com.aimfirststudios.walkrpg.data.dto.CraftingJobClaimUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.CraftingJobDto
 import com.aimfirststudios.walkrpg.data.dto.CraftingJobInsertDto
 import com.aimfirststudios.walkrpg.data.dto.DonateToTribeParamsDto
+import com.aimfirststudios.walkrpg.data.dto.ExploredHexDto
+import com.aimfirststudios.walkrpg.data.dto.ExploredHexUpsertDto
 import com.aimfirststudios.walkrpg.data.dto.PetCustodyDto
 import com.aimfirststudios.walkrpg.data.dto.PetCustodyInsertDto
 import com.aimfirststudios.walkrpg.data.dto.PetCustodyReturnDto
+import com.aimfirststudios.walkrpg.data.dto.PetCustodyRoleUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.PetDto
+import com.aimfirststudios.walkrpg.data.dto.PetExpeditionClaimUpdateDto
+import com.aimfirststudios.walkrpg.data.dto.PetExpeditionDto
+import com.aimfirststudios.walkrpg.data.dto.PetExpeditionInsertDto
 import com.aimfirststudios.walkrpg.data.dto.PetInsertDto
 import com.aimfirststudios.walkrpg.data.dto.PetProgressUpdateDto
+import com.aimfirststudios.walkrpg.data.dto.PetRenameUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerEquipmentDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerEquipmentUpsertDto
@@ -18,6 +25,8 @@ import com.aimfirststudios.walkrpg.data.dto.PlayerInventoryRowDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerSkillDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerStepSyncUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.SetActivePartnerPetParamsDto
+import com.aimfirststudios.walkrpg.data.dto.TribeActivityLogDto
+import com.aimfirststudios.walkrpg.data.dto.TribeActivityLogInsertDto
 import com.aimfirststudios.walkrpg.data.dto.TribeBuildingDto
 import com.aimfirststudios.walkrpg.data.dto.TribeBuildingUpsertDto
 import com.aimfirststudios.walkrpg.data.dto.TribeDto
@@ -26,6 +35,7 @@ import com.aimfirststudios.walkrpg.data.dto.TribeInventoryRowDto
 import com.aimfirststudios.walkrpg.data.dto.TribeMemberDto
 import com.aimfirststudios.walkrpg.data.dto.TribeMemberInsertDto
 import com.aimfirststudios.walkrpg.data.dto.TribeMemberStepsUpdateDto
+import com.aimfirststudios.walkrpg.data.dto.UnlockTribeHexParamsDto
 import com.aimfirststudios.walkrpg.data.dto.UpgradeTribeBuildingParamsDto
 import com.aimfirststudios.walkrpg.data.dto.toPlayerInventoryMap
 import com.aimfirststudios.walkrpg.data.dto.toPlayerLoadout
@@ -34,17 +44,23 @@ import com.aimfirststudios.walkrpg.data.dto.toTribeBuildingsMap
 import com.aimfirststudios.walkrpg.data.dto.toTribeInventoryMap
 import com.aimfirststudios.walkrpg.domain.engine.PetProgression
 import com.aimfirststudios.walkrpg.domain.engine.StepResolutionResult
+import com.aimfirststudios.walkrpg.domain.engine.WorldMapGenerator
 import com.aimfirststudios.walkrpg.domain.model.CraftingJob
+import com.aimfirststudios.walkrpg.domain.model.ExploredHex
+import com.aimfirststudios.walkrpg.domain.model.HexBiome
+import com.aimfirststudios.walkrpg.domain.model.HexCoordinate
 import com.aimfirststudios.walkrpg.domain.model.InventoryMap
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetCustody
 import com.aimfirststudios.walkrpg.domain.model.PetCustodyRole
+import com.aimfirststudios.walkrpg.domain.model.PetExpedition
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.Player
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkill
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.Tribe
+import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberRole
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
@@ -56,10 +72,23 @@ import com.kinhearth.domain.catalog.SkillType
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Order
+import io.github.jan.supabase.postgrest.query.filter.FilterOperator
 import io.github.jan.supabase.postgrest.rpc
+import io.github.jan.supabase.realtime.PostgresAction
+import io.github.jan.supabase.realtime.channel
+import io.github.jan.supabase.realtime.decodeRecord
+import io.github.jan.supabase.realtime.postgresChangeFlow
+import io.github.jan.supabase.realtime.realtime
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 
 class SupabaseKinhearthRepository(
     private val supabase: SupabaseClient,
@@ -288,6 +317,30 @@ class SupabaseKinhearthRepository(
             TribePetWithCustody(pet = pet, custody = custody)
         }
 
+        val exploredHexes = ensureAndLoadExploredHexes(activeTribe.id)
+
+        val activeExpeditions = supabase.from("pet_expeditions")
+            .select {
+                filter {
+                    eq("tribe_id", activeTribe.id)
+                    eq("claimed", false)
+                }
+            }
+            .decodeList<PetExpeditionDto>()
+            .map { it.toDomain() }
+            .sortedBy { it.finishesAtEpochMillis }
+
+        val tribeActivityFeed = supabase.from("tribe_activity_log")
+            .select {
+                filter {
+                    eq("tribe_id", activeTribe.id)
+                }
+                order("created_at", Order.DESCENDING)
+                limit(40)
+            }
+            .decodeList<TribeActivityLogDto>()
+            .map { it.toDomain() }
+
         return KinhearthSnapshot(
             player = player,
             playerSkills = playerSkills,
@@ -301,7 +354,52 @@ class SupabaseKinhearthRepository(
             tribeBuildings = tribeBuildings,
             tribePets = combinedPets,
             activeCraftingJobs = activeCraftingJobs,
+            exploredHexes = exploredHexes,
+            activeExpeditions = activeExpeditions,
+            tribeActivityFeed = tribeActivityFeed,
         )
+    }
+
+    private suspend fun ensureAndLoadExploredHexes(tribeId: String): List<ExploredHex> {
+        val existing = supabase.from("explored_hexes")
+            .select {
+                filter {
+                    eq("tribe_id", tribeId)
+                }
+            }
+            .decodeList<ExploredHexDto>()
+            .mapNotNull { it.toDomain() }
+
+        val existingCoords = existing.mapTo(mutableSetOf()) { it.coordinate }
+        val missingStarters = WorldMapGenerator.starterHexes(tribeId)
+            .filter { it.coordinate !in existingCoords }
+
+        if (missingStarters.isEmpty()) {
+            return existing
+        }
+
+        val upsertRows = missingStarters.map { hex ->
+            ExploredHexUpsertDto(
+                tribeId = tribeId,
+                q = hex.coordinate.q,
+                r = hex.coordinate.r,
+                biomeKey = hex.biome.dbKey,
+                tier = hex.tier,
+            )
+        }
+        supabase.from("explored_hexes")
+            .upsert(upsertRows) {
+                onConflict = "tribe_id,q,r"
+            }
+
+        return supabase.from("explored_hexes")
+            .select {
+                filter {
+                    eq("tribe_id", tribeId)
+                }
+            }
+            .decodeList<ExploredHexDto>()
+            .mapNotNull { it.toDomain() }
     }
 
     override suspend fun createTribeWithStarterEgg(
@@ -365,6 +463,20 @@ class SupabaseKinhearthRepository(
                     role = PetCustodyRole.SANCTUARY,
                 )
             )
+
+        val starterHexRows = WorldMapGenerator.starterHexes(createdTribe.id).map { hex ->
+            ExploredHexUpsertDto(
+                tribeId = createdTribe.id,
+                q = hex.coordinate.q,
+                r = hex.coordinate.r,
+                biomeKey = hex.biome.dbKey,
+                tier = hex.tier,
+            )
+        }
+        supabase.from("explored_hexes")
+            .upsert(starterHexRows) {
+                onConflict = "tribe_id,q,r"
+            }
 
         return createdTribe
     }
@@ -718,5 +830,288 @@ class SupabaseKinhearthRepository(
                 amount = amount,
             ),
         )
+    }
+
+    override suspend fun renamePet(petId: String, newName: String) {
+        val cleanName = newName.trim()
+        require(cleanName.isNotBlank()) { "Pet name cannot be blank." }
+        supabase.from("pets")
+            .update(PetRenameUpdateDto(name = cleanName)) {
+                filter {
+                    eq("id", petId)
+                }
+            }
+    }
+
+    override suspend fun adoptSanctuaryEgg(
+        playerId: String,
+        tribeId: String,
+        species: String,
+        updatedSunberryCount: Long,
+    ): Pet {
+        supabase.from("player_inventory")
+            .upsert(
+                PlayerInventoryRowDto(
+                    playerId = playerId,
+                    itemKey = ItemKey.SUNBERRY.dbKey,
+                    quantity = updatedSunberryCount.coerceAtLeast(0L),
+                )
+            ) {
+                onConflict = "player_id,item_key"
+            }
+
+        val created = supabase.from("pets")
+            .insert(
+                PetInsertDto(
+                    originTribeId = tribeId,
+                    name = "Mystery Egg",
+                    species = species,
+                    stage = PetStage.EGG,
+                    bondXp = 0L,
+                    hatchStepsRemaining = PetProgression.STARTER_EGG_HATCH_STEPS,
+                )
+            ) {
+                select()
+            }
+            .decodeSingle<PetDto>()
+
+        supabase.from("pet_custody")
+            .insert(
+                PetCustodyInsertDto(
+                    petId = created.id,
+                    tribeId = tribeId,
+                    custodianPlayerId = null,
+                    role = PetCustodyRole.SANCTUARY,
+                )
+            )
+
+        return created.toDomain()
+    }
+
+    override suspend fun updateIncubatorPets(updatedPets: List<Pet>) {
+        for (pet in updatedPets) {
+            supabase.from("pets")
+                .update(
+                    PetProgressUpdateDto(
+                        name = pet.name,
+                        stage = pet.stage,
+                        bondXp = pet.bondXp,
+                        hatchStepsRemaining = pet.hatchStepsRemaining,
+                    )
+                ) {
+                    filter {
+                        eq("id", pet.id)
+                    }
+                }
+        }
+    }
+
+    override suspend fun unlockTribeHex(
+        tribeId: String,
+        coordinate: HexCoordinate,
+        biome: HexBiome,
+        tier: Int,
+        scoutingCost: Long,
+    ) {
+        supabase.postgrest.rpc(
+            function = "unlock_tribe_hex",
+            parameters = UnlockTribeHexParamsDto(
+                tribeId = tribeId,
+                q = coordinate.q,
+                r = coordinate.r,
+                biomeKey = biome.dbKey,
+                tier = tier,
+                scoutingCost = scoutingCost,
+            ),
+        )
+    }
+
+    @OptIn(ExperimentalTime::class)
+    override suspend fun dispatchPetExpedition(
+        tribeId: String,
+        petId: String,
+        dispatchedByPlayerId: String,
+        targetCoordinate: HexCoordinate,
+        startedAtEpochMillis: Long,
+        finishesAtEpochMillis: Long,
+    ): PetExpedition {
+        val startedIso = Instant.fromEpochMilliseconds(startedAtEpochMillis).toString()
+        val finishesIso = Instant.fromEpochMilliseconds(finishesAtEpochMillis).toString()
+
+        supabase.from("pet_custody")
+            .update(
+                PetCustodyRoleUpdateDto(
+                    custodianPlayerId = null,
+                    role = PetCustodyRole.EXPEDITION,
+                )
+            ) {
+                filter {
+                    eq("pet_id", petId)
+                    eq("tribe_id", tribeId)
+                }
+            }
+
+        return supabase.from("pet_expeditions")
+            .insert(
+                PetExpeditionInsertDto(
+                    tribeId = tribeId,
+                    petId = petId,
+                    dispatchedByPlayerId = dispatchedByPlayerId,
+                    targetQ = targetCoordinate.q,
+                    targetR = targetCoordinate.r,
+                    startedAt = startedIso,
+                    finishesAt = finishesIso,
+                    claimed = false,
+                )
+            ) {
+                select()
+            }
+            .decodeSingle<PetExpeditionDto>()
+            .toDomain()
+    }
+
+    override suspend fun claimPetExpedition(
+        playerId: String,
+        tribeId: String,
+        expeditionId: String,
+        updatedPet: Pet,
+        resourceDrops: Map<ItemKey, Long>,
+        currentPersonalInventory: InventoryMap,
+        updatedBeastTamingSkill: PlayerSkill,
+    ) {
+        supabase.from("pet_expeditions")
+            .update(PetExpeditionClaimUpdateDto(claimed = true)) {
+                filter {
+                    eq("id", expeditionId)
+                    eq("tribe_id", tribeId)
+                }
+            }
+
+        supabase.from("pet_custody")
+            .update(
+                PetCustodyRoleUpdateDto(
+                    custodianPlayerId = null,
+                    role = PetCustodyRole.SANCTUARY,
+                )
+            ) {
+                filter {
+                    eq("pet_id", updatedPet.id)
+                    eq("tribe_id", tribeId)
+                }
+            }
+
+        supabase.from("pets")
+            .update(
+                PetProgressUpdateDto(
+                    name = updatedPet.name,
+                    stage = updatedPet.stage,
+                    bondXp = updatedPet.bondXp,
+                    hatchStepsRemaining = updatedPet.hatchStepsRemaining,
+                )
+            ) {
+                filter {
+                    eq("id", updatedPet.id)
+                }
+            }
+
+        if (resourceDrops.isNotEmpty()) {
+            val rowsToUpsert = resourceDrops.map { (itemKey, delta) ->
+                PlayerInventoryRowDto(
+                    playerId = playerId,
+                    itemKey = itemKey.dbKey,
+                    quantity = currentPersonalInventory.quantityOf(itemKey) + delta,
+                )
+            }
+            supabase.from("player_inventory")
+                .upsert(rowsToUpsert) {
+                    onConflict = "player_id,item_key"
+                }
+        }
+
+        supabase.from("player_skills")
+            .upsert(
+                PlayerSkillDto(
+                    playerId = playerId,
+                    skillKey = updatedBeastTamingSkill.skillType.dbKey,
+                    level = updatedBeastTamingSkill.level,
+                    xp = updatedBeastTamingSkill.xp,
+                )
+            ) {
+                onConflict = "player_id,skill_key"
+            }
+    }
+
+    override suspend fun logTribeActivity(
+        tribeId: String,
+        actorPlayerId: String?,
+        eventType: String,
+        summary: String,
+    ) {
+        supabase.from("tribe_activity_log")
+            .insert(
+                TribeActivityLogInsertDto(
+                    tribeId = tribeId,
+                    actorPlayerId = actorPlayerId,
+                    eventType = eventType,
+                    summary = summary,
+                )
+            )
+    }
+
+    override fun observeTribeActivity(tribeId: String): Flow<TribeActivityEvent> = callbackFlow {
+        val channel = supabase.channel("tribe-activity-$tribeId")
+        val insertFlow = channel.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
+            table = "tribe_activity_log"
+            filter("tribe_id", FilterOperator.EQ, tribeId)
+        }
+        val collectorJob = insertFlow
+            .onEach { action ->
+                runCatching { action.decodeRecord<TribeActivityLogDto>().toDomain() }
+                    .onSuccess { trySend(it) }
+            }
+            .launchIn(this)
+
+        launch {
+            runCatching { channel.subscribe() }
+        }
+
+        awaitClose {
+            collectorJob.cancel()
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+                runCatching {
+                    channel.unsubscribe()
+                    supabase.realtime.removeChannel(channel)
+                }
+            }
+        }
+    }
+
+    override fun observeExploredHexes(tribeId: String): Flow<ExploredHex> = callbackFlow {
+        val channel = supabase.channel("tribe-hexes-$tribeId")
+        val insertFlow = channel.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
+            table = "explored_hexes"
+            filter("tribe_id", FilterOperator.EQ, tribeId)
+        }
+        val collectorJob = insertFlow
+            .onEach { action ->
+                runCatching { action.decodeRecord<ExploredHexDto>().toDomain() }
+                    .getOrNull()
+                    ?.let { trySend(it) }
+            }
+            .launchIn(this)
+
+        launch {
+            runCatching { channel.subscribe() }
+        }
+
+        awaitClose {
+            collectorJob.cancel()
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+                runCatching {
+                    channel.unsubscribe()
+                    supabase.realtime.removeChannel(channel)
+                }
+            }
+        }
     }
 }

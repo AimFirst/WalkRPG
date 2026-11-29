@@ -33,8 +33,10 @@ import androidx.compose.ui.unit.dp
 import com.aimfirststudios.walkrpg.domain.model.InventoryMap
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.Tribe
+import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.model.TribeMembership
+import com.aimfirststudios.walkrpg.ui.components.TribeActivityFeedCard
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.catalog.BuildingCatalog
 import com.kinhearth.domain.catalog.BuildingType
@@ -48,6 +50,9 @@ fun TribeVillageScreen(
     personalInventory: InventoryMap,
     tribeInventory: InventoryMap,
     tribeBuildings: TribeBuildingsMap,
+    tribeActivityFeed: List<TribeActivityEvent>,
+    isRealtimeConnected: Boolean,
+    isLocalSandboxMode: Boolean,
     isBusy: Boolean,
     onUpgradeBuilding: (BuildingType) -> Unit,
     onDonateResource: (ItemKey, Long) -> Unit,
@@ -192,6 +197,15 @@ fun TribeVillageScreen(
                 }
             }
         }
+
+        // Live Tribe Chronicle Feed
+        TribeActivityFeedCard(
+            events = tribeActivityFeed,
+            isRealtimeConnected = isRealtimeConnected,
+            isLocalSandboxMode = isLocalSandboxMode,
+            maxVisibleCount = 40,
+            maxListHeight = 280.dp,
+        )
 
         Spacer(Modifier.height(12.dp))
     }

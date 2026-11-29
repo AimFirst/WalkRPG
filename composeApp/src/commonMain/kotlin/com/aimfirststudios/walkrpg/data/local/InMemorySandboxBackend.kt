@@ -3,19 +3,25 @@ package com.aimfirststudios.walkrpg.data.local
 import com.aimfirststudios.walkrpg.data.supabase.InviteCodeGenerator
 import com.aimfirststudios.walkrpg.domain.engine.PetProgression
 import com.aimfirststudios.walkrpg.domain.engine.StepResolutionResult
+import com.aimfirststudios.walkrpg.domain.engine.WorldMapGenerator
 import com.aimfirststudios.walkrpg.domain.model.CraftingJob
 import com.aimfirststudios.walkrpg.domain.model.EquippedItem
+import com.aimfirststudios.walkrpg.domain.model.ExploredHex
+import com.aimfirststudios.walkrpg.domain.model.HexBiome
+import com.aimfirststudios.walkrpg.domain.model.HexCoordinate
 import com.aimfirststudios.walkrpg.domain.model.InventoryMap
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetCustody
 import com.aimfirststudios.walkrpg.domain.model.PetCustodyRole
+import com.aimfirststudios.walkrpg.domain.model.PetExpedition
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.Player
 import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkill
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.Tribe
+import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuilding
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberRole
@@ -31,9 +37,12 @@ import com.kinhearth.domain.catalog.EquipmentSlot
 import com.kinhearth.domain.catalog.SkillType
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filter
 
 class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
 
@@ -52,6 +61,12 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
     private val tribeInventories = mutableMapOf<String, MutableMap<String, Long>>()
     private val petsById = mutableMapOf<String, Pet>()
     private val custodyByPetId = mutableMapOf<String, PetCustody>()
+    private val exploredHexesByTribe = mutableMapOf<String, MutableMap<HexCoordinate, ExploredHex>>()
+    private val expeditionsById = mutableMapOf<String, PetExpedition>()
+    private val activityLogByTribe = mutableMapOf<String, MutableList<TribeActivityEvent>>()
+
+    private val activityStream = MutableSharedFlow<TribeActivityEvent>(extraBufferCapacity = 64)
+    private val hexStream = MutableSharedFlow<ExploredHex>(extraBufferCapacity = 64)
 
     private var nextIdCounter = 1
 
@@ -113,6 +128,16 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         return TribeBuildingsMap(map.toMap())
     }
 
+    private fun ensureStarterHexes(tribeId: String): List<ExploredHex> {
+        val hexMap = exploredHexesByTribe.getOrPut(tribeId) { mutableMapOf() }
+        if (hexMap.isEmpty()) {
+            WorldMapGenerator.starterHexes(tribeId).forEach { hex ->
+                hexMap[hex.coordinate] = hex
+            }
+        }
+        return hexMap.values.toList()
+    }
+
     override suspend fun loadSnapshot(
         userId: String,
         fallbackDisplayName: String,
@@ -164,6 +189,14 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
                 )
                 TribePetWithCustody(pet = pet, custody = custody)
             }
+        val exploredHexes = ensureStarterHexes(activeTribe.id)
+        val activeExpeditions = expeditionsById.values
+            .filter { it.tribeId == activeTribe.id && !it.claimed }
+            .sortedBy { it.finishesAtEpochMillis }
+        val activityFeed = activityLogByTribe[activeTribe.id]
+            ?.sortedByDescending { it.createdAtEpochMillis }
+            ?.take(40)
+            .orEmpty()
 
         return KinhearthSnapshot(
             player = player,
@@ -178,6 +211,9 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
             tribeBuildings = tribeBuildings,
             tribePets = tribePets,
             activeCraftingJobs = activeJobs,
+            exploredHexes = exploredHexes,
+            activeExpeditions = activeExpeditions,
+            tribeActivityFeed = activityFeed,
         )
     }
 
@@ -220,6 +256,7 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
             custodianPlayerId = null,
             role = PetCustodyRole.SANCTUARY,
         )
+        ensureStarterHexes(tribe.id)
 
         return tribe
     }
@@ -304,8 +341,12 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
 
         val target = custodyByPetId[petId]
             ?: error("Pet not found in Tribe Sanctuary")
-        require(target.tribeId == tribeId && (target.custodianPlayerId == null || target.custodianPlayerId == player.id)) {
-            "Pet is unavailable or currently held by another tribe member."
+        require(
+            target.tribeId == tribeId &&
+                target.role != PetCustodyRole.EXPEDITION &&
+                (target.custodianPlayerId == null || target.custodianPlayerId == player.id)
+        ) {
+            "Pet is unavailable, on an expedition, or currently held by another tribe member."
         }
         custodyByPetId[petId] = target.copy(
             custodianPlayerId = player.id,
@@ -449,5 +490,185 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         personalMap[itemKey.dbKey] = currentQty - amount
         val tribeMap = tribeInventories.getOrPut(tribeId) { mutableMapOf() }
         tribeMap[itemKey.dbKey] = (tribeMap[itemKey.dbKey] ?: 0L) + amount
+    }
+
+    override suspend fun renamePet(petId: String, newName: String) {
+        val cleanName = newName.trim()
+        require(cleanName.isNotBlank()) { "Pet name cannot be blank." }
+        val existing = petsById[petId] ?: error("Pet not found.")
+        petsById[petId] = existing.copy(name = cleanName)
+    }
+
+    override suspend fun adoptSanctuaryEgg(
+        playerId: String,
+        tribeId: String,
+        species: String,
+        updatedSunberryCount: Long,
+    ): Pet {
+        val personalMap = playerInventories.getOrPut(playerId) { mutableMapOf() }
+        personalMap[ItemKey.SUNBERRY.dbKey] = updatedSunberryCount.coerceAtLeast(0L)
+
+        val egg = Pet(
+            id = "pet-${nextIdCounter++}",
+            originTribeId = tribeId,
+            name = "Mystery Egg",
+            species = species,
+            stage = PetStage.EGG,
+            bondXp = 0L,
+            hatchStepsRemaining = PetProgression.STARTER_EGG_HATCH_STEPS,
+        )
+        petsById[egg.id] = egg
+        custodyByPetId[egg.id] = PetCustody(
+            petId = egg.id,
+            tribeId = tribeId,
+            custodianPlayerId = null,
+            role = PetCustodyRole.SANCTUARY,
+        )
+        return egg
+    }
+
+    override suspend fun updateIncubatorPets(updatedPets: List<Pet>) {
+        updatedPets.forEach { pet ->
+            petsById[pet.id] = pet
+        }
+    }
+
+    @OptIn(ExperimentalTime::class)
+    override suspend fun unlockTribeHex(
+        tribeId: String,
+        coordinate: HexCoordinate,
+        biome: HexBiome,
+        tier: Int,
+        scoutingCost: Long,
+    ) {
+        require(scoutingCost >= 0L) { "Scouting cost cannot be negative." }
+        val hexMap = exploredHexesByTribe.getOrPut(tribeId) { mutableMapOf() }
+        require(!hexMap.containsKey(coordinate)) { "Target hex is already unlocked." }
+        require(hexMap.keys.any { it.isAdjacentTo(coordinate) }) {
+            "Target hex must be adjacent to an explored hex."
+        }
+
+        val tribeMap = tribeInventories.getOrPut(tribeId) { mutableMapOf() }
+        val scoutingHave = tribeMap[ItemKey.SCOUTING_POINTS.dbKey] ?: 0L
+        require(scoutingHave >= scoutingCost) { "Insufficient Tribe Scouting Points." }
+        tribeMap[ItemKey.SCOUTING_POINTS.dbKey] = scoutingHave - scoutingCost
+
+        val activeUser = _sessionState.value as? AuthSessionState.Authenticated
+        val player = activeUser?.let { playersByUserId[it.userId] }
+        val nowMillis = Clock.System.now().toEpochMilliseconds()
+        val newHex = ExploredHex(
+            tribeId = tribeId,
+            coordinate = coordinate,
+            biome = biome,
+            tier = tier,
+            unlockedByPlayerId = player?.id,
+            unlockedAtEpochMillis = nowMillis,
+        )
+        hexMap[coordinate] = newHex
+        hexStream.tryEmit(newHex)
+
+        val actorName = player?.displayName ?: "A Trailblazer"
+        val cleanBiome = biome.dbKey.replace('_', ' ')
+        logTribeActivity(
+            tribeId = tribeId,
+            actorPlayerId = player?.id,
+            eventType = "hex_unlocked",
+            summary = "$actorName cleared a Tier $tier $cleanBiome hex!",
+        )
+    }
+
+    override suspend fun dispatchPetExpedition(
+        tribeId: String,
+        petId: String,
+        dispatchedByPlayerId: String,
+        targetCoordinate: HexCoordinate,
+        startedAtEpochMillis: Long,
+        finishesAtEpochMillis: Long,
+    ): PetExpedition {
+        val custody = custodyByPetId[petId] ?: error("Pet custody not found.")
+        require(custody.role == PetCustodyRole.SANCTUARY && custody.custodianPlayerId == null) {
+            "Only resting Sanctuary pets can be dispatched on expeditions."
+        }
+        custodyByPetId[petId] = custody.copy(
+            custodianPlayerId = null,
+            role = PetCustodyRole.EXPEDITION,
+        )
+        val expedition = PetExpedition(
+            id = "exp-${nextIdCounter++}",
+            tribeId = tribeId,
+            petId = petId,
+            dispatchedByPlayerId = dispatchedByPlayerId,
+            targetCoordinate = targetCoordinate,
+            startedAtEpochMillis = startedAtEpochMillis,
+            finishesAtEpochMillis = finishesAtEpochMillis,
+            claimed = false,
+        )
+        expeditionsById[expedition.id] = expedition
+        return expedition
+    }
+
+    override suspend fun claimPetExpedition(
+        playerId: String,
+        tribeId: String,
+        expeditionId: String,
+        updatedPet: Pet,
+        resourceDrops: Map<ItemKey, Long>,
+        currentPersonalInventory: InventoryMap,
+        updatedBeastTamingSkill: PlayerSkill,
+    ) {
+        val existing = expeditionsById[expeditionId] ?: error("Expedition not found.")
+        expeditionsById[expeditionId] = existing.copy(claimed = true)
+
+        val custody = custodyByPetId[updatedPet.id]
+        if (custody != null) {
+            custodyByPetId[updatedPet.id] = custody.copy(
+                custodianPlayerId = null,
+                role = PetCustodyRole.SANCTUARY,
+            )
+        }
+        petsById[updatedPet.id] = updatedPet
+
+        val personalMap = playerInventories.getOrPut(playerId) { mutableMapOf() }
+        resourceDrops.forEach { (key, delta) ->
+            personalMap[key.dbKey] = currentPersonalInventory.quantityOf(key) + delta
+        }
+
+        val skillMap = playerSkillsByPlayerId.getOrPut(playerId) { mutableMapOf() }
+        skillMap[updatedBeastTamingSkill.skillType] = updatedBeastTamingSkill
+    }
+
+    @OptIn(ExperimentalTime::class)
+    override suspend fun logTribeActivity(
+        tribeId: String,
+        actorPlayerId: String?,
+        eventType: String,
+        summary: String,
+    ) {
+        val event = TribeActivityEvent(
+            id = "act-${nextIdCounter++}",
+            tribeId = tribeId,
+            actorPlayerId = actorPlayerId,
+            eventType = eventType,
+            summary = summary,
+            createdAtEpochMillis = Clock.System.now().toEpochMilliseconds(),
+        )
+        activityLogByTribe.getOrPut(tribeId) { mutableListOf() }.add(event)
+        activityStream.tryEmit(event)
+    }
+
+    override fun observeTribeActivity(tribeId: String): Flow<TribeActivityEvent> =
+        activityStream.filter { it.tribeId == tribeId }
+
+    override fun observeExploredHexes(tribeId: String): Flow<ExploredHex> =
+        hexStream.filter { it.tribeId == tribeId }
+
+    override suspend fun fastForwardExpeditionForSandbox(
+        expeditionId: String,
+        nowEpochMillis: Long,
+    ) {
+        val existing = expeditionsById[expeditionId] ?: return
+        expeditionsById[expeditionId] = existing.copy(
+            finishesAtEpochMillis = minOf(existing.finishesAtEpochMillis, nowEpochMillis),
+        )
     }
 }
