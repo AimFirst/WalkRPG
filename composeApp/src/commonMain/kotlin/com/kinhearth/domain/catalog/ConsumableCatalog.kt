@@ -40,6 +40,30 @@ sealed class PetTreatItem(
         baseBondXp = 750L,
         beastTamingXp = 70L,
     )
+
+    data object EmberSpiceBiscuit : PetTreatItem(
+        id = "ember_spice_biscuit",
+        displayName = "Ember-Spice Biscuit",
+        description = "Crisp hearth-baked biscuit dusted with warm sun-cinder spices.",
+        baseBondXp = 380L,
+        beastTamingXp = 38L,
+    )
+
+    data object FrostmintWafer : PetTreatItem(
+        id = "frostmint_wafer",
+        displayName = "Frostmint Wafer",
+        description = "Chilled alpine wafer infused with crisp mountain mint and dew.",
+        baseBondXp = 380L,
+        beastTamingXp = 38L,
+    )
+
+    data object StarlightHoneyDrop : PetTreatItem(
+        id = "starlight_honey_drop",
+        displayName = "Starlight Honey Drop",
+        description = "Luminous crystal-glazed sweet brewed for star-attuned companions.",
+        baseBondXp = 650L,
+        beastTamingXp = 60L,
+    )
 }
 
 sealed class HealingPotionItem(
@@ -78,11 +102,17 @@ object ConsumableCatalog {
     val allTreats: List<PetTreatItem> = listOf(
         PetTreatItem.RawSunberry,
         PetTreatItem.SunberryTart,
+        PetTreatItem.EmberSpiceBiscuit,
+        PetTreatItem.FrostmintWafer,
+        PetTreatItem.StarlightHoneyDrop,
         PetTreatItem.AmberNectarTreat,
     )
 
     val craftedTreats: List<PetTreatItem> = listOf(
         PetTreatItem.SunberryTart,
+        PetTreatItem.EmberSpiceBiscuit,
+        PetTreatItem.FrostmintWafer,
+        PetTreatItem.StarlightHoneyDrop,
         PetTreatItem.AmberNectarTreat,
     )
 

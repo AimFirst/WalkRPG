@@ -1,26 +1,34 @@
 package com.aimfirststudios.walkrpg.domain.model
 
 import com.kinhearth.domain.catalog.PetElement
+import com.kinhearth.domain.catalog.PetRarity
 import com.kinhearth.domain.catalog.PetSpeciesCatalog
 import com.kinhearth.domain.catalog.PetSpeciesInfo
+import com.kinhearth.domain.catalog.PetStats
+import com.kinhearth.domain.catalog.PetTrait
+import com.kinhearth.domain.catalog.PetTraitCatalog
 import com.kinhearth.ui.sprites.HasSprite
 import com.kinhearth.ui.sprites.SpriteSpec
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
-enum class PetStage(val displayName: String) {
+enum class PetStage(
+    val dbKey: String,
+    val displayName: String,
+    val unlockedTraitSlots: Int,
+) {
     @SerialName("egg")
-    EGG("Mystery Egg"),
+    EGG("egg", "Mystery Egg", 0),
 
-    @SerialName("hatchling")
-    HATCHLING("Hatchling"),
+    @SerialName("adolescent")
+    ADOLESCENT("adolescent", "Adolescent", 1),
 
-    @SerialName("juvenile")
-    JUVENILE("Juvenile"),
+    @SerialName("teen")
+    TEEN("teen", "Teen", 2),
 
-    @SerialName("guardian")
-    GUARDIAN("Guardian"),
+    @SerialName("adult")
+    ADULT("adult", "Adult", 3);
 }
 
 @Serializable
@@ -43,14 +51,29 @@ data class Pet(
     val stage: PetStage,
     val bondXp: Long,
     val hatchStepsRemaining: Int,
+    val level: Int = 1,
+    val rarity: PetRarity = PetSpeciesCatalog.infoFor(species).rarity,
+    val traits: List<String> = emptyList(),
 ) : HasSprite {
     val isEgg: Boolean get() = stage == PetStage.EGG
 
     val speciesInfo: PetSpeciesInfo
         get() = PetSpeciesCatalog.infoFor(species)
 
+    val resolvedRarity: PetRarity
+        get() = speciesInfo.rarity
+
     val element: PetElement
         get() = speciesInfo.element
+
+    val currentStats: PetStats
+        get() = speciesInfo.statsAtLevel(level)
+
+    val unlockedTraits: List<PetTrait>
+        get() = PetTraitCatalog.unlockedTraitsFor(this)
+
+    fun isFavoriteTreat(treatId: String): Boolean =
+        speciesInfo.favoriteTreatId == treatId
 
     override val sprite: SpriteSpec
         get() = speciesInfo.spriteForStage(stage)
@@ -76,3 +99,12 @@ data class TribePetWithCustody(
     val isOnExpedition: Boolean
         get() = custody.role == PetCustodyRole.EXPEDITION
 }
+
+data class TribeFusionCodexEntry(
+    val tribeId: String,
+    val resultSpecies: String,
+    val parentASpecies: String,
+    val parentBSpecies: String,
+    val discoveredByPlayerId: String?,
+    val discoveredAtEpochMillis: Long = 0L,
+)

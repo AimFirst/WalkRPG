@@ -54,6 +54,17 @@ object SpriteRegistry {
         "pet_mosskit_hatchling" to Res.drawable.pet_mosskit_hatchling,
         "pet_starwisp_egg" to Res.drawable.pet_starwisp_egg,
         "pet_starwisp_hatchling" to Res.drawable.pet_starwisp_hatchling,
+        "pet_ember_newt_egg" to Res.drawable.pet_emberpup_egg,
+        "pet_ember_newt_adolescent" to Res.drawable.pet_emberpup_hatchling,
+        "pet_bramble_pup_egg" to Res.drawable.pet_mosskit_egg,
+        "pet_bramble_pup_adolescent" to Res.drawable.pet_mosskit_hatchling,
+        "pet_pebble_tortoise_egg" to Res.drawable.pet_craglet_egg,
+        "pet_pebble_tortoise_adolescent" to Res.drawable.pet_craglet_hatchling,
+        "pet_rime_fox_egg" to Res.drawable.pet_frostling_egg,
+        "pet_rime_fox_adolescent" to Res.drawable.pet_frostling_hatchling,
+        "pet_wisp_owl_egg" to Res.drawable.pet_starwisp_egg,
+        "pet_wisp_owl_adolescent" to Res.drawable.pet_starwisp_hatchling,
+        "pet_magma_drake_adolescent" to Res.drawable.pet_ember_drake_hatchling,
         "village_campfire" to Res.drawable.village_campfire,
     )
 

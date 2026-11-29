@@ -220,6 +220,33 @@ sealed class CraftRecipe(
         craftingXpReward = 70L,
     )
 
+    data object CraftEmberSpiceBiscuit : TreatRecipe(
+        treat = PetTreatItem.EmberSpiceBiscuit,
+        outputQuantity = 2L,
+        requiredBuildingLevel = 1,
+        materialCosts = mapOf(ItemKey.OAK_WOOD to 4L, ItemKey.SUNBERRY to 3L),
+        baseDurationSeconds = 25L,
+        craftingXpReward = 35L,
+    )
+
+    data object CraftFrostmintWafer : TreatRecipe(
+        treat = PetTreatItem.FrostmintWafer,
+        outputQuantity = 2L,
+        requiredBuildingLevel = 1,
+        materialCosts = mapOf(ItemKey.RIVER_STONE to 3L, ItemKey.SUNBERRY to 4L),
+        baseDurationSeconds = 25L,
+        craftingXpReward = 35L,
+    )
+
+    data object CraftStarlightHoneyDrop : TreatRecipe(
+        treat = PetTreatItem.StarlightHoneyDrop,
+        outputQuantity = 2L,
+        requiredBuildingLevel = 2,
+        materialCosts = mapOf(ItemKey.OAK_WOOD to 3L, ItemKey.RIVER_STONE to 3L, ItemKey.SUNBERRY to 6L),
+        baseDurationSeconds = 50L,
+        craftingXpReward = 60L,
+    )
+
     // Alchemy Lab Combat Potions
     data object CraftHealingDraught : PotionRecipe(
         potion = HealingPotionItem.HealingDraught,
@@ -255,6 +282,9 @@ object RecipeCatalog {
         CraftRecipe.CraftWayfinderLantern,
         CraftRecipe.CraftHearthstoneCharm,
         CraftRecipe.CraftSunberryTart,
+        CraftRecipe.CraftEmberSpiceBiscuit,
+        CraftRecipe.CraftFrostmintWafer,
+        CraftRecipe.CraftStarlightHoneyDrop,
         CraftRecipe.CraftAmberNectarTreat,
         CraftRecipe.CraftHealingDraught,
         CraftRecipe.CraftGreaterElixir,

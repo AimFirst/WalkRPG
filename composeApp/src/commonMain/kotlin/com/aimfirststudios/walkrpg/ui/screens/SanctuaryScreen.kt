@@ -4,6 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +27,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,27 +58,37 @@ import com.aimfirststudios.walkrpg.domain.model.PetExpedition
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.Player
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
+import com.aimfirststudios.walkrpg.domain.model.TribeFusionCodexEntry
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
 import com.aimfirststudios.walkrpg.presentation.KinhearthViewModel
 import com.aimfirststudios.walkrpg.ui.components.PetAvatarCanvas
 import com.aimfirststudios.walkrpg.ui.components.PetFusionAltarCard
 import com.aimfirststudios.walkrpg.ui.components.PetFusionBottomSheet
+import com.aimfirststudios.walkrpg.ui.components.PetFusionCodexSection
 import com.aimfirststudios.walkrpg.ui.components.badgeColor
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.catalog.BuildingCatalog
 import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.ConsumableCatalog
 import com.kinhearth.domain.catalog.CraftingCalculator
+import com.kinhearth.domain.catalog.PetSpeciesCatalog
+import com.kinhearth.domain.catalog.PetTraitCatalog
 import kotlin.math.roundToInt
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.delay
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalTime::class)
+private enum class SanctuarySubTab(val label: String) {
+    SANCTUARY("Sanctuary"),
+    FUSION_CODEX("Fusion Codex"),
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalTime::class, ExperimentalLayoutApi::class)
 @Composable
 fun SanctuaryScreen(
     player: Player,
     tribePets: List<TribePetWithCustody>,
+    fusionCodex: List<TribeFusionCodexEntry>,
     exploredHexes: List<ExploredHex>,
     activeExpeditions: List<PetExpedition>,
     personalInventory: InventoryMap,
@@ -91,6 +106,7 @@ fun SanctuaryScreen(
     onFusePets: (String, String, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var activeTab by remember { mutableStateOf(SanctuarySubTab.SANCTUARY) }
     var renamingPet by remember { mutableStateOf<Pet?>(null) }
     var dispatchTargetPet by remember { mutableStateOf<Pet?>(null) }
     var showFusionSheet by remember { mutableStateOf(false) }
@@ -114,6 +130,11 @@ fun SanctuaryScreen(
     val availableTreats = ConsumableCatalog.allTreats.filter { personalInventory.quantityOf(it.id) > 0L }
     val sunberriesHave = personalInventory.quantityOf(ItemKey.SUNBERRY)
     val canAdoptEgg = sunberriesHave >= KinhearthViewModel.EGG_ADOPTION_SUNBERRY_COST
+    val discoveredCodexCount = remember(tribePets, fusionCodex) {
+        val fromCodex = fusionCodex.map { PetSpeciesCatalog.infoFor(it.resultSpecies).speciesKey }
+        val fromOwned = tribePets.filter { !it.pet.isEgg }.map { it.pet.speciesInfo.speciesKey }
+        (fromCodex + fromOwned).distinct().size
+    }
 
     Column(
         modifier = modifier
@@ -122,6 +143,33 @@ fun SanctuaryScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            SanctuarySubTab.entries.forEachIndexed { index, tab ->
+                val label = when (tab) {
+                    SanctuarySubTab.SANCTUARY -> tab.label
+                    SanctuarySubTab.FUSION_CODEX -> "${tab.label} ($discoveredCodexCount/14)"
+                }
+                SegmentedButton(
+                    selected = activeTab == tab,
+                    onClick = { activeTab = tab },
+                    shape = SegmentedButtonDefaults.itemShape(
+                        index = index,
+                        count = SanctuarySubTab.entries.size,
+                    ),
+                ) {
+                    Text(label)
+                }
+            }
+        }
+
+        if (activeTab == SanctuarySubTab.FUSION_CODEX) {
+            PetFusionCodexSection(
+                tribePets = tribePets,
+                fusionCodex = fusionCodex,
+            )
+            Spacer(Modifier.height(12.dp))
+            return@Column
+        }
         // Sanctuary Header Summary
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -386,9 +434,10 @@ fun SanctuaryScreen(
             }
         }
 
-        // Guardian Fusion Altar
+        // Adult Fusion Altar
         PetFusionAltarCard(
             tribePets = tribePets,
+            fusionCodex = fusionCodex,
             isBusy = isBusy,
             onOpenFusionAltar = { showFusionSheet = true },
         )
@@ -473,9 +522,15 @@ fun SanctuaryScreen(
                                             }
                                         }
                                         Text(
-                                            text = "${pet.speciesInfo.displayName} • ${pet.stage.displayName} • Bond Lv. ${PetProgression.bondLevel(pet.bondXp)} (${pet.bondXp} XP)",
+                                            text = "${pet.speciesInfo.displayName} • Lv. ${pet.level} ${pet.stage.displayName} • ${pet.speciesInfo.rarity.displayName} • ${pet.bondXp} Bond XP",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = KinhearthPalette.MutedSage,
+                                        )
+                                        val petStats = pet.currentStats
+                                        Text(
+                                            text = "Might ${petStats.might} • Foraging ${petStats.foraging} • Spirit ${petStats.spirit} • Fav: ${pet.speciesInfo.favoriteTreat.displayName} (2x)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = KinhearthPalette.HearthAmber,
                                         )
                                         val custodyLabel = when {
                                             equippedByMe -> "Active Partner (Walking with you)"
@@ -489,6 +544,42 @@ fun SanctuaryScreen(
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (equippedByMe) KinhearthPalette.HearthAmber else KinhearthPalette.MossGreen,
                                         )
+                                    }
+                                }
+
+                                // Passive Trait Slots (Slot 1: Lv.1, Slot 2: Lv.10, Slot 3: Lv.20 Signature)
+                                val unlockedTraits = pet.unlockedTraits
+                                val traitKeys = PetTraitCatalog.resolvedTraitKeys(pet)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    val slot1Trait = traitKeys.getOrNull(0)?.let { PetTraitCatalog.byKey(it) }
+                                    val slot2Trait = traitKeys.getOrNull(1)?.let { PetTraitCatalog.byKey(it) }
+                                    val slot3Trait = pet.speciesInfo.signatureTrait
+
+                                    listOf(
+                                        Triple(slot1Trait, true, "Slot 1"),
+                                        Triple(slot2Trait, unlockedTraits.size >= 2, "Lv. 10"),
+                                        Triple(slot3Trait, unlockedTraits.size >= 3, "Lv. 20"),
+                                    ).forEach { (trait, unlocked, lockLabel) ->
+                                        Surface(
+                                            color = if (unlocked) KinhearthPalette.MossGreenDark else KinhearthPalette.CardPine,
+                                            shape = RoundedCornerShape(8.dp),
+                                        ) {
+                                            val label = if (unlocked && trait != null) {
+                                                val prefix = if (trait.isSignature) "★ " else ""
+                                                "$prefix${trait.displayName}"
+                                            } else {
+                                                "🔒 $lockLabel"
+                                            }
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (unlocked) KinhearthPalette.MossGreen else KinhearthPalette.MutedSage,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            )
+                                        }
                                     }
                                 }
 
@@ -534,20 +625,23 @@ fun SanctuaryScreen(
                                     }
                                 }
 
-                                // Feed Treats directly in Sanctuary
+                                // Feed Treats directly in Sanctuary (prioritize favorite treat first)
                                 if (!onExpedition && availableTreats.isNotEmpty()) {
+                                    val sortedTreats = availableTreats.sortedByDescending { pet.isFavoriteTreat(it.id) }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        availableTreats.take(2).forEach { treat ->
+                                        sortedTreats.take(2).forEach { treat ->
                                             val count = personalInventory.quantityOf(treat.id)
+                                            val isFav = pet.isFavoriteTreat(treat.id)
                                             OutlinedButton(
                                                 onClick = { onFeedTreat(pet.id, treat.id) },
                                                 enabled = !isBusy && count > 0L,
                                                 modifier = Modifier.weight(1f),
                                             ) {
-                                                Text("Feed ${treat.displayName} ($count)")
+                                                val favPrefix = if (isFav) "★ 2x " else ""
+                                                Text("$favPrefix${treat.displayName} ($count)")
                                             }
                                         }
                                     }
@@ -704,8 +798,13 @@ fun SanctuaryScreen(
                             modifier = Modifier.padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
+                            val speedSuffix = if (preview.speedReductionPct > 0) {
+                                " • ${CraftingCalculator.formatCountdown(preview.effectiveDurationSeconds)} (-${preview.speedReductionPct}% Spirit)"
+                            } else {
+                                ""
+                            }
                             Text(
-                                text = "Estimated Haul: ~${preview.estimatedTotalLoot} materials • +${preview.estimatedBondXp} Bond XP • +${preview.estimatedBeastTamingXp} Beast-Taming XP",
+                                text = "Estimated Haul: ~${preview.estimatedTotalLoot} materials • +${preview.estimatedBondXp} Bond XP$speedSuffix",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = KinhearthPalette.MossGreen,
                             )
@@ -729,11 +828,12 @@ fun SanctuaryScreen(
     }
 
     if (showFusionSheet) {
-        val eligibleGuardians = tribePets.filter {
-            it.isAvailableInSanctuary && it.pet.stage == PetStage.GUARDIAN
+        val eligibleAdults = tribePets.filter {
+            it.isAvailableInSanctuary && it.pet.stage == PetStage.ADULT
         }
         PetFusionBottomSheet(
-            eligibleGuardians = eligibleGuardians,
+            eligibleAdults = eligibleAdults,
+            fusionCodex = fusionCodex,
             isBusy = isBusy,
             onDismiss = { showFusionSheet = false },
             onFusePets = onFusePets,

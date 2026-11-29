@@ -110,8 +110,8 @@ class CombatGambitsAndGiftsTest {
                 originTribeId = "tribe-1",
                 name = speciesKey,
                 species = speciesKey,
-                stage = PetStage.JUVENILE,
-                bondXp = 1_200L,
+                stage = PetStage.TEEN,
+                bondXp = 1_800L,
                 hatchStepsRemaining = 0,
             )
 

@@ -1,31 +1,56 @@
 package com.aimfirststudios.walkrpg.domain.engine
 
+import com.aimfirststudios.walkrpg.domain.model.HexBiome
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetStage
+import com.kinhearth.domain.catalog.PetRarity
 import com.kinhearth.domain.catalog.PetSpeciesCatalog
+import com.kinhearth.domain.catalog.PetTraitCatalog
+import com.kinhearth.domain.catalog.PetTraitEffects
 import com.kinhearth.domain.catalog.PetTreatItem
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 object PetProgression {
     const val STARTER_EGG_HATCH_STEPS: Int = 2000
-    const val HYBRID_EGG_HATCH_STEPS: Int = 3000
+    const val RARE_EGG_HATCH_STEPS: Int = 3500
+    const val MYTHIC_EGG_HATCH_STEPS: Int = 5000
+    const val HYBRID_EGG_HATCH_STEPS: Int = RARE_EGG_HATCH_STEPS
     const val SUNBERRY_BOND_XP: Long = 150L
-    const val JUVENILE_BOND_XP_THRESHOLD: Long = 1000L
-    const val GUARDIAN_BOND_XP_THRESHOLD: Long = 3000L
-    private const val BOND_XP_PER_BOND_LEVEL: Long = 250L
+    const val BOND_XP_PER_LEVEL: Long = 200L
+    const val TEEN_LEVEL: Int = 10
+    const val ADULT_LEVEL: Int = 20
+    const val MAX_PET_LEVEL: Int = 50
+    const val FAVORITE_TREAT_MULTIPLIER: Double = 2.0
 
     fun eggHatchTargetSteps(pet: Pet): Int =
-        if (pet.speciesInfo.isHybrid) HYBRID_EGG_HATCH_STEPS else STARTER_EGG_HATCH_STEPS
+        pet.speciesInfo.rarity.hatchSteps
 
-    fun stageForHatchedBondXp(bondXp: Long): PetStage = when {
-        bondXp >= GUARDIAN_BOND_XP_THRESHOLD -> PetStage.GUARDIAN
-        bondXp >= JUVENILE_BOND_XP_THRESHOLD -> PetStage.JUVENILE
-        else -> PetStage.HATCHLING
+    fun levelForBondXp(bondXp: Long): Int =
+        (1 + (bondXp.coerceAtLeast(0L) / BOND_XP_PER_LEVEL).toInt()).coerceIn(1, MAX_PET_LEVEL)
+
+    fun stageForHatchedLevel(level: Int): PetStage = when {
+        level >= ADULT_LEVEL -> PetStage.ADULT
+        level >= TEEN_LEVEL -> PetStage.TEEN
+        else -> PetStage.ADOLESCENT
     }
 
+    fun stageForHatchedBondXp(bondXp: Long): PetStage =
+        stageForHatchedLevel(levelForBondXp(bondXp))
+
     fun bondLevel(bondXp: Long): Int =
-        1 + (bondXp.coerceAtLeast(0L) / BOND_XP_PER_BOND_LEVEL).toInt()
+        levelForBondXp(bondXp)
+
+    fun xpIntoCurrentLevel(bondXp: Long): Long =
+        bondXp.coerceAtLeast(0L) % BOND_XP_PER_LEVEL
+
+    fun levelProgressFraction(bondXp: Long): Float =
+        if (levelForBondXp(bondXp) >= MAX_PET_LEVEL) {
+            1f
+        } else {
+            (xpIntoCurrentLevel(bondXp).toFloat() / BOND_XP_PER_LEVEL.toFloat()).coerceIn(0f, 1f)
+        }
 
     fun applyWalkSteps(
         pet: Pet,
@@ -45,6 +70,7 @@ object PetProgression {
 
         val safeHatchMult = hatchSpeedMultiplier.coerceAtLeast(1.0)
         val safeBondMult = bondXpMultiplier.coerceAtLeast(1.0)
+        val resolvedTraits = PetTraitCatalog.resolvedTraitKeys(pet)
 
         if (pet.stage == PetStage.EGG) {
             val remainingBefore = pet.hatchStepsRemaining.coerceAtLeast(0)
@@ -66,7 +92,8 @@ object PetProgression {
             val overflowRawSteps = (stepDelta - rawStepsNeededToHatch).coerceAtLeast(0L)
             val overflowBondXp = (overflowRawSteps.toDouble() * safeBondMult).roundToLong()
             val newBondXp = pet.bondXp + overflowBondXp
-            val evolvedStage = stageForHatchedBondXp(newBondXp)
+            val newLevel = levelForBondXp(newBondXp)
+            val evolvedStage = stageForHatchedLevel(newLevel)
             val hatchedName = if (pet.name == "Mystery Egg" || pet.name.endsWith(" Egg")) {
                 defaultHatchedNameForSpecies(pet.species)
             } else {
@@ -76,11 +103,14 @@ object PetProgression {
                 updatedPet = pet.copy(
                     name = hatchedName,
                     stage = evolvedStage,
+                    level = newLevel,
+                    rarity = pet.speciesInfo.rarity,
+                    traits = resolvedTraits,
                     hatchStepsRemaining = 0,
                     bondXp = newBondXp,
                 ),
                 didHatch = true,
-                didEvolve = evolvedStage != PetStage.HATCHLING,
+                didEvolve = evolvedStage != PetStage.ADOLESCENT,
                 bondXpGained = overflowBondXp,
                 hatchStepsApplied = remainingBefore,
             )
@@ -88,10 +118,14 @@ object PetProgression {
 
         val gainedBondXp = (stepDelta.toDouble() * safeBondMult).roundToLong()
         val newBondXp = pet.bondXp + gainedBondXp
-        val nextStage = stageForHatchedBondXp(newBondXp)
+        val nextLevel = maxOf(pet.level, levelForBondXp(newBondXp))
+        val nextStage = stageForHatchedLevel(nextLevel)
         return PetStepUpdate(
             updatedPet = pet.copy(
                 stage = nextStage,
+                level = nextLevel,
+                rarity = pet.speciesInfo.rarity,
+                traits = resolvedTraits,
                 hatchStepsRemaining = 0,
                 bondXp = newBondXp,
             ),
@@ -110,17 +144,25 @@ object PetProgression {
         require(pet.stage != PetStage.EGG) {
             "Walk ${pet.hatchStepsRemaining} more steps to hatch this egg before feeding treats."
         }
-        val gainedBondXp = (treat.baseBondXp.toDouble() * bondXpMultiplier.coerceAtLeast(1.0)).roundToLong()
+        val isFavorite = pet.isFavoriteTreat(treat.id)
+        val favoriteMult = if (isFavorite) FAVORITE_TREAT_MULTIPLIER else 1.0
+        val gainedBondXp = (treat.baseBondXp.toDouble() * bondXpMultiplier.coerceAtLeast(1.0) * favoriteMult).roundToLong()
         val newBondXp = pet.bondXp + gainedBondXp
-        val nextStage = stageForHatchedBondXp(newBondXp)
+        val nextLevel = maxOf(pet.level, levelForBondXp(newBondXp))
+        val nextStage = stageForHatchedLevel(nextLevel)
         return PetFeedResult(
             updatedPet = pet.copy(
                 stage = nextStage,
+                level = nextLevel,
+                rarity = pet.speciesInfo.rarity,
+                traits = PetTraitCatalog.resolvedTraitKeys(pet),
                 bondXp = newBondXp,
             ),
             bondXpGained = gainedBondXp,
             beastTamingXpGained = treat.beastTamingXp,
             didEvolve = nextStage != pet.stage,
+            didLevelUp = nextLevel > pet.level,
+            isFavoriteTreat = isFavorite,
         )
     }
 
@@ -129,6 +171,79 @@ object PetProgression {
 
     private fun defaultHatchedNameForSpecies(species: String): String =
         PetSpeciesCatalog.infoFor(species).defaultHatchedName
+}
+
+data class PetActiveModifiers(
+    val elementMatched: Boolean,
+    val isDualElementMatch: Boolean,
+    val elementYieldBonusPct: Double,
+    val elementBondBonusPct: Double,
+    val attackFlatBonus: Int,
+    val attackBonusPct: Double,
+    val defenseBonusPct: Double,
+    val worldBossDamageMultiplier: Double,
+    val foragingYieldBonusPct: Double,
+    val foragingRareDropBonus: Double,
+    val spiritStepsReduction: Int,
+    val traitEffects: PetTraitEffects,
+) {
+    companion object {
+        const val SINGLE_ELEMENT_YIELD_BONUS: Double = 0.25
+        const val DUAL_ELEMENT_YIELD_BONUS: Double = 0.35
+        const val ELEMENT_BOND_XP_BONUS: Double = 0.20
+
+        val NONE = PetActiveModifiers(
+            elementMatched = false,
+            isDualElementMatch = false,
+            elementYieldBonusPct = 0.0,
+            elementBondBonusPct = 0.0,
+            attackFlatBonus = 0,
+            attackBonusPct = 0.0,
+            defenseBonusPct = 0.0,
+            worldBossDamageMultiplier = 1.0,
+            foragingYieldBonusPct = 0.0,
+            foragingRareDropBonus = 0.0,
+            spiritStepsReduction = 0,
+            traitEffects = PetTraitEffects.NONE,
+        )
+
+        fun from(pet: Pet?, biome: HexBiome?): PetActiveModifiers {
+            if (pet == null || pet.isEgg) return NONE
+            val preferred = biome?.preferredElement
+            val elementMatched = preferred != null && preferred in pet.speciesInfo.elements
+            val isDualMatch = elementMatched && pet.speciesInfo.elements.size > 1
+            val elementYieldBonusPct = when {
+                isDualMatch -> DUAL_ELEMENT_YIELD_BONUS
+                elementMatched -> SINGLE_ELEMENT_YIELD_BONUS
+                else -> 0.0
+            }
+            val elementBondBonusPct = if (elementMatched) ELEMENT_BOND_XP_BONUS else 0.0
+
+            val stats = pet.currentStats
+            val traits = PetTraitCatalog.aggregateActiveEffects(pet)
+
+            val attackFlat = (stats.might * 0.5).roundToInt()
+            val bossDamageMult = 1.0 + (stats.might * 0.01) + traits.worldBossDamageBonusPct
+            val foragingYieldBonus = stats.foraging * 0.01
+            val foragingRareBonus = (stats.foraging * 0.0025).coerceAtMost(0.20)
+            val spiritStepsRed = (stats.spirit / 8).coerceAtMost(8)
+
+            return PetActiveModifiers(
+                elementMatched = elementMatched,
+                isDualElementMatch = isDualMatch,
+                elementYieldBonusPct = elementYieldBonusPct,
+                elementBondBonusPct = elementBondBonusPct,
+                attackFlatBonus = attackFlat,
+                attackBonusPct = traits.attackBonusPct,
+                defenseBonusPct = traits.defenseBonusPct,
+                worldBossDamageMultiplier = bossDamageMult,
+                foragingYieldBonusPct = foragingYieldBonus,
+                foragingRareDropBonus = foragingRareBonus,
+                spiritStepsReduction = spiritStepsRed,
+                traitEffects = traits,
+            )
+        }
+    }
 }
 
 data class PetStepUpdate(
@@ -144,4 +259,6 @@ data class PetFeedResult(
     val bondXpGained: Long,
     val beastTamingXpGained: Long,
     val didEvolve: Boolean,
+    val didLevelUp: Boolean = false,
+    val isFavoriteTreat: Boolean = false,
 )

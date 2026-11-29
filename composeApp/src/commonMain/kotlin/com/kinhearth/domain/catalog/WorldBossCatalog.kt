@@ -41,7 +41,7 @@ object WorldBossCatalog {
         icon = "🌳",
         baseHp = 12_000L,
         lore = "A towering elderwood colossus corrupted by deep-forest mist.",
-        chestEggSpeciesKey = PetSpeciesCatalog.Mosskit.speciesKey,
+        chestEggSpeciesKey = PetSpeciesCatalog.BramblePup.speciesKey,
     )
 
     val MagmaWyrm = WorldBossTemplate(
@@ -52,7 +52,7 @@ object WorldBossCatalog {
         icon = "🐉",
         baseHp = 14_000L,
         lore = "An ember-scaled serpent surfacing beneath smoldering quarry vents.",
-        chestEggSpeciesKey = PetSpeciesCatalog.Emberpup.speciesKey,
+        chestEggSpeciesKey = PetSpeciesCatalog.EmberNewt.speciesKey,
     )
 
     val FrostboundLeviathan = WorldBossTemplate(
@@ -63,7 +63,7 @@ object WorldBossCatalog {
         icon = "🐋",
         baseHp = 15_000L,
         lore = "A glacial titan whose frozen breath sweeps across the high ridges.",
-        chestEggSpeciesKey = PetSpeciesCatalog.Frostling.speciesKey,
+        chestEggSpeciesKey = PetSpeciesCatalog.RimeFox.speciesKey,
     )
 
     val ObsidianColossus = WorldBossTemplate(
@@ -74,7 +74,7 @@ object WorldBossCatalog {
         icon = "🗿",
         baseHp = 13_500L,
         lore = "A rune-carved monolith awakening in the Tribe's outer stone rings.",
-        chestEggSpeciesKey = PetSpeciesCatalog.Craglet.speciesKey,
+        chestEggSpeciesKey = PetSpeciesCatalog.PebbleTortoise.speciesKey,
     )
 
     val AstralEclipseOwl = WorldBossTemplate(
@@ -85,7 +85,7 @@ object WorldBossCatalog {
         icon = "🦉",
         baseHp = 16_000L,
         lore = "A celestial raptor weaving astral illusions above the Crystal Cavern.",
-        chestEggSpeciesKey = PetSpeciesCatalog.Starwisp.speciesKey,
+        chestEggSpeciesKey = PetSpeciesCatalog.WispOwl.speciesKey,
     )
 
     val allBosses: List<WorldBossTemplate> = listOf(

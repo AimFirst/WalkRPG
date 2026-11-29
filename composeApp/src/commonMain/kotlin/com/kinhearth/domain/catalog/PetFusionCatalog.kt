@@ -5,9 +5,12 @@ import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
 
 data class PetFusionRecipe(
+    val parentA: PetSpeciesInfo,
+    val parentB: PetSpeciesInfo,
     val elementA: PetElement,
     val elementB: PetElement,
     val resultSpecies: PetSpeciesInfo,
+    val requiresExactSpeciesPair: Boolean = false,
 )
 
 sealed interface PetFusionValidation {
@@ -16,46 +19,113 @@ sealed interface PetFusionValidation {
 }
 
 object PetFusionCatalog {
-    val allRecipes: List<PetFusionRecipe> = listOf(
-        PetFusionRecipe(PetElement.FLAME, PetElement.STONE, PetSpeciesCatalog.MagmaDrake),
-        PetFusionRecipe(PetElement.MOSS, PetElement.FROST, PetSpeciesCatalog.RimeStag),
-        PetFusionRecipe(PetElement.FLAME, PetElement.MOSS, PetSpeciesCatalog.EmberbloomFox),
-        PetFusionRecipe(PetElement.FLAME, PetElement.FROST, PetSpeciesCatalog.SteamveilGriffon),
-        PetFusionRecipe(PetElement.FLAME, PetElement.ASTRAL, PetSpeciesCatalog.SolarPhoenix),
-        PetFusionRecipe(PetElement.MOSS, PetElement.STONE, PetSpeciesCatalog.GroveGolem),
-        PetFusionRecipe(PetElement.MOSS, PetElement.ASTRAL, PetSpeciesCatalog.SylvanMoth),
-        PetFusionRecipe(PetElement.STONE, PetElement.FROST, PetSpeciesCatalog.GlacierBear),
-        PetFusionRecipe(PetElement.STONE, PetElement.ASTRAL, PetSpeciesCatalog.PrismLynx),
-        PetFusionRecipe(PetElement.FROST, PetElement.ASTRAL, PetSpeciesCatalog.AuroraOwl),
+    // 7 Rare Dual-Element Hybrids
+    val rareRecipes: List<PetFusionRecipe> = listOf(
+        PetFusionRecipe(
+            parentA = PetSpeciesCatalog.EmberNewt,
+            parentB = PetSpeciesCatalog.PebbleTortoise,
+            elementA = PetElement.FLAME,
+            elementB = PetElement.STONE,
+            resultSpecies = PetSpeciesCatalog.MagmaDrake,
+        ),
+        PetFusionRecipe(
+            parentA = PetSpeciesCatalog.EmberNewt,
+            parentB = PetSpeciesCatalog.BramblePup,
+            elementA = PetElement.FLAME,
+            elementB = PetElement.MOSS,
+            resultSpecies = PetSpeciesCatalog.CinderStag,
+        ),
+        PetFusionRecipe(
+            parentA = PetSpeciesCatalog.EmberNewt,
+            parentB = PetSpeciesCatalog.RimeFox,
+            elementA = PetElement.FLAME,
+            elementB = PetElement.FROST,
+            resultSpecies = PetSpeciesCatalog.SteamOtter,
+        ),
+        PetFusionRecipe(
+            parentA = PetSpeciesCatalog.EmberNewt,
+            parentB = PetSpeciesCatalog.WispOwl,
+            elementA = PetElement.FLAME,
+            elementB = PetElement.ASTRAL,
+            resultSpecies = PetSpeciesCatalog.StarfirePhoenix,
+        ),
+        PetFusionRecipe(
+            parentA = PetSpeciesCatalog.RimeFox,
+            parentB = PetSpeciesCatalog.PebbleTortoise,
+            elementA = PetElement.FROST,
+            elementB = PetElement.STONE,
+            resultSpecies = PetSpeciesCatalog.GlacierBear,
+        ),
+        PetFusionRecipe(
+            parentA = PetSpeciesCatalog.BramblePup,
+            parentB = PetSpeciesCatalog.PebbleTortoise,
+            elementA = PetElement.MOSS,
+            elementB = PetElement.STONE,
+            resultSpecies = PetSpeciesCatalog.ElderwoodTreant,
+        ),
+        PetFusionRecipe(
+            parentA = PetSpeciesCatalog.BramblePup,
+            parentB = PetSpeciesCatalog.WispOwl,
+            elementA = PetElement.MOSS,
+            elementB = PetElement.ASTRAL,
+            resultSpecies = PetSpeciesCatalog.MoonlightMoth,
+        ),
     )
 
-    fun resolveRecipe(elementA: PetElement, elementB: PetElement): PetFusionRecipe {
-        if (elementA != elementB) {
-            return allRecipes.firstOrNull { recipe ->
-                (recipe.elementA == elementA && recipe.elementB == elementB) ||
-                    (recipe.elementA == elementB && recipe.elementB == elementA)
-            } ?: PetFusionRecipe(elementA, elementB, PetSpeciesCatalog.SolarPhoenix)
-        }
+    // 2 Mythic Crown Hybrids (specific Rare pairs)
+    val mythicRecipes: List<PetFusionRecipe> = listOf(
+        PetFusionRecipe(
+            parentA = PetSpeciesCatalog.SteamOtter,
+            parentB = PetSpeciesCatalog.MoonlightMoth,
+            elementA = PetElement.FROST,
+            elementB = PetElement.ASTRAL,
+            resultSpecies = PetSpeciesCatalog.PrismLeviathan,
+            requiresExactSpeciesPair = true,
+        ),
+        PetFusionRecipe(
+            parentA = PetSpeciesCatalog.MagmaDrake,
+            parentB = PetSpeciesCatalog.ElderwoodTreant,
+            elementA = PetElement.FLAME,
+            elementB = PetElement.MOSS,
+            resultSpecies = PetSpeciesCatalog.SovereignChimera,
+            requiresExactSpeciesPair = true,
+        ),
+    )
 
-        val fallbackSecond = if (elementA == PetElement.ASTRAL) PetElement.FLAME else PetElement.ASTRAL
-        val matched = allRecipes.first { recipe ->
-            (recipe.elementA == elementA && recipe.elementB == fallbackSecond) ||
-                (recipe.elementA == fallbackSecond && recipe.elementB == elementA)
+    val allRecipes: List<PetFusionRecipe> = rareRecipes + mythicRecipes
+
+    fun resolveRecipe(elementA: PetElement, elementB: PetElement): PetFusionRecipe? {
+        if (elementA == elementB) return null
+        return rareRecipes.firstOrNull { recipe ->
+            (recipe.elementA == elementA && recipe.elementB == elementB) ||
+                (recipe.elementA == elementB && recipe.elementB == elementA)
         }
-        return matched.copy(elementA = elementA, elementB = elementB)
     }
 
-    fun resolveRecipe(petA: Pet, petB: Pet): PetFusionRecipe {
-        val elemA = petA.element
-        var elemB = petB.element
-        if (elemA == elemB) {
-            val distinctSecondary = petB.speciesInfo.secondaryElement?.takeIf { it != elemA }
-                ?: petA.speciesInfo.secondaryElement?.takeIf { it != elemA }
-            if (distinctSecondary != null) {
-                elemB = distinctSecondary
+    fun resolveRecipe(petA: Pet, petB: Pet): PetFusionRecipe? {
+        val speciesA = petA.speciesInfo.speciesKey
+        val speciesB = petB.speciesInfo.speciesKey
+
+        // 1. Check Mythic Crown exact-species pairs first
+        mythicRecipes.firstOrNull { recipe ->
+            (recipe.parentA.speciesKey == speciesA && recipe.parentB.speciesKey == speciesB) ||
+                (recipe.parentA.speciesKey == speciesB && recipe.parentB.speciesKey == speciesA)
+        }?.let { return it }
+
+        // 2. Otherwise match any distinct element pair between the two parents against Rare recipes
+        for (eA in petA.speciesInfo.elements) {
+            for (eB in petB.speciesInfo.elements) {
+                if (eA != eB) {
+                    resolveRecipe(eA, eB)?.let { return it }
+                }
             }
         }
-        return resolveRecipe(elemA, elemB)
+        return null
+    }
+
+    fun recipeForResult(speciesKey: String): PetFusionRecipe? {
+        val info = PetSpeciesCatalog.infoFor(speciesKey)
+        return allRecipes.firstOrNull { it.resultSpecies.speciesKey == info.speciesKey }
     }
 
     fun validateFusion(
@@ -63,7 +133,7 @@ object PetFusionCatalog {
         petB: TribePetWithCustody,
     ): PetFusionValidation {
         if (petA.pet.id == petB.pet.id) {
-            return PetFusionValidation.Invalid("Select two distinct Sanctuary Guardians to fuse.")
+            return PetFusionValidation.Invalid("Select two distinct Adult companions to fuse.")
         }
         if (petA.custody.tribeId != petB.custody.tribeId) {
             return PetFusionValidation.Invalid("Both companions must belong to the same Tribe.")
@@ -71,9 +141,34 @@ object PetFusionCatalog {
         if (!petA.isAvailableInSanctuary || !petB.isAvailableInSanctuary) {
             return PetFusionValidation.Invalid("Both companions must be resting in the Tribe Sanctuary.")
         }
-        if (petA.pet.stage != PetStage.GUARDIAN || petB.pet.stage != PetStage.GUARDIAN) {
-            return PetFusionValidation.Invalid("Both Sanctuary companions must reach Guardian stage before fusing.")
+        if (petA.pet.stage != PetStage.ADULT || petB.pet.stage != PetStage.ADULT) {
+            return PetFusionValidation.Invalid("Both Sanctuary companions must reach Adult stage (Lv. 20+) before fusing.")
         }
-        return PetFusionValidation.Valid(resolveRecipe(petA.pet, petB.pet))
+        val recipe = resolveRecipe(petA.pet, petB.pet)
+            ?: return PetFusionValidation.Invalid(
+                "These elements don't form a known Kinhearth hybrid. Try pairing Flame, Moss, Stone, Frost, or Astral Adults — or fuse Steam Otter + Moonlight Moth / Magma Drake + Elderwood Treant!"
+            )
+        return PetFusionValidation.Valid(recipe)
+    }
+
+    fun inheritTraits(petA: Pet, petB: Pet): List<String> {
+        val traitsA = PetTraitCatalog.resolvedTraitKeys(petA)
+        val traitsB = PetTraitCatalog.resolvedTraitKeys(petB)
+        val orderedCandidates = buildList {
+            traitsA.getOrNull(0)?.let(::add)
+            traitsB.getOrNull(0)?.let(::add)
+            traitsA.getOrNull(1)?.let(::add)
+            traitsB.getOrNull(1)?.let(::add)
+        }
+        val inherited = orderedCandidates
+            .mapNotNull { key -> PetTraitCatalog.byKey(key)?.takeIf { !it.isSignature }?.key }
+            .distinct()
+            .take(2)
+        return if (inherited.size >= 2) {
+            inherited
+        } else {
+            val fallback = PetTraitCatalog.rollStarterTraits("${petA.id}:${petB.id}")
+            (inherited + fallback).distinct().take(2)
+        }
     }
 }

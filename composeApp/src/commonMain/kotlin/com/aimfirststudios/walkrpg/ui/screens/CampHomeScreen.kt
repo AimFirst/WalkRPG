@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aimfirststudios.walkrpg.domain.engine.LevelProgression
+import com.aimfirststudios.walkrpg.domain.engine.PetActiveModifiers
 import com.aimfirststudios.walkrpg.domain.engine.PetProgression
 import com.aimfirststudios.walkrpg.domain.engine.PlayerStatsCalculator
 import com.aimfirststudios.walkrpg.domain.engine.WorldMapGenerator
@@ -305,10 +306,23 @@ fun CampHomeScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = KinhearthPalette.Parchment,
                         )
+                        val prefElement = currentHex.biome.preferredElement
+                        val petMods = PetActiveModifiers.from(activePartner, currentHex.biome)
+                        val prefLabel = prefElement?.let { "${it.icon} ${it.displayName}" } ?: "Any"
+                        val resonanceTag = if (petMods.elementMatched) {
+                            " • Partner Match (+${(petMods.elementYieldBonusPct * 100.0).roundToInt()}% Yield, +20% Bond)"
+                        } else {
+                            ""
+                        }
                         Text(
                             text = "Foes: ${currentHex.biome.encounterSummary} (Pwr $foePower) • +$lootPct% Loot • +$xpPct% XP",
                             style = MaterialTheme.typography.labelSmall,
                             color = KinhearthPalette.MutedSage,
+                        )
+                        Text(
+                            text = "Preferred Element: $prefLabel$resonanceTag",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (petMods.elementMatched) KinhearthPalette.MossGreen else KinhearthPalette.HearthAmber,
                         )
                     }
                 }
@@ -424,9 +438,11 @@ fun CampHomeScreen(
                             activePartner == null ->
                                 "Equip a Tribe Sanctuary pet below to walk & hatch together."
                             activePartner.stage == PetStage.EGG ->
-                                "${activePartner.species} Egg • ${activePartner.hatchStepsRemaining} steps left to hatch"
-                            else ->
-                                "${activePartner.species} • ${activePartner.stage.displayName} • Bond Lv. ${PetProgression.bondLevel(activePartner.bondXp)} (${activePartner.bondXp} XP)"
+                                "${activePartner.speciesInfo.displayName} Egg (${activePartner.speciesInfo.rarity.displayName}) • ${activePartner.hatchStepsRemaining} steps left to hatch"
+                            else -> {
+                                val st = activePartner.currentStats
+                                "${activePartner.speciesInfo.displayName} • Lv. ${activePartner.level} ${activePartner.stage.displayName} • M${st.might}/F${st.foraging}/S${st.spirit}"
+                            }
                         }
                         Text(
                             text = subtitle,
@@ -468,15 +484,18 @@ fun CampHomeScreen(
                             )
                             availableTreats.forEach { treat ->
                                 val count = personalInventory.quantityOf(treat.id)
+                                val isFavorite = activePartner.isFavoriteTreat(treat.id)
+                                val favTag = if (isFavorite) " ★ 2x Favorite!" else ""
                                 Button(
                                     onClick = { onFeedTreat(treat.id) },
                                     enabled = !isBusy && count > 0L,
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = KinhearthPalette.SunberryCoral,
+                                        containerColor = if (isFavorite) KinhearthPalette.HearthAmber else KinhearthPalette.SunberryCoral,
+                                        contentColor = if (isFavorite) KinhearthPalette.DeepForestBg else KinhearthPalette.Parchment,
                                     ),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Text("Feed ${treat.displayName} ($count) • +${treat.baseBondXp}+ Bond")
+                                    Text("Feed ${treat.displayName} ($count) • +${treat.baseBondXp}+ Bond$favTag")
                                 }
                             }
                         }
@@ -558,7 +577,11 @@ fun CampHomeScreen(
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "${entry.pet.name} (${entry.pet.species})",
+                                        text = if (entry.pet.isEgg) {
+                                            "${entry.pet.name} (${entry.pet.speciesInfo.displayName})"
+                                        } else {
+                                            "${entry.pet.name} (${entry.pet.speciesInfo.displayName} • Lv. ${entry.pet.level})"
+                                        },
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold,
                                     )

@@ -27,6 +27,7 @@ import com.aimfirststudios.walkrpg.domain.model.Tribe
 import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuilding
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
+import com.aimfirststudios.walkrpg.domain.model.TribeFusionCodexEntry
 import com.aimfirststudios.walkrpg.domain.model.TribeGift
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberProfile
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberRole
@@ -40,6 +41,9 @@ import com.aimfirststudios.walkrpg.domain.repository.KinhearthSnapshot
 import com.aimfirststudios.walkrpg.domain.repository.SignUpOutcome
 import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.EquipmentSlot
+import com.kinhearth.domain.catalog.PetRarity
+import com.kinhearth.domain.catalog.PetSpeciesCatalog
+import com.kinhearth.domain.catalog.PetTraitCatalog
 import com.kinhearth.domain.catalog.SkillType
 import com.kinhearth.domain.catalog.WorldBossCatalog
 import kotlin.time.Clock
@@ -74,6 +78,7 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
     private val worldBossesByTribe = mutableMapOf<String, MutableList<TribeWorldBoss>>()
     private val homesteadsByPlayerId = mutableMapOf<String, PlayerHomestead>()
     private val giftsById = mutableMapOf<String, TribeGift>()
+    private val fusionCodexByTribe = mutableMapOf<String, MutableMap<String, TribeFusionCodexEntry>>()
 
     private val activityStream = MutableSharedFlow<TribeActivityEvent>(extraBufferCapacity = 64)
     private val hexStream = MutableSharedFlow<ExploredHex>(extraBufferCapacity = 64)
@@ -232,6 +237,7 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
             .sortedByDescending { it.createdAtEpochMillis }
         val incomingGifts = tribeGifts.filter { it.recipientPlayerId == player.id && !it.claimed }
         val sentGifts = tribeGifts.filter { it.senderPlayerId == player.id }
+        val fusionCodex = fusionCodexByTribe[activeTribe.id]?.values?.toList().orEmpty()
 
         return KinhearthSnapshot(
             player = player,
@@ -254,6 +260,7 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
             playerHomestead = playerHomestead,
             incomingGifts = incomingGifts,
             sentGifts = sentGifts,
+            fusionCodex = fusionCodex,
         )
     }
 
@@ -313,14 +320,19 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
             )
         )
 
+        val starterSpecies = PetSpeciesCatalog.BramblePup
+        val starterPetId = "pet-${nextIdCounter++}"
         val starterEgg = Pet(
-            id = "pet-${nextIdCounter++}",
+            id = starterPetId,
             originTribeId = tribe.id,
             name = "Mystery Egg",
-            species = "Mosskit",
+            species = starterSpecies.speciesKey,
             stage = PetStage.EGG,
             bondXp = 0L,
-            hatchStepsRemaining = PetProgression.STARTER_EGG_HATCH_STEPS,
+            hatchStepsRemaining = starterSpecies.rarity.hatchSteps,
+            level = 1,
+            rarity = starterSpecies.rarity,
+            traits = PetTraitCatalog.rollStarterTraits("$starterPetId:${starterSpecies.speciesKey}"),
         )
         petsById[starterEgg.id] = starterEgg
         custodyByPetId[starterEgg.id] = PetCustody(
@@ -584,14 +596,19 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         val personalMap = playerInventories.getOrPut(playerId) { mutableMapOf() }
         personalMap[ItemKey.SUNBERRY.dbKey] = updatedSunberryCount.coerceAtLeast(0L)
 
+        val speciesInfo = PetSpeciesCatalog.infoFor(species)
+        val eggId = "pet-${nextIdCounter++}"
         val egg = Pet(
-            id = "pet-${nextIdCounter++}",
+            id = eggId,
             originTribeId = tribeId,
             name = "Mystery Egg",
-            species = species,
+            species = speciesInfo.speciesKey,
             stage = PetStage.EGG,
             bondXp = 0L,
-            hatchStepsRemaining = PetProgression.STARTER_EGG_HATCH_STEPS,
+            hatchStepsRemaining = speciesInfo.rarity.hatchSteps,
+            level = 1,
+            rarity = speciesInfo.rarity,
+            traits = PetTraitCatalog.rollStarterTraits("$eggId:${speciesInfo.speciesKey}"),
         )
         petsById[egg.id] = egg
         custodyByPetId[egg.id] = PetCustody(
@@ -803,14 +820,19 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         }
         playersByUserId[updatedPlayer.userId] = updatedPlayer
 
+        val chestSpeciesInfo = PetSpeciesCatalog.infoFor(reward.bonusEggSpeciesKey)
+        val bonusEggId = "pet-${nextIdCounter++}"
         val bonusEgg = Pet(
-            id = "pet-${nextIdCounter++}",
+            id = bonusEggId,
             originTribeId = tribeId,
             name = "Mystery Egg",
-            species = reward.bonusEggSpeciesKey,
+            species = chestSpeciesInfo.speciesKey,
             stage = PetStage.EGG,
             bondXp = 0L,
-            hatchStepsRemaining = PetProgression.STARTER_EGG_HATCH_STEPS,
+            hatchStepsRemaining = chestSpeciesInfo.rarity.hatchSteps,
+            level = 1,
+            rarity = chestSpeciesInfo.rarity,
+            traits = PetTraitCatalog.rollStarterTraits("$bonusEggId:${chestSpeciesInfo.speciesKey}"),
         )
         petsById[bonusEgg.id] = bonusEgg
         custodyByPetId[bonusEgg.id] = PetCustody(
@@ -822,17 +844,20 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         return updatedBoss
     }
 
+    @OptIn(ExperimentalTime::class)
     override suspend fun fuseTribePets(
         tribeId: String,
         petAId: String,
         petBId: String,
         newName: String,
-        newSpecies: String,
+        resultSpecies: String,
+        resultRarity: PetRarity,
+        inheritedTraits: List<String>,
     ): Pet {
         require(petAId != petBId) { "Select two distinct companions to fuse." }
         val cleanName = newName.trim()
         require(cleanName.isNotBlank()) { "Hybrid companion name cannot be blank." }
-        val cleanSpecies = newSpecies.trim()
+        val cleanSpecies = resultSpecies.trim()
         require(cleanSpecies.isNotBlank()) { "Hybrid species cannot be blank." }
 
         val petA = petsById[petAId] ?: error("First companion not found.")
@@ -849,10 +874,10 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
                 custodyB.role == PetCustodyRole.SANCTUARY &&
                 custodyA.custodianPlayerId == null &&
                 custodyB.custodianPlayerId == null &&
-                petA.stage == PetStage.GUARDIAN &&
-                petB.stage == PetStage.GUARDIAN
+                petA.stage == PetStage.ADULT &&
+                petB.stage == PetStage.ADULT
         ) {
-            "Both pets must be resting in the Tribe Sanctuary and at Guardian stage to fuse."
+            "Both pets must be resting in the Tribe Sanctuary and at Adult stage (Lv. 20+) to fuse."
         }
 
         petsById.remove(petAId)
@@ -867,7 +892,10 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
             species = cleanSpecies,
             stage = PetStage.EGG,
             bondXp = 0L,
-            hatchStepsRemaining = PetProgression.HYBRID_EGG_HATCH_STEPS,
+            hatchStepsRemaining = resultRarity.hatchSteps,
+            level = 1,
+            rarity = resultRarity,
+            traits = inheritedTraits,
         )
         petsById[hybridEgg.id] = hybridEgg
         custodyByPetId[hybridEgg.id] = PetCustody(
@@ -879,12 +907,30 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
 
         val activeUser = _sessionState.value as? AuthSessionState.Authenticated
         val player = activeUser?.let { playersByUserId[it.userId] }
-        val actorName = player?.displayName ?: "A Trailblazer"
+        val codexMap = fusionCodexByTribe.getOrPut(tribeId) { mutableMapOf() }
+        val isNewDiscovery = !codexMap.containsKey(cleanSpecies)
+        if (isNewDiscovery) {
+            codexMap[cleanSpecies] = TribeFusionCodexEntry(
+                tribeId = tribeId,
+                resultSpecies = cleanSpecies,
+                parentASpecies = petA.speciesInfo.speciesKey,
+                parentBSpecies = petB.speciesInfo.speciesKey,
+                discoveredByPlayerId = player?.id,
+                discoveredAtEpochMillis = Clock.System.now().toEpochMilliseconds(),
+            )
+        }
+
+        val actorName = player?.displayName ?: "A Beast-Tamer"
+        val summary = if (isNewDiscovery) {
+            "$actorName discovered a mysterious new hybrid egg via Pet Fusion!"
+        } else {
+            "$actorName fused ${petA.name} & ${petB.name} into a ${cleanSpecies.replace('_', ' ')} Egg!"
+        }
         logTribeActivity(
             tribeId = tribeId,
             actorPlayerId = player?.id,
             eventType = "pet_fused",
-            summary = "$actorName fused ${petA.name} & ${petB.name} into a rare $cleanSpecies Egg!",
+            summary = summary,
         )
         return hybridEgg
     }

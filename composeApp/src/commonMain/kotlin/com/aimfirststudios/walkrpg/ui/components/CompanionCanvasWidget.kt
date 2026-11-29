@@ -222,7 +222,7 @@ fun CompanionCanvasWidget(
                         radius = size.minDimension * 0.30f,
                         center = Offset(size.width / 2f, size.height * 0.56f),
                     )
-                } else if (pet.stage == PetStage.GUARDIAN) {
+                } else if (pet.stage == PetStage.ADULT) {
                     val pulse = 1f + sin(idlePhase * 2f) * 0.05f
                     drawCircle(
                         color = (secondaryPalette?.light ?: palette.accent).copy(alpha = 0.28f),
@@ -238,9 +238,9 @@ fun CompanionCanvasWidget(
         if (pet != null) {
             val spriteBoxSize = when (pet.stage) {
                 PetStage.EGG -> 96.dp
-                PetStage.HATCHLING -> 100.dp
-                PetStage.JUVENILE -> 110.dp
-                PetStage.GUARDIAN -> 120.dp
+                PetStage.ADOLESCENT -> 100.dp
+                PetStage.TEEN -> 110.dp
+                PetStage.ADULT -> 120.dp
             }
             val crackLevel = eggCrackIntensity(pet)
             val eggShiverX = if (pet.isEgg) {
@@ -378,7 +378,7 @@ fun PetAvatarCanvas(
 
 private fun Pet.resolvedDisplaySprite(): SpriteSpec {
     if (SpriteRegistry.hasAsset(sprite.resourceKey)) return sprite
-    if ((stage == PetStage.JUVENILE || stage == PetStage.GUARDIAN) &&
+    if ((stage == PetStage.TEEN || stage == PetStage.ADULT) &&
         SpriteRegistry.hasAsset(speciesInfo.sprite.resourceKey)
     ) {
         return speciesInfo.sprite

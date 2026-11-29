@@ -91,26 +91,26 @@ class SpriteEngineTest {
 
     @Test
     fun allDomainCatalogsImplementHasSpriteWithValidSpecs() {
-        assertTrue(PetSpeciesCatalog.allSpecies.isNotEmpty())
+        assertEquals(14, PetSpeciesCatalog.allSpecies.size)
         PetSpeciesCatalog.allSpecies.forEach { species ->
             assertTrue(species.sprite.resourceKey.startsWith("pet_"))
             assertEquals(128, species.sprite.stripWidthPx)
         }
-        assertEquals("pet_ember_drake_hatchling", PetSpeciesCatalog.MagmaDrake.sprite.resourceKey)
+        assertEquals("pet_magma_drake_adolescent", PetSpeciesCatalog.MagmaDrake.sprite.resourceKey)
 
         val pet = Pet(
             id = "pet-1",
             originTribeId = "tribe-1",
             name = "Bramble",
-            species = "Mosskit",
+            species = "bramble_pup",
             stage = PetStage.EGG,
             bondXp = 0L,
             hatchStepsRemaining = 2000,
         )
-        assertEquals("pet_mosskit_egg", pet.sprite.resourceKey)
-        assertEquals("pet_mosskit_hatchling", pet.copy(stage = PetStage.HATCHLING).sprite.resourceKey)
-        assertEquals("pet_mosskit_juvenile", pet.copy(stage = PetStage.JUVENILE).sprite.resourceKey)
-        assertEquals("pet_mosskit_guardian", pet.copy(stage = PetStage.GUARDIAN).sprite.resourceKey)
+        assertEquals("pet_bramble_pup_egg", pet.sprite.resourceKey)
+        assertEquals("pet_bramble_pup_adolescent", pet.copy(stage = PetStage.ADOLESCENT).sprite.resourceKey)
+        assertEquals("pet_bramble_pup_teen", pet.copy(stage = PetStage.TEEN).sprite.resourceKey)
+        assertEquals("pet_bramble_pup_adult", pet.copy(stage = PetStage.ADULT).sprite.resourceKey)
 
         BuildingCatalog.definitions.forEach { building ->
             assertTrue(building.sprite.resourceKey.startsWith("building_"))

@@ -19,6 +19,7 @@ import com.kinhearth.domain.catalog.WorldBossCatalog
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.random.Random
 
@@ -83,7 +84,11 @@ class StepResolver(
             loadout = loadout,
             tribeBuildings = tribeBuildings,
         )
-        val stepsPerAction = stats.stepsPerAction
+        val petMods = PetActiveModifiers.from(activePartnerPet, hex.biome)
+        val stepsPerAction = max(
+            10,
+            stats.stepsPerAction - petMods.spiritStepsReduction - petMods.traitEffects.stepsPerActionReduction,
+        )
 
         if (safeSteps == 0L) {
             val updatedPlayer = player.copy(overdriveStepsRemaining = startingOverdrive)
@@ -135,8 +140,10 @@ class StepResolver(
         val drops = mutableMapOf<ItemKey, Long>()
         val skillXpEarned = mutableMapOf<SkillType, Long>()
         val companionBonusChance = activePartnerBonusDropChance(activePartnerPet)
-        val effectiveAttack = stats.effectiveAttack(biome)
-        val effectiveDefense = stats.effectiveDefenseInMonsterEncounter
+        val effectiveAttack = ((stats.effectiveAttack(biome) + petMods.attackFlatBonus).toDouble() *
+            (1.0 + petMods.attackBonusPct)).roundToInt()
+        val effectiveDefense = (stats.effectiveDefenseInMonsterEncounter.toDouble() *
+            (1.0 + petMods.defenseBonusPct)).roundToInt()
 
         var monstersDefeated = 0
         var combatEncounters = 0
@@ -170,7 +177,10 @@ class StepResolver(
             }
             val xpMult = if (isOverdriveAction) OVERDRIVE_XP_MULTIPLIER else 1.0
             val effectiveRareDropChance = (
-                stats.critRareDropChance + if (isOverdriveAction) OVERDRIVE_RARE_DROP_BONUS else 0.0
+                stats.critRareDropChance +
+                    petMods.foragingRareDropBonus +
+                    petMods.traitEffects.rareDropChanceBonus +
+                    if (isOverdriveAction) OVERDRIVE_RARE_DROP_BONUS else 0.0
                 ).coerceAtMost(1.0)
 
             totalActionPlayerXp += (baseActionPlayerXp.toDouble() * xpMult).roundToLong()
@@ -182,8 +192,19 @@ class StepResolver(
                 ItemKey.SUNBERRY -> stats.berryYieldMultiplier
                 ItemKey.SCOUTING_POINTS -> 1.0
             }
+            val itemSpecificTraitBonus = when (rolledItem) {
+                ItemKey.OAK_WOOD -> petMods.traitEffects.woodYieldBonusPct
+                ItemKey.RIVER_STONE -> petMods.traitEffects.stoneYieldBonusPct
+                ItemKey.SUNBERRY -> petMods.traitEffects.berryYieldBonusPct
+                ItemKey.SCOUTING_POINTS -> 0.0
+            }
+            val petYieldMultiplier = 1.0 +
+                petMods.elementYieldBonusPct +
+                petMods.foragingYieldBonusPct +
+                petMods.traitEffects.resourceYieldBonusPct +
+                itemSpecificTraitBonus
 
-            var amount = rollMultipliedAmount(baseYieldMultiplier * tierLootMult)
+            var amount = rollMultipliedAmount(baseYieldMultiplier * petYieldMultiplier * tierLootMult)
             if (effectiveRareDropChance > 0.0 && random.nextDouble() < effectiveRareDropChance) {
                 amount += 1L
                 rareDropsTriggered += 1
@@ -299,11 +320,13 @@ class StepResolver(
             skillXpEarned[SkillType.BEAST_TAMING] =
                 (skillXpEarned[SkillType.BEAST_TAMING] ?: 0L) +
                 (rawBeastXp.toDouble() * tierXpMult * beastOverdriveMult).roundToLong().coerceAtLeast(1L)
+            val effectiveBondMultiplier = stats.petBondMultiplier *
+                (1.0 + petMods.elementBondBonusPct + petMods.traitEffects.bondXpBonusPct)
             PetProgression.applyWalkSteps(
                 pet = pet,
                 stepDelta = safeSteps,
                 hatchSpeedMultiplier = stats.petHatchSpeedMultiplier,
-                bondXpMultiplier = stats.petBondMultiplier,
+                bondXpMultiplier = effectiveBondMultiplier,
             )
         }
 
@@ -334,12 +357,13 @@ class StepResolver(
             overdriveStepsRemaining = overdriveRemainingAfter,
         )
         val combatPower = effectiveAttack + (effectiveDefense / 2)
-        val worldBossDamage = WorldBossCatalog.calculateBossDamage(
+        val baseWorldBossDamage = WorldBossCatalog.calculateBossDamage(
             steps = safeSteps,
             combatPower = combatPower,
             actionsResolved = actionsResolved,
             overdriveActionsResolved = overdriveActionsResolved,
         )
+        val worldBossDamage = (baseWorldBossDamage.toDouble() * petMods.worldBossDamageMultiplier).roundToLong()
 
         return StepResolutionResult(
             stepsProcessed = safeSteps,
@@ -368,6 +392,9 @@ class StepResolver(
             defeatPenaltiesTriggered = defeatPenaltiesTriggered,
             defeatPenaltiesAvoided = defeatPenaltiesAvoided,
             elementalRuneActivations = elementalRuneActivations,
+            partnerElementMatched = petMods.elementMatched,
+            partnerElementYieldBonusPct = (petMods.elementYieldBonusPct * 100.0).roundToInt(),
+            partnerBondBonusPct = (petMods.elementBondBonusPct * 100.0).roundToInt(),
         )
     }
 
@@ -393,12 +420,12 @@ class StepResolver(
         if (pet == null || pet.stage == PetStage.EGG) return 0.0
         val stageBase = when (pet.stage) {
             PetStage.EGG -> 0.0
-            PetStage.HATCHLING -> 0.08
-            PetStage.JUVENILE -> 0.16
-            PetStage.GUARDIAN -> 0.25
+            PetStage.ADOLESCENT -> 0.08
+            PetStage.TEEN -> 0.16
+            PetStage.ADULT -> 0.25
         }
-        val bondBonus = (PetProgression.bondLevel(pet.bondXp) - 1) * 0.01
-        return (stageBase + bondBonus).coerceAtMost(0.40)
+        val levelBonus = (pet.level.coerceAtLeast(1) - 1) * 0.005
+        return (stageBase + levelBonus).coerceAtMost(0.40)
     }
 
     companion object {
@@ -442,4 +469,7 @@ data class StepResolutionResult(
     val defeatPenaltiesTriggered: Int = 0,
     val defeatPenaltiesAvoided: Int = 0,
     val elementalRuneActivations: Int = 0,
+    val partnerElementMatched: Boolean = false,
+    val partnerElementYieldBonusPct: Int = 0,
+    val partnerBondBonusPct: Int = 0,
 )

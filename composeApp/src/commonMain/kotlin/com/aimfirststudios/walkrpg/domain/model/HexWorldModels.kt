@@ -102,6 +102,9 @@ enum class HexBiome(
         encounterSummary = "Rime Stags & Frostfang Stalkers",
     );
 
+    val preferredElement: PetElement?
+        get() = favoredElement
+
     companion object {
         val wildBiomes: List<HexBiome> = listOf(
             WHISPERING_WOODS,

@@ -148,8 +148,8 @@ class TribeVillageCanvasMathTest {
             id = "pet-1",
             originTribeId = "tribe-1",
             name = "Bramble",
-            species = "Mosskit",
-            stage = PetStage.HATCHLING,
+            species = "bramble_pup",
+            stage = PetStage.ADOLESCENT,
             bondXp = 100L,
             hatchStepsRemaining = 0,
         )

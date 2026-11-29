@@ -270,6 +270,7 @@ private fun KinhearthRootContent(
                                 SanctuaryScreen(
                                     player = player,
                                     tribePets = state.tribePets,
+                                    fusionCodex = state.fusionCodex,
                                     exploredHexes = state.exploredHexes,
                                     activeExpeditions = state.activeExpeditions,
                                     personalInventory = state.personalInventory,

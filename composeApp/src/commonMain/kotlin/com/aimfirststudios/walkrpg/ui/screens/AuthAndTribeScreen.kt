@@ -252,7 +252,7 @@ fun TribeOnboardingScreen(
                     color = KinhearthPalette.HearthAmber,
                 )
                 Text(
-                    text = "Generates a shareable invite code and places a starter Mosskit Mystery Egg (2,000 steps) into your Tribe Sanctuary.",
+                    text = "Generates a shareable invite code and places a starter Bramble Pup Mystery Egg (2,000 steps) into your Tribe Sanctuary.",
                     style = MaterialTheme.typography.bodySmall,
                     color = KinhearthPalette.MutedSage,
                 )

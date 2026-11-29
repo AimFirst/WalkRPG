@@ -1436,7 +1436,7 @@ private fun resolveBuildingSpriteSpec(type: BuildingType, tier: BuildingVisualTi
 private fun resolvePetSpriteSpec(pet: Pet): SpriteSpec {
     val stageSpec = pet.sprite
     if (SpriteRegistry.hasAsset(stageSpec.resourceKey)) return stageSpec
-    if ((pet.stage == PetStage.JUVENILE || pet.stage == PetStage.GUARDIAN) &&
+    if ((pet.stage == PetStage.TEEN || pet.stage == PetStage.ADULT) &&
         SpriteRegistry.hasAsset(pet.speciesInfo.sprite.resourceKey)
     ) {
         return pet.speciesInfo.sprite
@@ -1665,15 +1665,15 @@ private fun DrawScope.drawWanderingSanctuaryPet(
     val petSpec = resolvePetSpriteSpec(pet)
     val baseSize = when (pet.stage) {
         PetStage.EGG -> 26f * unit
-        PetStage.HATCHLING -> 28f * unit
-        PetStage.JUVENILE -> 32f * unit
-        PetStage.GUARDIAN -> 36f * unit
+        PetStage.ADOLESCENT -> 28f * unit
+        PetStage.TEEN -> 32f * unit
+        PetStage.ADULT -> 36f * unit
     }
     val squashX = if (isReacting) 1f - sin(bounceProgress * PI.toFloat()) * 0.10f else 1f
     val squashY = if (isReacting) 1f + sin(bounceProgress * PI.toFloat()) * 0.12f else 1f
 
-    // Guardian golden aura ring (lighting overlay)
-    if (pet.stage == PetStage.GUARDIAN) {
+    // Adult golden aura ring (lighting overlay)
+    if (pet.stage == PetStage.ADULT) {
         drawCircle(
             color = KinhearthPalette.HearthAmber.copy(alpha = 0.32f),
             radius = baseSize * 0.56f,

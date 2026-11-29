@@ -18,7 +18,7 @@ class ExpeditionResolverTest {
 
     private fun hatchedPet(
         species: String,
-        stage: PetStage = PetStage.HATCHLING,
+        stage: PetStage = PetStage.ADOLESCENT,
         bondXp: Long = 0L,
     ) = Pet(
         id = "pet-$species",
@@ -32,11 +32,11 @@ class ExpeditionResolverTest {
 
     @Test
     fun elementalAffinitiesMatchExpectedBiomesAndGrantThirtyPercentBonusLoot() {
-        val mossPet = hatchedPet("Mosskit")
-        val flamePet = hatchedPet("Emberpup")
-        val stonePet = hatchedPet("Craglet")
-        val frostPet = hatchedPet("Frostling")
-        val astralPet = hatchedPet("Starwisp")
+        val mossPet = hatchedPet("bramble_pup")
+        val flamePet = hatchedPet("ember_newt")
+        val stonePet = hatchedPet("pebble_tortoise")
+        val frostPet = hatchedPet("rime_fox")
+        val astralPet = hatchedPet("wisp_owl")
 
         assertEquals(PetElement.MOSS, mossPet.element)
         assertEquals(PetElement.FLAME, flamePet.element)
@@ -57,6 +57,12 @@ class ExpeditionResolverTest {
             biome = HexBiome.WHISPERING_WOODS,
             tier = 2,
         )
+        val quarryHex = ExploredHex(
+            tribeId = "tribe-1",
+            coordinate = HexCoordinate(0, 2),
+            biome = HexBiome.MOSSY_QUARRY,
+            tier = 2,
+        )
 
         val matchedReward = ExpeditionResolver.resolveReward(
             pet = mossPet,
@@ -66,8 +72,8 @@ class ExpeditionResolverTest {
             random = Random(123),
         )
         val mismatchedReward = ExpeditionResolver.resolveReward(
-            pet = flamePet,
-            targetHex = woodsHex,
+            pet = mossPet,
+            targetHex = quarryHex,
             durationHours = 4,
             sanctuaryLevel = 1,
             random = Random(123),
@@ -83,7 +89,7 @@ class ExpeditionResolverTest {
 
     @Test
     fun longerDurationAndHigherTierYieldMoreRewards() {
-        val pet = hatchedPet("Craglet", stage = PetStage.JUVENILE, bondXp = 1_100L)
+        val pet = hatchedPet("pebble_tortoise", stage = PetStage.TEEN, bondXp = 1_800L)
         val tierOneQuarry = ExploredHex("t1", HexCoordinate(0, 1), HexBiome.MOSSY_QUARRY, tier = 1)
         val tierThreeQuarry = ExploredHex("t1", HexCoordinate(2, 1), HexBiome.MOSSY_QUARRY, tier = 3)
 

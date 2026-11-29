@@ -19,6 +19,7 @@ import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.Tribe
 import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
+import com.aimfirststudios.walkrpg.domain.model.TribeFusionCodexEntry
 import com.aimfirststudios.walkrpg.domain.model.TribeGift
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberProfile
 import com.aimfirststudios.walkrpg.domain.model.TribeMembership
@@ -26,6 +27,7 @@ import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
 import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
 import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.EquipmentSlot
+import com.kinhearth.domain.catalog.PetRarity
 import kotlinx.coroutines.flow.Flow
 
 data class KinhearthSnapshot(
@@ -49,6 +51,7 @@ data class KinhearthSnapshot(
     val playerHomestead: PlayerHomestead? = null,
     val incomingGifts: List<TribeGift> = emptyList(),
     val sentGifts: List<TribeGift> = emptyList(),
+    val fusionCodex: List<TribeFusionCodexEntry> = emptyList(),
 ) {
     val activePartnerEntry: TribePetWithCustody?
         get() = tribePets.firstOrNull { it.isEquippedBy(player.id) }
@@ -201,7 +204,9 @@ interface KinhearthRepository {
         petAId: String,
         petBId: String,
         newName: String,
-        newSpecies: String,
+        resultSpecies: String,
+        resultRarity: PetRarity,
+        inheritedTraits: List<String>,
     ): Pet
 
     fun observeWorldBoss(tribeId: String): Flow<TribeWorldBoss>

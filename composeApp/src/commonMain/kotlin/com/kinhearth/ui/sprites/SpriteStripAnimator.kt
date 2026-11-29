@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -105,6 +106,7 @@ fun DrawScope.drawSpriteFrame(
     flipHorizontal: Boolean = false,
     alpha: Float = 1f,
     fallbackTint: Color = Color(0xFF49AD6F),
+    colorFilter: ColorFilter? = null,
 ) {
     if (dstSize.width <= 0 || dstSize.height <= 0 || alpha <= 0f) return
 
@@ -118,7 +120,7 @@ fun DrawScope.drawSpriteFrame(
         drawMissingSpritePlaceholder(
             dstOffset = dstOffset,
             dstSize = dstSize,
-            fallbackTint = fallbackTint,
+            fallbackTint = if (colorFilter != null) Color(0xFF18241E) else fallbackTint,
             alpha = alpha,
             frameIndex = safeFrame,
             frameCount = spec.frameCount,
@@ -145,6 +147,7 @@ fun DrawScope.drawSpriteFrame(
                 dstOffset = dstOffset,
                 dstSize = dstSize,
                 alpha = alpha,
+                colorFilter = colorFilter,
                 filterQuality = FilterQuality.None,
             )
         }
@@ -156,6 +159,7 @@ fun DrawScope.drawSpriteFrame(
             dstOffset = dstOffset,
             dstSize = dstSize,
             alpha = alpha,
+            colorFilter = colorFilter,
             filterQuality = FilterQuality.None,
         )
     }
@@ -233,6 +237,7 @@ fun SpriteStripAnimator(
     alpha: Float = 1f,
     fallbackTint: Color = Color(0xFF49AD6F),
     fallbackBadgeText: String? = null,
+    colorFilter: ColorFilter? = null,
     contentDescription: String? = null,
 ) {
     val imageBitmap = rememberSpriteImageBitmap(spec.resourceKey)
@@ -279,6 +284,7 @@ fun SpriteStripAnimator(
                 flipHorizontal = flipHorizontal,
                 alpha = alpha,
                 fallbackTint = fallbackTint,
+                colorFilter = colorFilter,
             )
         }
 
@@ -307,6 +313,7 @@ fun SpriteStripAnimator(
     alpha: Float = 1f,
     fallbackTint: Color = Color(0xFF49AD6F),
     fallbackBadgeText: String? = null,
+    colorFilter: ColorFilter? = null,
     contentDescription: String? = null,
 ) {
     SpriteStripAnimator(
@@ -316,6 +323,7 @@ fun SpriteStripAnimator(
         alpha = alpha,
         fallbackTint = fallbackTint,
         fallbackBadgeText = fallbackBadgeText,
+        colorFilter = colorFilter,
         contentDescription = contentDescription,
     )
 }

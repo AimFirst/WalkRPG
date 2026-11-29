@@ -21,12 +21,15 @@ import com.aimfirststudios.walkrpg.domain.model.Tribe
 import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuilding
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
+import com.aimfirststudios.walkrpg.domain.model.TribeFusionCodexEntry
 import com.aimfirststudios.walkrpg.domain.model.TribeGift
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberRole
 import com.aimfirststudios.walkrpg.domain.model.TribeMembership
 import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
 import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.EquipmentSlot
+import com.kinhearth.domain.catalog.PetRarity
+import com.kinhearth.domain.catalog.PetSpeciesCatalog
 import com.kinhearth.domain.catalog.SkillType
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
@@ -263,19 +266,28 @@ data class PetDto(
     val name: String,
     val species: String,
     val stage: PetStage = PetStage.EGG,
+    val level: Int = 1,
+    val rarity: PetRarity = PetRarity.COMMON,
+    val traits: List<String> = emptyList(),
     @SerialName("bond_xp") val bondXp: Long = 0L,
     @SerialName("hatch_steps_remaining") val hatchStepsRemaining: Int = 2000,
     @SerialName("created_at") val createdAt: String? = null,
 ) {
-    fun toDomain(): Pet = Pet(
-        id = id,
-        originTribeId = originTribeId,
-        name = name,
-        species = species,
-        stage = stage,
-        bondXp = bondXp,
-        hatchStepsRemaining = hatchStepsRemaining,
-    )
+    fun toDomain(): Pet {
+        val resolvedSpecies = PetSpeciesCatalog.infoFor(species)
+        return Pet(
+            id = id,
+            originTribeId = originTribeId,
+            name = name,
+            species = species,
+            stage = stage,
+            bondXp = bondXp,
+            hatchStepsRemaining = hatchStepsRemaining,
+            level = level.coerceAtLeast(1),
+            rarity = resolvedSpecies.rarity,
+            traits = traits,
+        )
+    }
 }
 
 @Serializable
@@ -284,6 +296,9 @@ data class PetInsertDto(
     val name: String,
     val species: String,
     val stage: PetStage = PetStage.EGG,
+    val level: Int = 1,
+    val rarity: PetRarity = PetRarity.COMMON,
+    val traits: List<String> = emptyList(),
     @SerialName("bond_xp") val bondXp: Long = 0L,
     @SerialName("hatch_steps_remaining") val hatchStepsRemaining: Int = 2000,
 )
@@ -292,6 +307,8 @@ data class PetInsertDto(
 data class PetProgressUpdateDto(
     val name: String,
     val stage: PetStage,
+    val level: Int,
+    val traits: List<String>,
     @SerialName("bond_xp") val bondXp: Long,
     @SerialName("hatch_steps_remaining") val hatchStepsRemaining: Int,
 )
@@ -549,8 +566,35 @@ data class FuseTribePetsParamsDto(
     @SerialName("p_pet_a_id") val petAId: String,
     @SerialName("p_pet_b_id") val petBId: String,
     @SerialName("p_new_name") val newName: String,
-    @SerialName("p_new_species") val newSpecies: String,
+    @SerialName("p_result_species") val resultSpecies: String,
+    @SerialName("p_result_rarity") val resultRarity: String,
+    @SerialName("p_inherited_traits") val inheritedTraits: List<String>,
 )
+
+@Serializable
+data class TribeFusionCodexDto(
+    @SerialName("tribe_id") val tribeId: String,
+    @SerialName("result_species") val resultSpecies: String,
+    @SerialName("parent_a_species") val parentASpecies: String,
+    @SerialName("parent_b_species") val parentBSpecies: String,
+    @SerialName("discovered_by_player_id") val discoveredByPlayerId: String? = null,
+    @SerialName("discovered_at") val discoveredAt: String? = null,
+) {
+    @OptIn(ExperimentalTime::class)
+    fun toDomain(): TribeFusionCodexEntry {
+        val millis = discoveredAt?.let { raw ->
+            runCatching { Instant.parse(raw).toEpochMilliseconds() }.getOrDefault(0L)
+        } ?: 0L
+        return TribeFusionCodexEntry(
+            tribeId = tribeId,
+            resultSpecies = resultSpecies,
+            parentASpecies = parentASpecies,
+            parentBSpecies = parentBSpecies,
+            discoveredByPlayerId = discoveredByPlayerId,
+            discoveredAtEpochMillis = millis,
+        )
+    }
+}
 
 @Serializable
 data class PlayerHomesteadDto(

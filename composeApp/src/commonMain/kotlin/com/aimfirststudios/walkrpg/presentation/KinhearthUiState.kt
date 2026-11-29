@@ -17,6 +17,7 @@ import com.aimfirststudios.walkrpg.domain.model.StarterZone
 import com.aimfirststudios.walkrpg.domain.model.Tribe
 import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
+import com.aimfirststudios.walkrpg.domain.model.TribeFusionCodexEntry
 import com.aimfirststudios.walkrpg.domain.model.TribeGift
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberProfile
 import com.aimfirststudios.walkrpg.domain.model.TribeMembership
@@ -69,6 +70,9 @@ data class WalkReport(
     val defeatPenaltiesTriggered: Int = 0,
     val defeatPenaltiesAvoided: Int = 0,
     val elementalRuneActivations: Int = 0,
+    val partnerElementMatched: Boolean = false,
+    val partnerElementYieldBonusPct: Int = 0,
+    val partnerBondBonusPct: Int = 0,
 )
 
 data class KinhearthUiState(
@@ -87,6 +91,7 @@ data class KinhearthUiState(
     val playerHomestead: PlayerHomestead? = null,
     val incomingGifts: List<TribeGift> = emptyList(),
     val sentGifts: List<TribeGift> = emptyList(),
+    val fusionCodex: List<TribeFusionCodexEntry> = emptyList(),
     val isRealtimeConnected: Boolean = false,
     val userEmail: String? = null,
     val player: Player? = null,

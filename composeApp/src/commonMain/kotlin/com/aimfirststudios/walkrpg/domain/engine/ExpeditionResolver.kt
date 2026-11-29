@@ -7,7 +7,9 @@ import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.kinhearth.domain.catalog.PetElement
+import com.kinhearth.domain.catalog.PetTraitCatalog
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.random.Random
 
@@ -17,6 +19,8 @@ data class ExpeditionYieldPreview(
     val estimatedBeastTamingXp: Long,
     val elementMatched: Boolean,
     val lootMultiplier: Double,
+    val effectiveDurationSeconds: Long = 0L,
+    val speedReductionPct: Int = 0,
 )
 
 data class ExpeditionReward(
@@ -39,6 +43,19 @@ object ExpeditionResolver {
     fun isElementMatched(pet: Pet, biome: HexBiome): Boolean =
         biome.favoredElement != null && biome.favoredElement in pet.speciesInfo.elements
 
+    fun speedReductionFraction(pet: Pet): Double {
+        if (pet.isEgg) return 0.0
+        val spiritBonus = pet.currentStats.spirit * 0.008
+        val traitBonus = PetTraitCatalog.aggregateActiveEffects(pet).expeditionSpeedBonusPct
+        return (spiritBonus + traitBonus).coerceIn(0.0, 0.50)
+    }
+
+    fun effectiveDurationMillis(pet: Pet, duration: ExpeditionDuration): Long {
+        val reduction = speedReductionFraction(pet)
+        val scaled = (duration.durationMillis.toDouble() * (1.0 - reduction)).roundToLong()
+        return scaled.coerceAtLeast(5L * 60_000L)
+    }
+
     fun previewEstimatedYield(
         pet: Pet,
         targetHex: ExploredHex,
@@ -47,7 +64,7 @@ object ExpeditionResolver {
     ): ExpeditionYieldPreview {
         val matched = isElementMatched(pet, targetHex.biome)
         val baseTotal = computeBaseTotalLoot(
-            petStage = pet.stage,
+            pet = pet,
             targetTier = targetHex.tier,
             duration = duration,
             sanctuaryLevel = sanctuaryLevel,
@@ -56,12 +73,15 @@ object ExpeditionResolver {
         val estimatedTotal = ceil(baseTotal.toDouble() * totalMultiplier).toLong().coerceAtLeast(1L)
         val bondXp = computeBondXp(duration, targetHex.tier, matched)
         val beastXp = computeBeastTamingXp(duration, targetHex.tier)
+        val speedReduction = speedReductionFraction(pet)
         return ExpeditionYieldPreview(
             estimatedTotalLoot = estimatedTotal,
             estimatedBondXp = bondXp,
             estimatedBeastTamingXp = beastXp,
             elementMatched = matched,
             lootMultiplier = WorldMapGenerator.tierLootMultiplier(targetHex.tier) * totalMultiplier,
+            effectiveDurationSeconds = (effectiveDurationMillis(pet, duration) / 1000L).coerceAtLeast(1L),
+            speedReductionPct = (speedReduction * 100.0).roundToInt(),
         )
     }
 
@@ -78,7 +98,7 @@ object ExpeditionResolver {
         val duration = ExpeditionDuration.fromHours(durationHours)
         val matched = isElementMatched(pet, targetHex.biome)
         val baseTotal = computeBaseTotalLoot(
-            petStage = pet.stage,
+            pet = pet,
             targetTier = targetHex.tier,
             duration = duration,
             sanctuaryLevel = sanctuaryLevel,
@@ -102,9 +122,13 @@ object ExpeditionResolver {
         val bondXpGained = computeBondXp(duration, targetHex.tier, matched)
         val beastTamingXpGained = computeBeastTamingXp(duration, targetHex.tier)
         val newBondXp = pet.bondXp + bondXpGained
-        val nextStage = PetProgression.stageForHatchedBondXp(newBondXp)
+        val nextLevel = maxOf(pet.level, PetProgression.levelForBondXp(newBondXp))
+        val nextStage = PetProgression.stageForHatchedLevel(nextLevel)
         val updatedPet = pet.copy(
             stage = nextStage,
+            level = nextLevel,
+            rarity = pet.speciesInfo.rarity,
+            traits = PetTraitCatalog.resolvedTraitKeys(pet),
             bondXp = newBondXp,
         )
 
@@ -120,20 +144,22 @@ object ExpeditionResolver {
     }
 
     private fun computeBaseTotalLoot(
-        petStage: PetStage,
+        pet: Pet,
         targetTier: Int,
         duration: ExpeditionDuration,
         sanctuaryLevel: Int,
     ): Long {
-        val stageMult = when (petStage) {
+        val stageMult = when (pet.stage) {
             PetStage.EGG -> 0.5
-            PetStage.HATCHLING -> 1.0
-            PetStage.JUVENILE -> 1.25
-            PetStage.GUARDIAN -> 1.55
+            PetStage.ADOLESCENT -> 1.0
+            PetStage.TEEN -> 1.25
+            PetStage.ADULT -> 1.55
         }
+        val foragingBonus = 1.0 + (pet.currentStats.foraging * 0.015) +
+            PetTraitCatalog.aggregateActiveEffects(pet).resourceYieldBonusPct
         val tierMult = WorldMapGenerator.tierLootMultiplier(targetTier)
         val sanctuaryBonus = 1.0 + (sanctuaryLevel.coerceAtLeast(1) - 1) * 0.08
-        return (duration.baseLootRolls.toDouble() * tierMult * stageMult * sanctuaryBonus)
+        return (duration.baseLootRolls.toDouble() * tierMult * stageMult * foragingBonus * sanctuaryBonus)
             .roundToLong()
             .coerceAtLeast(1L)
     }

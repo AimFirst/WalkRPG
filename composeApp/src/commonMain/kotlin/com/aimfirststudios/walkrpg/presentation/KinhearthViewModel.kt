@@ -219,6 +219,7 @@ class KinhearthViewModel(
                                 playerHomestead = null,
                                 incomingGifts = emptyList(),
                                 sentGifts = emptyList(),
+                                fusionCodex = emptyList(),
                                 isRealtimeConnected = false,
                             )
                         }
@@ -656,6 +657,9 @@ class KinhearthViewModel(
                         defeatPenaltiesTriggered = resolution.defeatPenaltiesTriggered,
                         defeatPenaltiesAvoided = resolution.defeatPenaltiesAvoided,
                         elementalRuneActivations = resolution.elementalRuneActivations,
+                        partnerElementMatched = resolution.partnerElementMatched,
+                        partnerElementYieldBonusPct = resolution.partnerElementYieldBonusPct,
+                        partnerBondBonusPct = resolution.partnerBondBonusPct,
                     ),
                     companionReaction = reaction,
                     companionReactionCount = current.companionReactionCount + 1,
@@ -722,7 +726,7 @@ class KinhearthViewModel(
         val petAEntry = state.tribePets.firstOrNull { it.pet.id == petAId }
         val petBEntry = state.tribePets.firstOrNull { it.pet.id == petBId }
         if (petAEntry == null || petBEntry == null) {
-            _uiState.update { it.copy(errorMessage = "Select two Sanctuary Guardians to fuse.") }
+            _uiState.update { it.copy(errorMessage = "Select two Sanctuary Adults to fuse.") }
             return
         }
 
@@ -734,19 +738,32 @@ class KinhearthViewModel(
 
             is PetFusionValidation.Valid -> {
                 val targetSpecies = validation.recipe.resultSpecies
-                val cleanName = customName.trim().ifBlank { targetSpecies.defaultHatchedName }
+                val isAlreadyDiscovered = state.fusionCodex.any {
+                    it.resultSpecies.equals(targetSpecies.speciesKey, ignoreCase = true)
+                }
+                val inheritedTraits = PetFusionCatalog.inheritTraits(petAEntry.pet, petBEntry.pet)
+                val cleanName = customName.trim().ifBlank {
+                    if (isAlreadyDiscovered) targetSpecies.defaultHatchedName else "Mystery Egg"
+                }
                 runGuarded {
                     activeGameRepository.fuseTribePets(
                         tribeId = tribe.id,
                         petAId = petAEntry.pet.id,
                         petBId = petBEntry.pet.id,
                         newName = cleanName,
-                        newSpecies = targetSpecies.speciesKey,
+                        resultSpecies = targetSpecies.speciesKey,
+                        resultRarity = targetSpecies.rarity,
+                        inheritedTraits = inheritedTraits,
                     )
                     refreshSnapshot(preferredTribeId = tribe.id)
+                    val message = if (isAlreadyDiscovered) {
+                        "Fusion complete! ${petAEntry.pet.name} & ${petBEntry.pet.name} became a ${targetSpecies.displayName} Egg ($cleanName) in the Shared Incubator!"
+                    } else {
+                        "New Codex Discovery! ${petAEntry.pet.name} & ${petBEntry.pet.name} fused into a mysterious ${targetSpecies.rarity.displayName} Hybrid Egg in the Shared Incubator!"
+                    }
                     _uiState.update { current ->
                         current.copy(
-                            statusMessage = "Fusion complete! ${petAEntry.pet.name} & ${petBEntry.pet.name} became a rare ${targetSpecies.displayName} Egg ($cleanName) in the Shared Incubator!",
+                            statusMessage = message,
                             companionReaction = CompanionReaction.HATCHED,
                             companionReactionCount = current.companionReactionCount + 1,
                         )
@@ -832,10 +849,14 @@ class KinhearthViewModel(
                 updatedBeastTamingSkill = updatedBeastSkill,
             )
             refreshSnapshot(preferredTribeId = tribe.id)
-            val headline = if (feedResult.didEvolve) {
-                "${feedResult.updatedPet.name} loved the ${treat.displayName} and evolved into ${feedResult.updatedPet.stage.displayName}!"
-            } else {
-                "Fed ${treat.displayName} to ${feedResult.updatedPet.name} (+${feedResult.bondXpGained} Bond XP, +${feedResult.beastTamingXpGained} Beast-Taming XP)!"
+            val favTag = if (feedResult.isFavoriteTreat) " (★ 2x Favorite Treat!)" else ""
+            val headline = when {
+                feedResult.didEvolve ->
+                    "${feedResult.updatedPet.name} loved the ${treat.displayName}$favTag and evolved into ${feedResult.updatedPet.stage.displayName} (Lv. ${feedResult.updatedPet.level})!"
+                feedResult.didLevelUp ->
+                    "${feedResult.updatedPet.name} leveled up to Lv. ${feedResult.updatedPet.level}$favTag (+${feedResult.bondXpGained} Bond XP)!"
+                else ->
+                    "Fed ${treat.displayName}$favTag to ${feedResult.updatedPet.name} (+${feedResult.bondXpGained} Bond XP, +${feedResult.beastTamingXpGained} Beast-Taming XP)!"
             }
             _uiState.update { current ->
                 current.copy(
@@ -927,7 +948,7 @@ class KinhearthViewModel(
         }
 
         val startedAt = Clock.System.now().toEpochMilliseconds()
-        val finishesAt = startedAt + duration.durationMillis
+        val finishesAt = startedAt + ExpeditionResolver.effectiveDurationMillis(pet, duration)
         runGuarded {
             activeGameRepository.dispatchPetExpedition(
                 tribeId = tribe.id,
@@ -1531,6 +1552,7 @@ class KinhearthViewModel(
                 playerHomestead = snapshot.playerHomestead,
                 incomingGifts = snapshot.incomingGifts,
                 sentGifts = snapshot.sentGifts,
+                fusionCodex = snapshot.fusionCodex,
             )
         }
 

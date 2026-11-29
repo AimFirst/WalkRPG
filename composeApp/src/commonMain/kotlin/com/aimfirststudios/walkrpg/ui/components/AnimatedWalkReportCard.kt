@@ -120,6 +120,15 @@ fun AnimatedWalkReportCard(
                     )
                 }
 
+                if (report.partnerElementMatched) {
+                    Text(
+                        text = "🐾 Element Resonance: +${report.partnerElementYieldBonusPct}% Walk Yield • +${report.partnerBondBonusPct}% Pet Bond XP",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = KinhearthPalette.MossGreen,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+
                 if (report.workoutMinutesSynced > 0 || report.overdriveStepsUsed > 0 || report.overdriveStepsRemaining > 0) {
                     val workoutPart = if (report.workoutMinutesSynced > 0) "${report.workoutMinutesSynced}m workout • " else ""
                     Text(

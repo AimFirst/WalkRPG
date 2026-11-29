@@ -39,6 +39,7 @@ import com.aimfirststudios.walkrpg.data.dto.TribeActivityLogInsertDto
 import com.aimfirststudios.walkrpg.data.dto.TribeBuildingDto
 import com.aimfirststudios.walkrpg.data.dto.TribeBuildingUpsertDto
 import com.aimfirststudios.walkrpg.data.dto.TribeDto
+import com.aimfirststudios.walkrpg.data.dto.TribeFusionCodexDto
 import com.aimfirststudios.walkrpg.data.dto.TribeGiftDto
 import com.aimfirststudios.walkrpg.data.dto.TribeInsertDto
 import com.aimfirststudios.walkrpg.data.dto.TribeInventoryRowDto
@@ -86,6 +87,9 @@ import com.aimfirststudios.walkrpg.domain.repository.KinhearthRepository
 import com.aimfirststudios.walkrpg.domain.repository.KinhearthSnapshot
 import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.EquipmentSlot
+import com.kinhearth.domain.catalog.PetRarity
+import com.kinhearth.domain.catalog.PetSpeciesCatalog
+import com.kinhearth.domain.catalog.PetTraitCatalog
 import com.kinhearth.domain.catalog.SkillType
 import com.kinhearth.domain.catalog.WorldBossCatalog
 import io.github.jan.supabase.SupabaseClient
@@ -433,6 +437,17 @@ class SupabaseKinhearthRepository(
         val incomingGifts = tribeGifts.filter { it.recipientPlayerId == player.id && !it.claimed }
         val sentGifts = tribeGifts.filter { it.senderPlayerId == player.id }
 
+        val fusionCodex = runCatching {
+            supabase.from("tribe_fusion_codex")
+                .select {
+                    filter {
+                        eq("tribe_id", activeTribe.id)
+                    }
+                }
+                .decodeList<TribeFusionCodexDto>()
+                .map { it.toDomain() }
+        }.getOrDefault(emptyList())
+
         return KinhearthSnapshot(
             player = player,
             playerSkills = playerSkills,
@@ -454,6 +469,7 @@ class SupabaseKinhearthRepository(
             playerHomestead = playerHomestead,
             incomingGifts = incomingGifts,
             sentGifts = sentGifts,
+            fusionCodex = fusionCodex,
         )
     }
 
@@ -593,15 +609,19 @@ class SupabaseKinhearthRepository(
                 onConflict = "tribe_id,building_key"
             }
 
+        val starterSpecies = PetSpeciesCatalog.BramblePup
         val starterEgg = supabase.from("pets")
             .insert(
                 PetInsertDto(
                     originTribeId = createdTribe.id,
                     name = "Mystery Egg",
-                    species = "Mosskit",
+                    species = starterSpecies.speciesKey,
                     stage = PetStage.EGG,
+                    level = 1,
+                    rarity = starterSpecies.rarity,
+                    traits = PetTraitCatalog.rollStarterTraits("${createdTribe.id}:${starterSpecies.speciesKey}"),
                     bondXp = 0L,
-                    hatchStepsRemaining = PetProgression.STARTER_EGG_HATCH_STEPS,
+                    hatchStepsRemaining = starterSpecies.rarity.hatchSteps,
                 )
             ) {
                 select()
@@ -770,6 +790,8 @@ class SupabaseKinhearthRepository(
                     PetProgressUpdateDto(
                         name = updatedPet.name,
                         stage = updatedPet.stage,
+                        level = updatedPet.level,
+                        traits = updatedPet.traits,
                         bondXp = updatedPet.bondXp,
                         hatchStepsRemaining = updatedPet.hatchStepsRemaining,
                     )
@@ -829,6 +851,8 @@ class SupabaseKinhearthRepository(
                 PetProgressUpdateDto(
                     name = updatedPet.name,
                     stage = updatedPet.stage,
+                    level = updatedPet.level,
+                    traits = updatedPet.traits,
                     bondXp = updatedPet.bondXp,
                     hatchStepsRemaining = updatedPet.hatchStepsRemaining,
                 )
@@ -1022,15 +1046,19 @@ class SupabaseKinhearthRepository(
                 onConflict = "player_id,item_key"
             }
 
+        val speciesInfo = PetSpeciesCatalog.infoFor(species)
         val created = supabase.from("pets")
             .insert(
                 PetInsertDto(
                     originTribeId = tribeId,
                     name = "Mystery Egg",
-                    species = species,
+                    species = speciesInfo.speciesKey,
                     stage = PetStage.EGG,
+                    level = 1,
+                    rarity = speciesInfo.rarity,
+                    traits = PetTraitCatalog.rollStarterTraits("$tribeId:$playerId:${speciesInfo.speciesKey}:$updatedSunberryCount"),
                     bondXp = 0L,
-                    hatchStepsRemaining = PetProgression.STARTER_EGG_HATCH_STEPS,
+                    hatchStepsRemaining = speciesInfo.rarity.hatchSteps,
                 )
             ) {
                 select()
@@ -1057,6 +1085,8 @@ class SupabaseKinhearthRepository(
                     PetProgressUpdateDto(
                         name = pet.name,
                         stage = pet.stage,
+                        level = pet.level,
+                        traits = pet.traits,
                         bondXp = pet.bondXp,
                         hatchStepsRemaining = pet.hatchStepsRemaining,
                     )
@@ -1167,6 +1197,8 @@ class SupabaseKinhearthRepository(
                 PetProgressUpdateDto(
                     name = updatedPet.name,
                     stage = updatedPet.stage,
+                    level = updatedPet.level,
+                    traits = updatedPet.traits,
                     bondXp = updatedPet.bondXp,
                     hatchStepsRemaining = updatedPet.hatchStepsRemaining,
                 )
@@ -1327,15 +1359,19 @@ class SupabaseKinhearthRepository(
                 }
             }
 
+        val chestSpeciesInfo = PetSpeciesCatalog.infoFor(reward.bonusEggSpeciesKey)
         val chestEgg = supabase.from("pets")
             .insert(
                 PetInsertDto(
                     originTribeId = tribeId,
                     name = "Mystery Egg",
-                    species = reward.bonusEggSpeciesKey,
+                    species = chestSpeciesInfo.speciesKey,
                     stage = PetStage.EGG,
+                    level = 1,
+                    rarity = chestSpeciesInfo.rarity,
+                    traits = PetTraitCatalog.rollStarterTraits("$tribeId:$bossId:${chestSpeciesInfo.speciesKey}"),
                     bondXp = 0L,
-                    hatchStepsRemaining = PetProgression.STARTER_EGG_HATCH_STEPS,
+                    hatchStepsRemaining = chestSpeciesInfo.rarity.hatchSteps,
                 )
             ) {
                 select()
@@ -1360,7 +1396,9 @@ class SupabaseKinhearthRepository(
         petAId: String,
         petBId: String,
         newName: String,
-        newSpecies: String,
+        resultSpecies: String,
+        resultRarity: PetRarity,
+        inheritedTraits: List<String>,
     ): Pet = supabase.postgrest.rpc(
         function = "fuse_tribe_pets",
         parameters = FuseTribePetsParamsDto(
@@ -1368,7 +1406,9 @@ class SupabaseKinhearthRepository(
             petAId = petAId,
             petBId = petBId,
             newName = newName,
-            newSpecies = newSpecies,
+            resultSpecies = resultSpecies,
+            resultRarity = resultRarity.dbKey,
+            inheritedTraits = inheritedTraits,
         ),
     ).decodeAs<PetDto>().toDomain()
 

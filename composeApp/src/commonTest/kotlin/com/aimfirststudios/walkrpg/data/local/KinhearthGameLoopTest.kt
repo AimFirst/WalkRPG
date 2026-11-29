@@ -56,9 +56,9 @@ class KinhearthGameLoopTest {
         val equippedSnapshot = backend.loadSnapshot("sandbox-rowan@kinhearth.dev", "Rowan")
         assertNotNull(equippedSnapshot.activePartnerPet)
 
-        // Walk 5,000 steps to hatch egg, gather resources, and earn usage-based skill XP
+        // Walk 5,800 steps to hatch egg (2,000) and raise to Adult stage (3,800+ Bond XP)
         val walkResult = resolver.resolve(
-            stepDelta = 5_000L,
+            stepDelta = 5_800L,
             zone = StarterZone.WHISPERING_WOODS,
             player = equippedSnapshot.player,
             playerSkills = equippedSnapshot.playerSkills,
@@ -77,8 +77,8 @@ class KinhearthGameLoopTest {
 
         val postWalk = backend.loadSnapshot("sandbox-rowan@kinhearth.dev", "Rowan")
         val hatchedPartner = assertNotNull(postWalk.activePartnerPet)
-        assertEquals(PetStage.GUARDIAN, hatchedPartner.stage)
-        assertEquals(5_000L, postWalk.tribeInventory.quantityOf(ItemKey.SCOUTING_POINTS))
+        assertEquals(PetStage.ADULT, hatchedPartner.stage)
+        assertEquals(5_800L, postWalk.tribeInventory.quantityOf(ItemKey.SCOUTING_POINTS))
         assertTrue(postWalk.playerSkills.xpOf(SkillType.WOODCUTTING) > 0L)
         assertTrue(postWalk.playerSkills.xpOf(SkillType.BEAST_TAMING) > 0L)
 
@@ -393,7 +393,7 @@ class KinhearthGameLoopTest {
     }
 
     @Test
-    fun fullPetFusionLoopFusesTwoSanctuaryGuardiansIntoHybridEgg() = runTest {
+    fun fullPetFusionLoopFusesTwoSanctuaryAdultsIntoHybridEggAndUpdatesCodex() = runTest {
         val backend = InMemorySandboxBackend()
         val resolver = StepResolver(random = Random(53))
 
@@ -401,11 +401,11 @@ class KinhearthGameLoopTest {
         val initSnap = backend.loadSnapshot("sandbox-mira@kinhearth.dev", "Mira")
         val tribe = backend.createTribeWithStarterEgg(initSnap.player, "Emberglen")
 
-        // Adopt two extra eggs: Emberpup (Flame) and Craglet (Stone)
-        val emberEgg = backend.adoptSanctuaryEgg(initSnap.player.id, tribe.id, "Emberpup", 0L)
-        val cragEgg = backend.adoptSanctuaryEgg(initSnap.player.id, tribe.id, "Craglet", 0L)
+        // Adopt two extra eggs: Ember Newt (Flame) and Pebble Tortoise (Stone)
+        val emberEgg = backend.adoptSanctuaryEgg(initSnap.player.id, tribe.id, "ember_newt", 0L)
+        val pebbleEgg = backend.adoptSanctuaryEgg(initSnap.player.id, tribe.id, "pebble_tortoise", 0L)
 
-        // Walk 6,000 steps to hatch and raise both Sanctuary eggs to Guardian stage
+        // Walk 6,000 steps to hatch and raise both Sanctuary eggs to Adult stage (Lv. 20+)
         val snapBeforeWalk = backend.loadSnapshot("sandbox-mira@kinhearth.dev", "Mira")
         val woods = snapBeforeWalk.exploredHexes.first { it.coordinate == HexCoordinate.STARTER_WOODS }
         val bigWalk = resolver.resolve(
@@ -418,12 +418,12 @@ class KinhearthGameLoopTest {
             pet = emberEgg,
             stepDelta = 6_000L,
         ).updatedPet
-        val raisedCrag = com.aimfirststudios.walkrpg.domain.engine.PetProgression.applyWalkSteps(
-            pet = cragEgg,
+        val raisedPebble = com.aimfirststudios.walkrpg.domain.engine.PetProgression.applyWalkSteps(
+            pet = pebbleEgg,
             stepDelta = 6_000L,
         ).updatedPet
-        assertEquals(PetStage.GUARDIAN, raisedEmber.stage)
-        assertEquals(PetStage.GUARDIAN, raisedCrag.stage)
+        assertEquals(PetStage.ADULT, raisedEmber.stage)
+        assertEquals(PetStage.ADULT, raisedPebble.stage)
 
         backend.persistStepResolution(
             player = snapBeforeWalk.player,
@@ -433,41 +433,46 @@ class KinhearthGameLoopTest {
             currentTribeInventory = snapBeforeWalk.tribeInventory,
             result = bigWalk,
         )
-        backend.updateIncubatorPets(listOf(raisedEmber, raisedCrag))
+        backend.updateIncubatorPets(listOf(raisedEmber, raisedPebble))
 
         val preFusion = backend.loadSnapshot("sandbox-mira@kinhearth.dev", "Mira")
         val emberEntry = preFusion.tribePets.first { it.pet.id == emberEgg.id }
-        val cragEntry = preFusion.tribePets.first { it.pet.id == cragEgg.id }
-        val recipe = PetFusionCatalog.resolveRecipe(emberEntry.pet, cragEntry.pet)
+        val pebbleEntry = preFusion.tribePets.first { it.pet.id == pebbleEgg.id }
+        val recipe = assertNotNull(PetFusionCatalog.resolveRecipe(emberEntry.pet, pebbleEntry.pet))
         assertEquals(PetSpeciesCatalog.MagmaDrake, recipe.resultSpecies)
+        val inheritedTraits = PetFusionCatalog.inheritTraits(emberEntry.pet, pebbleEntry.pet)
 
         val hybridEgg = backend.fuseTribePets(
             tribeId = tribe.id,
             petAId = emberEntry.pet.id,
-            petBId = cragEntry.pet.id,
+            petBId = pebbleEntry.pet.id,
             newName = "Pyroclast",
-            newSpecies = recipe.resultSpecies.speciesKey,
+            resultSpecies = recipe.resultSpecies.speciesKey,
+            resultRarity = recipe.resultSpecies.rarity,
+            inheritedTraits = inheritedTraits,
         )
         assertEquals(PetStage.EGG, hybridEgg.stage)
-        assertEquals(3_000, hybridEgg.hatchStepsRemaining)
+        assertEquals(3_500, hybridEgg.hatchStepsRemaining)
         assertEquals(PetSpeciesCatalog.MagmaDrake.speciesKey, hybridEgg.species)
+        assertEquals(inheritedTraits, hybridEgg.traits)
 
         val postFusion = backend.loadSnapshot("sandbox-mira@kinhearth.dev", "Mira")
-        assertTrue(postFusion.tribePets.none { it.pet.id == emberEgg.id || it.pet.id == cragEgg.id })
+        assertTrue(postFusion.tribePets.none { it.pet.id == emberEgg.id || it.pet.id == pebbleEgg.id })
         val fusedEntry = postFusion.tribePets.first { it.pet.id == hybridEgg.id }
         assertEquals(PetCustodyRole.SANCTUARY, fusedEntry.custody.role)
         assertTrue(postFusion.tribeActivityFeed.any { it.eventType == "pet_fused" })
+        assertTrue(postFusion.fusionCodex.any { it.resultSpecies == PetSpeciesCatalog.MagmaDrake.speciesKey })
 
-        // Walk 3,000 steps to hatch the hybrid Magma Drake
+        // Walk 3,500 steps to hatch the hybrid Magma Drake
         val hatchedHybrid = com.aimfirststudios.walkrpg.domain.engine.PetProgression.applyWalkSteps(
             pet = fusedEntry.pet,
-            stepDelta = 3_000L,
+            stepDelta = 3_500L,
         ).updatedPet
         backend.updateIncubatorPets(listOf(hatchedHybrid))
 
         val postHatch = backend.loadSnapshot("sandbox-mira@kinhearth.dev", "Mira")
         val drake = postHatch.tribePets.first { it.pet.id == hybridEgg.id }.pet
-        assertEquals(PetStage.HATCHLING, drake.stage)
+        assertEquals(PetStage.ADOLESCENT, drake.stage)
         assertEquals("Pyroclast", drake.name)
         assertEquals(PetSpeciesCatalog.MagmaDrake, drake.speciesInfo)
     }

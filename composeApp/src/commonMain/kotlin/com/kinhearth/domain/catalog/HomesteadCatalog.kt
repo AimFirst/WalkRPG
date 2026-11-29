@@ -98,7 +98,7 @@ object HomesteadCatalog {
             key = "guardian_hatcher_statue",
             displayName = "Guardian Hatcher Statue",
             icon = "🗿",
-            unlockRequirement = "Raise any Tribe companion to Guardian stage or unlock Beast-Taming Lv. 3+.",
+            unlockRequirement = "Raise any Tribe companion to Adult stage (Lv. 20+) or unlock Beast-Taming Lv. 3+.",
         ),
         HomesteadTrophy(
             key = "frontier_trailblazer_compass",
@@ -160,9 +160,9 @@ object HomesteadCatalog {
             add("master_forager_wreath")
         }
 
-        val hasGuardian = tribePets.any { it.pet.stage.name == "GUARDIAN" } ||
+        val hasAdultPet = tribePets.any { it.pet.stage.name == "ADULT" } ||
             skills.levelOf(SkillType.BEAST_TAMING) >= 3
-        if (hasGuardian) {
+        if (hasAdultPet) {
             add("guardian_hatcher_statue")
         }
 
