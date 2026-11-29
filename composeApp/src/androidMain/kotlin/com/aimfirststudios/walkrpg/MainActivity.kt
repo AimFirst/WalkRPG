@@ -9,11 +9,14 @@ import androidx.lifecycle.lifecycleScope
 import com.aimfirststudios.walkrpg.steps.HealthConnectStepSource
 import com.aimfirststudios.walkrpg.wear.PhoneWearSyncBridge
 import com.aimfirststudios.walkrpg.wear.WearSyncSignalBus
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
     private lateinit var healthConnectStepSource: HealthConnectStepSource
+    private val foregroundResumeSignals = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
 
     private val requestHealthPermissionsLauncher = registerForActivityResult(
         PermissionController.createRequestPermissionResultContract()
@@ -21,6 +24,7 @@ class MainActivity : ComponentActivity() {
         if (::healthConnectStepSource.isInitialized) {
             lifecycleScope.launch {
                 healthConnectStepSource.refreshStatus()
+                foregroundResumeSignals.tryEmit(Unit)
             }
         }
     }
@@ -42,7 +46,7 @@ class MainActivity : ComponentActivity() {
             App(
                 platformStepSource = healthConnectStepSource,
                 wearSyncBridge = wearSyncBridge,
-                externalSyncTrigger = WearSyncSignalBus.syncRequests,
+                externalSyncTrigger = merge(WearSyncSignalBus.syncRequests, foregroundResumeSignals),
             )
         }
     }
@@ -52,6 +56,7 @@ class MainActivity : ComponentActivity() {
         if (::healthConnectStepSource.isInitialized) {
             lifecycleScope.launch {
                 healthConnectStepSource.refreshStatus()
+                foregroundResumeSignals.tryEmit(Unit)
             }
         }
     }

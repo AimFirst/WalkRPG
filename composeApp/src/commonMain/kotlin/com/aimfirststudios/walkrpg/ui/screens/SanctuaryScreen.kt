@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aimfirststudios.walkrpg.domain.engine.ExpeditionResolver
+import com.aimfirststudios.walkrpg.domain.engine.HexMasteryRules
 import com.aimfirststudios.walkrpg.domain.engine.PetProgression
 import com.aimfirststudios.walkrpg.domain.model.ExpeditionDuration
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
@@ -753,13 +754,18 @@ fun SanctuaryScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
+                                val masteryBadge = HexMasteryRules.starBadgeText(hex.effectiveMasteryStars)
+                                    .takeIf { it.isNotEmpty() }
+                                    ?.let { " • $it" }
+                                    ?: ""
+                                val speedNote = if (hex.effectiveMasteryStars >= 2) " • +15% Speed" else ""
                                 Text(
-                                    text = "${hex.displayTitle} ${hex.coordinate.label()}",
+                                    text = "${hex.displayTitle} ${hex.coordinate.label()}$masteryBadge",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
-                                    text = "Favors: ${hex.biome.favoredElement?.icon ?: ""} ${hex.biome.favoredElement?.displayName ?: "Any"}",
+                                    text = "Favors: ${hex.biome.favoredElement?.icon ?: ""} ${hex.biome.favoredElement?.displayName ?: "Any"}$speedNote",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = KinhearthPalette.MutedSage,
                                 )

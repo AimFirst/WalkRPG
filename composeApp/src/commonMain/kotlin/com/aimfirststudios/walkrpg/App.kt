@@ -265,6 +265,9 @@ private fun KinhearthRootContent(
                                                 activeExpeditions = state.activeExpeditions,
                                                 achievementBonuses = state.achievementBonuses,
                                                 homesteadPerks = state.homesteadPerks,
+                                                cozyBedLevel = state.cozyBedLevel,
+                                                lastAdventureStripEvent = state.lastAdventureStripEvent,
+                                                isAutoSyncing = state.isAutoSyncing,
                                                 isBusy = state.isBusy,
                                                 onSmartBannerAction = { target ->
                                                     when (target) {
@@ -286,7 +289,9 @@ private fun KinhearthRootContent(
                                                 onSelectAdventureHex = viewModel::selectAdventureHex,
                                                 onOpenWorldMap = { viewModel.selectDestination(MainDestination.MAP) },
                                                 onOpenSanctuary = { viewModel.selectDestination(MainDestination.SANCTUARY) },
-                                                onCashInSteps = viewModel::cashInSteps,
+                                                onStartAutoMarch = viewModel::startAutoMarch,
+                                                onConsumeStew = viewModel::consumeTrailblazersStew,
+                                                onDismissAdventureSummary = viewModel::dismissAdventureSummary,
                                                 onAddDebugSteps = viewModel::addDebugSteps,
                                                 onAddDebugWorkout = viewModel::addDebugWorkout,
                                                 onRequestHealthPermissions = viewModel::requestHealthPermissions,

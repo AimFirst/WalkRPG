@@ -75,7 +75,7 @@ data class HomesteadFurnitureDefinition(
         val safeLv = level.coerceIn(1, maxLevel)
         return when (type) {
             HomesteadFurnitureType.COZY_BED -> {
-                val capBonus = (safeLv - 1) * 15
+                val capBonus = (safeLv - 1) * 25
                 val regenPct = (safeLv - 1) * 10
                 "+$capBonus Max Campfire Stamina • +$regenPct% Rest Regen"
             }
@@ -217,7 +217,7 @@ object HomesteadCatalog {
         val deskLv = safe.explorersDeskLevel.coerceIn(1, MAX_FURNITURE_LEVEL)
         val cushionLv = safe.petCushionLevel.coerceIn(1, MAX_FURNITURE_LEVEL)
         return HomesteadPerkBonuses(
-            maxCampfireStaminaBonus = (bedLv - 1) * 15,
+            maxCampfireStaminaBonus = (bedLv - 1) * 25,
             campfireRestRegenBonusPct = (bedLv - 1) * 0.10,
             alchemyCraftSpeedReductionPct = (shelfLv - 1) * 0.05,
             potionPotencyBonusPct = (shelfLv - 1) * 0.08,

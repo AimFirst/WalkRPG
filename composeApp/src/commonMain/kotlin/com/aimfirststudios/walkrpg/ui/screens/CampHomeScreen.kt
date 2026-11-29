@@ -1,6 +1,8 @@
 package com.aimfirststudios.walkrpg.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -33,11 +35,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.aimfirststudios.walkrpg.domain.engine.HexMasteryRules
 import com.aimfirststudios.walkrpg.domain.engine.LevelProgression
 import com.aimfirststudios.walkrpg.domain.engine.PetActiveModifiers
 import com.aimfirststudios.walkrpg.domain.engine.PetProgression
 import com.aimfirststudios.walkrpg.domain.engine.PlayerStatsCalculator
 import com.aimfirststudios.walkrpg.domain.engine.WorldMapGenerator
+import com.aimfirststudios.walkrpg.domain.model.AutoMarchOption
 import com.aimfirststudios.walkrpg.domain.model.CraftingJob
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
@@ -59,8 +63,10 @@ import com.aimfirststudios.walkrpg.domain.model.TribeMemberProfile
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
 import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
 import com.aimfirststudios.walkrpg.domain.steps.HealthSensorState
+import com.aimfirststudios.walkrpg.presentation.AdventureStripFeedback
 import com.aimfirststudios.walkrpg.presentation.CompanionReaction
 import com.aimfirststudios.walkrpg.presentation.WalkReport
+import com.aimfirststudios.walkrpg.ui.components.AdventureStripView
 import com.aimfirststudios.walkrpg.ui.components.AnimatedWalkReportCard
 import com.aimfirststudios.walkrpg.ui.components.CompanionCanvasWidget
 import com.aimfirststudios.walkrpg.ui.components.MailboxBadgeButton
@@ -70,12 +76,14 @@ import com.aimfirststudios.walkrpg.ui.components.SmartBannerActionTarget
 import com.aimfirststudios.walkrpg.ui.components.SmartHomeBannerCard
 import com.aimfirststudios.walkrpg.ui.components.TribeActivityFeedCard
 import com.aimfirststudios.walkrpg.ui.components.TribeMailboxBottomSheet
+import com.aimfirststudios.walkrpg.ui.components.WhileYouWereOutCard
 import com.aimfirststudios.walkrpg.ui.components.WorldBossCard
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.catalog.AchievementStatBonuses
 import com.kinhearth.domain.catalog.ConsumableCatalog
 import com.kinhearth.domain.catalog.HomesteadPerkBonuses
 import com.kinhearth.domain.catalog.PetTreatItem
+import com.kinhearth.domain.catalog.StaminaConsumableItem
 import kotlin.math.roundToInt
 
 @Composable
@@ -109,12 +117,17 @@ fun CampHomeScreen(
     activeExpeditions: List<PetExpedition> = emptyList(),
     achievementBonuses: AchievementStatBonuses = AchievementStatBonuses.NONE,
     homesteadPerks: HomesteadPerkBonuses = HomesteadPerkBonuses.NONE,
+    cozyBedLevel: Int = 1,
+    lastAdventureStripEvent: AdventureStripFeedback? = null,
+    isAutoSyncing: Boolean = false,
     isBusy: Boolean,
     onSmartBannerAction: (SmartBannerActionTarget) -> Unit = {},
     onSelectAdventureHex: (HexCoordinate) -> Unit,
     onOpenWorldMap: () -> Unit,
     onOpenSanctuary: () -> Unit,
-    onCashInSteps: () -> Unit,
+    onStartAutoMarch: (AutoMarchOption) -> Unit = {},
+    onConsumeStew: () -> Unit = {},
+    onDismissAdventureSummary: () -> Unit = {},
     onAddDebugSteps: () -> Unit,
     onAddDebugWorkout: () -> Unit,
     onRequestHealthPermissions: () -> Unit,
@@ -129,6 +142,7 @@ fun CampHomeScreen(
 ) {
     var showMailboxSheet by remember { mutableStateOf(false) }
     var showSendGiftSheet by remember { mutableStateOf(false) }
+    var showDebugDrawer by remember { mutableStateOf(false) }
     val unclaimedGiftsCount = incomingGifts.count { !it.claimed }
     val levelSnapshot = LevelProgression.currentLevelProgress(player.xp)
     val effectiveStats = PlayerStatsCalculator.compute(
@@ -149,6 +163,7 @@ fun CampHomeScreen(
     val activePartnerEntry = tribePets.firstOrNull { it.isEquippedBy(player.id) }
     val activePartner = activePartnerEntry?.pet
     val sunberryCount = personalInventory.quantityOf(ItemKey.SUNBERRY)
+    val stewCount = personalInventory.quantityOf(StaminaConsumableItem.TrailblazersStew.id)
     val availableTreats = ConsumableCatalog.allTreats.filter { personalInventory.quantityOf(it.id) > 0L }
 
     Column(
@@ -158,6 +173,30 @@ fun CampHomeScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        // Animated Pixel-Art Adventure Strip + Campfire Stamina / Couch Auto-March Controls
+        AdventureStripView(
+            player = player,
+            activeHex = currentHex,
+            activePartnerPet = activePartner,
+            playerLoadout = playerLoadout,
+            cozyBedLevel = cozyBedLevel,
+            stewCount = stewCount,
+            healthSensorState = healthSensorState,
+            lastStripEvent = lastAdventureStripEvent,
+            isAutoSyncing = isAutoSyncing,
+            isBusy = isBusy,
+            onStartAutoMarch = onStartAutoMarch,
+            onConsumeStew = onConsumeStew,
+        )
+
+        // "While You Were Out" Dismissible Loot Scroll
+        player.lastAdventureSummary?.let { summary ->
+            WhileYouWereOutCard(
+                summary = summary,
+                onDismiss = onDismissAdventureSummary,
+            )
+        }
+
         // Smart "What's Ready?" Contextual Banner
         SmartHomeBannerCard(
             onboardingProgress = onboardingProgress,
@@ -353,6 +392,34 @@ fun CampHomeScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = if (petMods.elementMatched) KinhearthPalette.MossGreen else KinhearthPalette.HearthAmber,
                         )
+
+                        // 3-Star Biome Hex Mastery Progress
+                        val stars = currentHex.effectiveMasteryStars
+                        val nextTarget = HexMasteryRules.nextStarThreshold(stars)
+                        val masteryHeader = "Hex Mastery: ${HexMasteryRules.starTrackText(stars)} (${HexMasteryRules.perkSummary(stars)})"
+                        Text(
+                            text = masteryHeader,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (stars > 0) KinhearthPalette.HearthAmber else KinhearthPalette.MutedSage,
+                        )
+                        LinearProgressIndicator(
+                            progress = { HexMasteryRules.progressTowardNextStar(currentHex.stepsInvested) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp),
+                            color = KinhearthPalette.HearthAmber,
+                            trackColor = KinhearthPalette.DeepForestBg,
+                        )
+                        Text(
+                            text = if (nextTarget != null) {
+                                "${currentHex.stepsInvested} / $nextTarget steps toward ${stars + 1}★ Mastery"
+                            } else {
+                                "${currentHex.stepsInvested} steps • Max 3★ Mastery Achieved"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = KinhearthPalette.MutedSage,
+                        )
                     }
                 }
 
@@ -364,10 +431,14 @@ fun CampHomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         wildExploredHexes.forEach { hex ->
+                            val starSuffix = HexMasteryRules.starBadgeText(hex.effectiveMasteryStars)
+                                .takeIf { it.isNotEmpty() }
+                                ?.let { " $it" }
+                                ?: ""
                             FilterChip(
                                 selected = hex.coordinate == currentHex.coordinate,
                                 onClick = { onSelectAdventureHex(hex.coordinate) },
-                                label = { Text("T${hex.tier} ${hex.biome.displayName}") },
+                                label = { Text("T${hex.tier} ${hex.biome.displayName}$starSuffix") },
                             )
                         }
                     }
@@ -397,46 +468,72 @@ fun CampHomeScreen(
                     }
                 }
 
-                val pendingParts = buildList {
-                    if (pendingDebugSteps > 0L) add("+$pendingDebugSteps stp")
-                    if (pendingDebugWorkoutMinutes > 0) add("+${pendingDebugWorkoutMinutes}m")
-                }
-                val suffix = if (pendingParts.isNotEmpty()) {
-                    " (${pendingParts.joinToString(", ")})"
-                } else {
-                    ""
-                }
-
-                Button(
-                    onClick = onCashInSteps,
-                    enabled = !isBusy,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Cash In Steps$suffix")
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = onAddDebugSteps,
-                        enabled = !isBusy,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("+500 Debug Steps")
-                    }
-                    OutlinedButton(
-                        onClick = onAddDebugWorkout,
-                        enabled = !isBusy,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("+30m Debug Workout")
-                    }
-                }
-
                 if (lastWalkReport != null) {
                     AnimatedWalkReportCard(report = lastWalkReport)
+                }
+
+                // Collapsible Desk Debug Drawer (replaces manual Cash In flow)
+                Surface(
+                    color = KinhearthPalette.CardElevated,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showDebugDrawer = !showDebugDrawer },
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val pendingTag = buildList {
+                                if (pendingDebugSteps > 0L) add("+$pendingDebugSteps stp")
+                                if (pendingDebugWorkoutMinutes > 0) add("+${pendingDebugWorkoutMinutes}m")
+                            }.joinToString(", ")
+                            Text(
+                                text = if (pendingTag.isNotEmpty()) {
+                                    "🧪 Desk Debug Drawer ($pendingTag)"
+                                } else {
+                                    "🧪 Desk Debug Drawer"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = KinhearthPalette.MutedSage,
+                            )
+                            Text(
+                                text = if (showDebugDrawer) "Hide ▲" else "Expand ▼",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = KinhearthPalette.HearthAmber,
+                            )
+                        }
+
+                        AnimatedVisibility(visible = showDebugDrawer) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                OutlinedButton(
+                                    onClick = onAddDebugSteps,
+                                    enabled = !isBusy && !isAutoSyncing,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("+500 Debug Steps")
+                                }
+                                OutlinedButton(
+                                    onClick = onAddDebugWorkout,
+                                    enabled = !isBusy && !isAutoSyncing,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("+30m Debug Workout")
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

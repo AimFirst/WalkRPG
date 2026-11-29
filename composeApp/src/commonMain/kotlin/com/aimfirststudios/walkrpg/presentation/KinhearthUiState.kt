@@ -94,11 +94,18 @@ data class WalkReport(
     val partnerBondBonusPct: Int = 0,
 )
 
+data class AdventureStripFeedback(
+    val sequenceId: Long,
+    val popups: List<String>,
+    val triggeredCombat: Boolean,
+)
+
 data class KinhearthUiState(
     val stage: ScreenStage = ScreenStage.LOADING_SESSION,
     val isSupabaseConfigured: Boolean = false,
     val isLocalSandboxMode: Boolean = false,
     val isBusy: Boolean = false,
+    val isAutoSyncing: Boolean = false,
     val activeDestination: MainDestination = MainDestination.CAMP,
     val activeCampSubTab: CampSubTab = CampSubTab.CAMP,
     val activeHeroSubTab: HeroSubTab = HeroSubTab.GEAR_SKILLS,
@@ -137,6 +144,7 @@ data class KinhearthUiState(
     val todaySyncedSteps: Long = 0L,
     val healthSensorState: HealthSensorState = HealthSensorState.NOT_APPLICABLE,
     val lastWalkReport: WalkReport? = null,
+    val lastAdventureStripEvent: AdventureStripFeedback? = null,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
     val companionReaction: CompanionReaction = CompanionReaction.IDLE,
@@ -175,4 +183,7 @@ data class KinhearthUiState(
 
     val claimableQuestsCount: Int
         get() = dailyChallenges.count { it.isCompleted && !it.claimed } + if (isDailyChestReady) 1 else 0
+
+    val cozyBedLevel: Int
+        get() = playerHomestead?.cozyBedLevel ?: 1
 }

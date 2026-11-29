@@ -219,7 +219,7 @@ class ProgressionOverhaulTest {
             petCushionLevel = 3,
         )
         val perks = HomesteadCatalog.computePerkBonuses(homestead)
-        assertEquals(30, perks.maxCampfireStaminaBonus)
+        assertEquals(50, perks.maxCampfireStaminaBonus)
         assertEquals(0.10, perks.alchemyCraftSpeedReductionPct, 1e-6)
         assertEquals(0.16, perks.potionPotencyBonusPct, 1e-6)
         assertEquals(0.12, perks.scoutingGainBonusPct, 1e-6)
@@ -235,7 +235,7 @@ class ProgressionOverhaulTest {
             homesteadPerks = perks,
         )
         assertEquals(1.04, stats.woodYieldMultiplier, 1e-6)
-        assertEquals(130, stats.maxCampfireStamina)
+        assertEquals(150, stats.maxCampfireStamina)
         assertEquals(1.15, stats.scoutingGainMultiplier, 1e-6)
         assertEquals(45L, stats.passivePartnerBondXpPerSync)
 

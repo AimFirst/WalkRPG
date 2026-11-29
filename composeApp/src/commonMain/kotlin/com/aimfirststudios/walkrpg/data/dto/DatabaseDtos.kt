@@ -1,5 +1,6 @@
 package com.aimfirststudios.walkrpg.data.dto
 
+import com.aimfirststudios.walkrpg.domain.model.AdventureSummary
 import com.aimfirststudios.walkrpg.domain.model.CombatGambit
 import com.aimfirststudios.walkrpg.domain.model.CraftingJob
 import com.aimfirststudios.walkrpg.domain.model.EquippedItem
@@ -52,12 +53,24 @@ data class PlayerDto(
     @SerialName("last_step_sync_at") val lastStepSyncAt: String,
     @SerialName("overdrive_steps_remaining") val overdriveStepsRemaining: Int = 0,
     @SerialName("combat_gambit") val combatGambit: CombatGambit = CombatGambit.DEFAULT,
+    @SerialName("active_hex_q") val activeHexQ: Int = 1,
+    @SerialName("active_hex_r") val activeHexR: Int = 0,
+    @SerialName("campfire_stamina") val campfireStamina: Int = 100,
+    @SerialName("stamina_updated_at") val staminaUpdatedAt: String? = null,
+    @SerialName("auto_march_ends_at") val autoMarchEndsAt: String? = null,
+    @SerialName("last_adventure_summary") val lastAdventureSummary: AdventureSummary? = null,
     @SerialName("created_at") val createdAt: String? = null,
 ) {
     @OptIn(ExperimentalTime::class)
     fun toDomain(): Player {
         val syncMillis = runCatching { Instant.parse(lastStepSyncAt).toEpochMilliseconds() }
             .getOrDefault(0L)
+        val staminaMillis = staminaUpdatedAt?.let { raw ->
+            runCatching { Instant.parse(raw).toEpochMilliseconds() }.getOrDefault(syncMillis)
+        } ?: syncMillis
+        val marchEndMillis = autoMarchEndsAt?.let { raw ->
+            runCatching { Instant.parse(raw).toEpochMilliseconds() }.getOrNull()
+        }
         return Player(
             id = id,
             userId = userId,
@@ -67,6 +80,11 @@ data class PlayerDto(
             lastStepSyncEpochMillis = syncMillis,
             overdriveStepsRemaining = overdriveStepsRemaining.coerceAtLeast(0),
             combatGambit = combatGambit.sanitized(),
+            activeHexCoordinate = HexCoordinate(q = activeHexQ, r = activeHexR),
+            campfireStamina = campfireStamina.coerceAtLeast(0),
+            staminaUpdatedAtEpochMillis = staminaMillis,
+            autoMarchEndsAtEpochMillis = marchEndMillis,
+            lastAdventureSummary = lastAdventureSummary,
         )
     }
 }
@@ -88,6 +106,49 @@ data class PlayerStepSyncUpdateDto(
     val xp: Long,
     @SerialName("last_step_sync_at") val lastStepSyncAt: String,
     @SerialName("overdrive_steps_remaining") val overdriveStepsRemaining: Int,
+)
+
+@Serializable
+data class PlayerActiveHexUpdateDto(
+    @SerialName("active_hex_q") val activeHexQ: Int,
+    @SerialName("active_hex_r") val activeHexR: Int,
+)
+
+@Serializable
+data class PlayerAdventureSummaryUpdateDto(
+    @SerialName("last_adventure_summary") val lastAdventureSummary: AdventureSummary? = null,
+)
+
+@Serializable
+data class PlayerAutoMarchEndUpdateDto(
+    @SerialName("auto_march_ends_at") val autoMarchEndsAt: String? = null,
+)
+
+@Serializable
+data class StartCouchAutoMarchParamsDto(
+    @SerialName("p_stamina_cost") val staminaCost: Int,
+    @SerialName("p_duration_minutes") val durationMinutes: Int,
+    @SerialName("p_max_stamina") val maxStamina: Int,
+)
+
+@Serializable
+data class AddHexMasteryStepsParamsDto(
+    @SerialName("p_tribe_id") val tribeId: String,
+    @SerialName("p_q") val q: Int,
+    @SerialName("p_r") val r: Int,
+    @SerialName("p_steps_delta") val stepsDelta: Long,
+)
+
+@Serializable
+data class HexMasteryUpdateResultDto(
+    @SerialName("steps_invested") val stepsInvested: Long = 0L,
+    @SerialName("mastery_stars") val masteryStars: Int = 0,
+)
+
+@Serializable
+data class ConsumeCampfireStewParamsDto(
+    @SerialName("p_stew_item_key") val stewItemKey: String = "trailblazers_stew",
+    @SerialName("p_restore_amount") val restoreAmount: Int = 50,
 )
 
 @Serializable
@@ -380,6 +441,8 @@ data class ExploredHexDto(
     val tier: Int = 1,
     @SerialName("unlocked_by_player_id") val unlockedByPlayerId: String? = null,
     @SerialName("unlocked_at") val unlockedAt: String? = null,
+    @SerialName("steps_invested") val stepsInvested: Long = 0L,
+    @SerialName("mastery_stars") val masteryStars: Int = 0,
 ) {
     @OptIn(ExperimentalTime::class)
     fun toDomain(): ExploredHex? {
@@ -394,6 +457,8 @@ data class ExploredHexDto(
             tier = tier,
             unlockedByPlayerId = unlockedByPlayerId,
             unlockedAtEpochMillis = unlockedMillis,
+            stepsInvested = stepsInvested.coerceAtLeast(0L),
+            masteryStars = masteryStars.coerceIn(0, 3),
         )
     }
 }

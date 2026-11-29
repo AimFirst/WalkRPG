@@ -1,5 +1,6 @@
 package com.kinhearth.ui.sprites
 
+import com.aimfirststudios.walkrpg.domain.model.HexBiome
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetStage
@@ -150,8 +151,16 @@ class SpriteEngineTest {
         ConsumableCatalog.allPotions.forEach { potion ->
             assertEquals("item_${potion.id}", potion.sprite.resourceKey)
         }
+        ConsumableCatalog.allStaminaConsumables.forEach { meal ->
+            assertEquals("item_${meal.id}", meal.sprite.resourceKey)
+        }
         ItemKey.entries.forEach { key ->
             assertEquals("item_${key.dbKey}", key.sprite.resourceKey)
+        }
+        assertEquals("hero_trailblazer_walk", AdventureSprites.HeroTrailblazerWalk.resourceKey)
+        assertEquals("hero_trailblazer_idle", AdventureSprites.HeroTrailblazerIdle.resourceKey)
+        HexBiome.entries.forEach { biome ->
+            assertTrue(AdventureSprites.resourceNodeFor(biome).stripWidthPx > 0)
         }
     }
 }

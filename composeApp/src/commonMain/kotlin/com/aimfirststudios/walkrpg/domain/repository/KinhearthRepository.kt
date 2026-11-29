@@ -1,6 +1,7 @@
 package com.aimfirststudios.walkrpg.domain.repository
 
 import com.aimfirststudios.walkrpg.domain.engine.StepResolutionResult
+import com.aimfirststudios.walkrpg.domain.model.AdventureSummary
 import com.aimfirststudios.walkrpg.domain.model.BossChestReward
 import com.aimfirststudios.walkrpg.domain.model.CombatGambit
 import com.aimfirststudios.walkrpg.domain.model.CraftingJob
@@ -91,7 +92,30 @@ interface KinhearthRepository {
         currentPersonalInventory: InventoryMap,
         currentTribeInventory: InventoryMap,
         result: StepResolutionResult,
+        resolvedHexCoordinate: HexCoordinate? = null,
+        adventureSummary: AdventureSummary? = null,
+        clearAutoMarchEndsAt: Boolean = false,
     )
+
+    suspend fun updateActiveAdventureHex(
+        playerId: String,
+        coordinate: HexCoordinate,
+    )
+
+    suspend fun dismissAdventureSummary(playerId: String)
+
+    suspend fun startCouchAutoMarch(
+        playerId: String,
+        staminaCost: Int,
+        durationMinutes: Int,
+        maxStamina: Int,
+        cozyBedLevel: Int = 1,
+    ): Long
+
+    suspend fun consumeTrailblazersStew(
+        playerId: String,
+        cozyBedLevel: Int = 1,
+    ): Int
 
     suspend fun equipPartnerPet(tribeId: String, petId: String)
 

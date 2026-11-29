@@ -19,6 +19,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -50,6 +51,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aimfirststudios.walkrpg.domain.engine.HexGridMath
+import com.aimfirststudios.walkrpg.domain.engine.HexMasteryRules
 import com.aimfirststudios.walkrpg.domain.engine.WorldMapGenerator
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
 import com.aimfirststudios.walkrpg.domain.model.FrontierHexPreview
@@ -351,6 +353,26 @@ private fun DrawScope.drawExploredHexTile(
             center = Offset(center.x + radius * 0.42f, center.y - radius * 0.42f),
         )
     }
+
+    // 3-Star Hex Mastery Badge (1★ / 2★ / 3★)
+    val masteryStars = hex.effectiveMasteryStars
+    if (masteryStars > 0 && !hex.isCitadel) {
+        val starResult = textMeasurer.measure(
+            text = HexMasteryRules.starBadgeText(masteryStars),
+            style = TextStyle(
+                color = KinhearthPalette.HearthAmber,
+                fontSize = (11f * zoom).coerceIn(8f, 15f).sp,
+                fontWeight = FontWeight.ExtraBold,
+            ),
+        )
+        drawText(
+            textLayoutResult = starResult,
+            topLeft = Offset(
+                center.x - starResult.size.width / 2f,
+                center.y + 19f * zoom,
+            ),
+        )
+    }
 }
 
 private fun DrawScope.drawFrontierHexTile(
@@ -524,10 +546,33 @@ private fun HexInspectorPanel(
                     if (!selectedExplored.isCitadel) {
                         val favored = selectedExplored.biome.favoredElement
                         val expTag = if (expeditionCount > 0) " • $expeditionCount pet(s) scouting" else ""
+                        val stars = selectedExplored.effectiveMasteryStars
+                        val nextTarget = HexMasteryRules.nextStarThreshold(stars)
                         Text(
                             text = "Loot x${formatOneDecimal(lootMult)} • Foe Power $monsterPower • Favored Pet: ${favored?.icon ?: ""} ${favored?.displayName ?: "Any"}$expTag",
                             style = MaterialTheme.typography.labelSmall,
                             color = KinhearthPalette.MossGreen,
+                        )
+                        Text(
+                            text = "Mastery ${HexMasteryRules.starTrackText(stars)} • ${HexMasteryRules.perkSummary(stars)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (stars > 0) KinhearthPalette.HearthAmber else KinhearthPalette.MutedSage,
+                        )
+                        LinearProgressIndicator(
+                            progress = { HexMasteryRules.progressTowardNextStar(selectedExplored.stepsInvested) },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = KinhearthPalette.HearthAmber,
+                            trackColor = KinhearthPalette.CardElevated,
+                        )
+                        Text(
+                            text = if (nextTarget != null) {
+                                "${selectedExplored.stepsInvested} / $nextTarget steps to ${stars + 1}★"
+                            } else {
+                                "${selectedExplored.stepsInvested} steps • Max 3★ Mastery"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = KinhearthPalette.MutedSage,
                         )
                         Button(
                             onClick = { onTravelHere(selectedExplored.coordinate) },

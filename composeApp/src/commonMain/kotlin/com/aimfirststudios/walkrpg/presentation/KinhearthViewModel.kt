@@ -7,14 +7,21 @@ import com.aimfirststudios.walkrpg.data.local.InMemorySandboxBackend
 import com.aimfirststudios.walkrpg.data.supabase.SupabaseAuthRepository
 import com.aimfirststudios.walkrpg.data.supabase.SupabaseClientFactory
 import com.aimfirststudios.walkrpg.data.supabase.SupabaseKinhearthRepository
+import com.aimfirststudios.walkrpg.domain.engine.CampfireStaminaEngine
 import com.aimfirststudios.walkrpg.domain.engine.ExpeditionResolver
 import com.aimfirststudios.walkrpg.domain.engine.GameEvent
 import com.aimfirststudios.walkrpg.domain.engine.GameEventBus
+import com.aimfirststudios.walkrpg.domain.engine.HexMasteryRules
 import com.aimfirststudios.walkrpg.domain.engine.LevelProgression
+import com.aimfirststudios.walkrpg.domain.engine.PetActiveModifiers
 import com.aimfirststudios.walkrpg.domain.engine.PetProgression
 import com.aimfirststudios.walkrpg.domain.engine.PlayerStatsCalculator
 import com.aimfirststudios.walkrpg.domain.engine.ProgressionTracker
+import com.aimfirststudios.walkrpg.domain.engine.StepResolutionResult
 import com.aimfirststudios.walkrpg.domain.engine.StepResolver
+import com.aimfirststudios.walkrpg.domain.model.AdventureSource
+import com.aimfirststudios.walkrpg.domain.model.AdventureSummary
+import com.aimfirststudios.walkrpg.domain.model.AutoMarchOption
 import com.aimfirststudios.walkrpg.domain.model.CombatGambit
 import com.aimfirststudios.walkrpg.domain.model.ExpeditionDuration
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
@@ -62,9 +69,11 @@ import com.kinhearth.domain.catalog.PetTreatItem
 import com.kinhearth.domain.catalog.RecipeCatalog
 import com.kinhearth.domain.catalog.SkillType
 import com.kinhearth.domain.catalog.WorldBossCatalog
+import kotlin.math.max
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -73,6 +82,8 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class KinhearthViewModel(
     private val appConfig: PlatformAppConfig,
@@ -122,6 +133,7 @@ class KinhearthViewModel(
     val uiState: StateFlow<KinhearthUiState> = _uiState.asStateFlow()
 
     private var authObserverJob: Job? = null
+    private var autoSyncLoopJob: Job? = null
     private var realtimeActivityJob: Job? = null
     private var realtimeHexJob: Job? = null
     private var realtimeWorldBossJob: Job? = null
@@ -129,6 +141,10 @@ class KinhearthViewModel(
     private var observedTribeId: String? = null
     private var pendingDisplayName: String = ""
     private var walkReportSequence: Long = 0L
+    private var stripFeedbackSequence: Long = 0L
+    private var autoSyncRequestedThisSession: Boolean = false
+    private var inSessionAutoMarchAccumulator: AdventureSummary? = null
+    private val syncMutex = Mutex()
 
     init {
         observeDebugSteps()
@@ -144,11 +160,30 @@ class KinhearthViewModel(
         viewModelScope.launch {
             externalSyncTrigger.collect {
                 val current = _uiState.value
-                if (current.stage == ScreenStage.MAIN_GAME && !current.isBusy) {
-                    cashInSteps()
+                if (current.stage == ScreenStage.MAIN_GAME) {
+                    syncAdventureProgress(source = AdventureSource.AUTO_SYNC, silentWhenEmpty = true)
                 }
             }
         }
+    }
+
+    private fun ensureAutoSyncLoop() {
+        if (autoSyncLoopJob?.isActive == true) return
+        autoSyncLoopJob = viewModelScope.launch {
+            while (true) {
+                delay(AUTO_SYNC_INTERVAL_MILLIS)
+                if (_uiState.value.stage == ScreenStage.MAIN_GAME) {
+                    syncAdventureProgress(source = AdventureSource.AUTO_SYNC, silentWhenEmpty = true)
+                }
+            }
+        }
+    }
+
+    private fun stopAutoSyncLoop() {
+        autoSyncLoopJob?.cancel()
+        autoSyncLoopJob = null
+        autoSyncRequestedThisSession = false
+        inSessionAutoMarchAccumulator = null
     }
 
     private fun observeDebugSteps() {
@@ -207,6 +242,7 @@ class KinhearthViewModel(
 
                     AuthSessionState.Unauthenticated -> {
                         stopRealtimeSubscriptions()
+                        stopAutoSyncLoop()
                         _uiState.update {
                             it.copy(
                                 stage = ScreenStage.AUTH,
@@ -335,6 +371,7 @@ class KinhearthViewModel(
 
     fun signOut() {
         stopRealtimeSubscriptions()
+        stopAutoSyncLoop()
         runGuarded {
             activeAuthRepository.signOut()
             if (appConfig.isConfigured) {
@@ -348,6 +385,7 @@ class KinhearthViewModel(
     override fun onCleared() {
         super.onCleared()
         stopRealtimeSubscriptions()
+        stopAutoSyncLoop()
     }
 
     fun createTribe(tribeName: String) {
@@ -418,7 +456,9 @@ class KinhearthViewModel(
     }
 
     fun selectAdventureHex(coordinate: HexCoordinate) {
-        val hex = _uiState.value.exploredHexes.firstOrNull { it.coordinate == coordinate } ?: return
+        val state = _uiState.value
+        val player = state.player
+        val hex = state.exploredHexes.firstOrNull { it.coordinate == coordinate } ?: return
         if (hex.isCitadel) {
             _uiState.update {
                 it.copy(errorMessage = "The Tribe Citadel is your safe haven—select a wild explored hex to adventure!")
@@ -428,11 +468,19 @@ class KinhearthViewModel(
         _uiState.update {
             it.copy(
                 activeAdventureCoord = coordinate,
+                player = player?.copy(activeHexCoordinate = coordinate),
                 statusMessage = "Now adventuring in ${hex.displayTitle} ${coordinate.label()}!",
                 errorMessage = null,
             )
         }
         publishWearSnapshot()
+        if (player != null) {
+            viewModelScope.launch {
+                runCatching {
+                    activeGameRepository.updateActiveAdventureHex(player.id, coordinate)
+                }
+            }
+        }
     }
 
     fun unlockFrontierHex(preview: FrontierHexPreview) {
@@ -483,270 +531,590 @@ class KinhearthViewModel(
 
     fun addDebugSteps() {
         mockStepSource.addDebugSteps(MockStepSource.DEFAULT_DEBUG_STEP_BATCH)
-        _uiState.update {
-            it.copy(
-                statusMessage = "+500 debug steps queued! Tap 'Cash In Steps' to resolve your walk.",
-                errorMessage = null,
-            )
+        viewModelScope.launch {
+            syncAdventureProgress(source = AdventureSource.DEBUG, silentWhenEmpty = false)
         }
     }
 
     fun addDebugWorkout() {
         mockStepSource.addDebugWorkoutMinutes(MockStepSource.DEFAULT_DEBUG_WORKOUT_MINUTES)
-        val granted = MockStepSource.DEFAULT_DEBUG_WORKOUT_MINUTES * StepResolver.OVERDRIVE_STEPS_PER_WORKOUT_MINUTE
-        _uiState.update {
-            it.copy(
-                statusMessage = "+30m debug workout queued (+$granted Overdrive Steps on Cash In)!",
-                errorMessage = null,
-            )
+        viewModelScope.launch {
+            syncAdventureProgress(source = AdventureSource.DEBUG, silentWhenEmpty = false)
+        }
+    }
+
+    fun cashInSteps() {
+        viewModelScope.launch {
+            syncAdventureProgress(source = AdventureSource.AUTO_SYNC, silentWhenEmpty = false)
         }
     }
 
     @OptIn(ExperimentalTime::class)
-    fun cashInSteps() {
+    fun startAutoMarch(option: AutoMarchOption) {
         val state = _uiState.value
         val player = state.player ?: return
         val tribe = state.activeTribe ?: return
-        val membership = state.activeMembership ?: return
-        val targetHex = state.activeAdventureHex ?: ExploredHex(
-            tribeId = tribe.id,
-            coordinate = HexCoordinate.STARTER_WOODS,
-            biome = HexBiome.WHISPERING_WOODS,
-            tier = 1,
+        val bedLevel = state.cozyBedLevel
+        val nowMillis = Clock.System.now().toEpochMilliseconds()
+        val staminaSnapshot = CampfireStaminaEngine.computeCurrentStamina(
+            storedStamina = player.campfireStamina,
+            staminaUpdatedAtEpochMillis = player.staminaUpdatedAtEpochMillis,
+            nowEpochMillis = nowMillis,
+            cozyBedLevel = bedLevel,
         )
+        if (player.autoMarchEndsAtEpochMillis != null && player.autoMarchEndsAtEpochMillis > nowMillis) {
+            _uiState.update {
+                it.copy(errorMessage = "An Auto-March is already underway!")
+            }
+            return
+        }
+        if (staminaSnapshot.currentStamina < option.staminaCost) {
+            _uiState.update {
+                it.copy(
+                    errorMessage = "Need ${option.staminaCost} Campfire Stamina to start a ${option.label} (have ${staminaSnapshot.currentStamina}). Brew Trailblazer's Stew or rest by the fire!",
+                )
+            }
+            return
+        }
 
         runGuarded {
-            val pendingDebugBefore = mockStepSource.pendingSteps.value
-            val pendingWorkoutBefore = mockStepSource.pendingWorkoutMinutes.value
-            val stepDelta = compositeStepSource.getNewStepsSince(player.lastStepSyncEpochMillis)
-            val workoutMinutes = compositeStepSource.getWorkoutMinutesSince(player.lastStepSyncEpochMillis)
-            if (stepDelta <= 0L && workoutMinutes <= 0) {
-                _uiState.update {
-                    it.copy(
-                        statusMessage = "No new steps or workouts since your last check-in. Take a walk or tap '+500 Debug Steps'!",
-                    )
-                }
-                return@runGuarded
-            }
-
-            val resolution = stepResolver.resolve(
-                stepDelta = stepDelta,
-                hex = targetHex,
-                player = player,
-                playerSkills = state.playerSkills,
-                loadout = state.playerLoadout,
-                tribeBuildings = state.tribeBuildings,
-                activePartnerPet = state.activePartnerPet,
-                workoutMinutes = workoutMinutes,
-                personalInventory = state.personalInventory,
-                achievementBonuses = state.achievementBonuses,
-                homesteadPerks = state.homesteadPerks,
+            // Flush any pending real/auto-march steps before resetting last_step_sync_at baseline
+            syncAdventureProgress(source = AdventureSource.AUTO_SYNC, silentWhenEmpty = true)
+            inSessionAutoMarchAccumulator = null
+            activeGameRepository.startCouchAutoMarch(
+                playerId = player.id,
+                staminaCost = option.staminaCost,
+                durationMinutes = option.durationMinutes,
+                maxStamina = staminaSnapshot.maxStamina,
+                cozyBedLevel = bedLevel,
             )
-
-            try {
-                activeGameRepository.persistStepResolution(
-                    player = player,
-                    tribeId = tribe.id,
-                    currentMembershipSteps = membership.contributedScoutingSteps,
-                    currentPersonalInventory = state.personalInventory,
-                    currentTribeInventory = state.tribeInventory,
-                    result = resolution,
-                )
-            } catch (e: Throwable) {
-                if (pendingDebugBefore > 0L) {
-                    mockStepSource.restoreSteps(pendingDebugBefore)
-                }
-                if (pendingWorkoutBefore > 0) {
-                    mockStepSource.restoreWorkoutMinutes(pendingWorkoutBefore)
-                }
-                throw e
-            }
-
-            // Warm shared incubator eggs resting in the Tribe Sanctuary
-            val stats = PlayerStatsCalculator.compute(
-                player = player,
-                skills = state.playerSkills,
-                loadout = state.playerLoadout,
-                tribeBuildings = state.tribeBuildings,
-                achievementBonuses = state.achievementBonuses,
-                homesteadPerks = state.homesteadPerks,
-            )
-            val incubatorUpdates = if (stepDelta > 0L) {
-                state.tribePets
-                    .filter { it.custody.role == PetCustodyRole.SANCTUARY && it.pet.isEgg }
-                    .map { entry ->
-                        PetProgression.applyWalkSteps(
-                            pet = entry.pet,
-                            stepDelta = stepDelta,
-                            hatchSpeedMultiplier = stats.petHatchSpeedMultiplier,
-                            bondXpMultiplier = stats.petBondMultiplier,
-                        )
-                    }
-            } else {
-                emptyList()
-            }
-            if (incubatorUpdates.isNotEmpty()) {
-                activeGameRepository.updateIncubatorPets(incubatorUpdates.map { it.updatedPet })
-            }
-
-            // Log any hatched pets (active partner or shared incubator) to the live Tribe Chronicle
-            if (resolution.petUpdate?.didHatch == true) {
-                val hatched = resolution.petUpdate.updatedPet
-                runCatching {
-                    activeGameRepository.logTribeActivity(
-                        tribeId = tribe.id,
-                        actorPlayerId = player.id,
-                        eventType = "pet_hatched",
-                        summary = "${player.displayName} hatched ${hatched.name} (${hatched.species})!",
-                    )
-                }
-            }
-            incubatorUpdates.filter { it.didHatch }.forEach { update ->
-                val hatched = update.updatedPet
-                runCatching {
-                    activeGameRepository.logTribeActivity(
-                        tribeId = tribe.id,
-                        actorPlayerId = player.id,
-                        eventType = "pet_hatched",
-                        summary = "${player.displayName}'s steps hatched ${hatched.name} (${hatched.species}) in the Shared Incubator!",
-                    )
-                }
-            }
-
-            var discoveredEggSpeciesName: String? = null
-            if (resolution.bonusEggDiscovered) {
-                val eggSpecies = PetSpeciesCatalog.nextAdoptionSpecies(state.tribePets.size)
-                runCatching {
-                    activeGameRepository.adoptSanctuaryEgg(
-                        playerId = player.id,
-                        tribeId = tribe.id,
-                        species = eggSpecies.speciesKey,
-                        updatedSunberryCount = state.personalInventory.quantityOf(ItemKey.SUNBERRY),
-                    )
-                    discoveredEggSpeciesName = eggSpecies.displayName
-                    activeGameRepository.logTribeActivity(
-                        tribeId = tribe.id,
-                        actorPlayerId = player.id,
-                        eventType = "egg_discovered",
-                        summary = "${player.displayName} found a rare ${eggSpecies.displayName} Egg in ${targetHex.displayTitle}!",
-                    )
-                }
-            }
-
-            // Automatically apply World Boss damage from steps + combat power
-            var bossDamageDealt = 0L
-            var bossDefeatedNow = false
-            val bossBefore = state.activeWorldBoss
-            val nowMillis = Clock.System.now().toEpochMilliseconds()
-            if (bossBefore != null && bossBefore.isActiveForDamageAt(nowMillis) && resolution.worldBossDamage > 0L) {
-                runCatching {
-                    activeGameRepository.dealWorldBossDamage(
-                        bossId = bossBefore.id,
-                        damage = resolution.worldBossDamage,
-                    )
-                }.onSuccess { updatedBoss ->
-                    bossDamageDealt = minOf(resolution.worldBossDamage, bossBefore.currentHp)
-                    bossDefeatedNow = !bossBefore.defeated && updatedBoss.defeated
-                }
-            }
-
-            _uiState.update { current ->
-                current.copy(todaySyncedSteps = current.todaySyncedSteps + resolution.stepsProcessed)
-            }
             refreshSnapshot(preferredTribeId = tribe.id)
-
-            val stepEvents = buildList {
-                addAll(resolution.emittedEvents)
-                incubatorUpdates.filter { it.didHatch }.forEach { update ->
-                    add(
-                        GameEvent.EggHatched(
-                            petId = update.updatedPet.id,
-                            species = update.updatedPet.species,
-                        )
-                    )
-                }
-                if (bossDamageDealt > 0L && bossBefore != null) {
-                    add(
-                        GameEvent.WorldBossDamaged(
-                            bossId = bossBefore.id,
-                            damage = bossDamageDealt,
-                            bossDefeatedNow = bossDefeatedNow,
-                        )
-                    )
-                }
-            }
-            val progressionNotice = recordGameEvents(stepEvents)
-
-            val petHeadline = when {
-                discoveredEggSpeciesName != null ->
-                    "Rare discovery! Found a $discoveredEggSpeciesName Egg for the Tribe Incubator!"
-                resolution.petUpdate != null && stepDelta > 0L -> resolution.petUpdate.let { petUpdate ->
-                    when {
-                        petUpdate.didHatch -> "${petUpdate.updatedPet.name} hatched from the Mystery Egg!"
-                        petUpdate.updatedPet.stage == PetStage.EGG ->
-                            "Egg warmed by ${petUpdate.hatchStepsApplied} steps (${petUpdate.updatedPet.hatchStepsRemaining} left to hatch)."
-                        petUpdate.didEvolve ->
-                            "${petUpdate.updatedPet.name} evolved into ${petUpdate.updatedPet.stage.displayName}!"
-                        else ->
-                            "${petUpdate.updatedPet.name} gained +${petUpdate.bondXpGained} Bond XP."
-                    }
-                }
-                else -> null
-            }
-
-            val reaction = if (resolution.petUpdate?.didHatch == true) {
-                CompanionReaction.HATCHED
-            } else {
-                CompanionReaction.TAP_BOUNCE
-            }
-
-            val statusHeadline = when {
-                bossDefeatedNow && bossBefore != null ->
-                    "Victory! Dealt $bossDamageDealt dmg and defeated ${bossBefore.bossName}! Claim your Boss Chest!"
-                resolution.stepsProcessed > 0L && workoutMinutes > 0 ->
-                    "Cashed in ${resolution.stepsProcessed} steps & ${workoutMinutes}m workout (Overdrive: ${resolution.overdriveStepsRemaining} stp)!"
-                resolution.stepsProcessed > 0L ->
-                    "Cashed in ${resolution.stepsProcessed} steps across ${targetHex.displayTitle}!"
-                else ->
-                    "Logged ${workoutMinutes}m workout: +${resolution.overdriveStepsGranted} Overdrive Steps (2x XP & +25% Rare)!"
-            } + progressionNotice
-
-            val potionsConsumedTotal = resolution.potionsConsumed.values.sum().toInt()
-            walkReportSequence += 1L
-            _uiState.update { current ->
-                current.copy(
-                    lastWalkReport = WalkReport(
-                        reportId = walkReportSequence,
-                        zoneName = targetHex.displayTitle,
-                        stepsWalked = resolution.stepsProcessed,
-                        actionsResolved = resolution.actionsResolved,
-                        xpGained = resolution.xpGained,
-                        leveledUpTo = resolution.updatedPlayer.level.takeIf { resolution.leveledUp },
-                        drops = resolution.resourceDrops,
-                        petHeadline = petHeadline,
-                        monstersDefeated = resolution.monstersDefeated,
-                        skillXpGained = resolution.skillXpGained,
-                        leveledUpSkills = resolution.leveledUpSkills,
-                        workoutMinutesSynced = workoutMinutes,
-                        overdriveStepsUsed = resolution.overdriveStepsUsed,
-                        overdriveStepsRemaining = resolution.overdriveStepsRemaining,
-                        bonusEggDiscovered = discoveredEggSpeciesName != null,
-                        worldBossDamageDealt = bossDamageDealt,
-                        worldBossDefeated = bossDefeatedNow,
-                        potionsConsumedCount = potionsConsumedTotal,
-                        defeatPenaltiesTriggered = resolution.defeatPenaltiesTriggered,
-                        defeatPenaltiesAvoided = resolution.defeatPenaltiesAvoided,
-                        elementalRuneActivations = resolution.elementalRuneActivations,
-                        partnerElementMatched = resolution.partnerElementMatched,
-                        partnerElementYieldBonusPct = resolution.partnerElementYieldBonusPct,
-                        partnerBondBonusPct = resolution.partnerBondBonusPct,
-                    ),
-                    companionReaction = reaction,
-                    companionReactionCount = current.companionReactionCount + 1,
-                    statusMessage = statusHeadline,
+            val pace = CampfireStaminaEngine.virtualStepsPerMinute(
+                loadout = state.playerLoadout,
+                activePartnerPet = state.activePartnerPet,
+            )
+            _uiState.update {
+                it.copy(
+                    statusMessage = "Started ${option.label} (~$pace virtual steps/min) in ${state.activeAdventureHex?.displayTitle ?: "Whispering Woods"}!",
                 )
             }
         }
+    }
+
+    fun consumeTrailblazersStew() {
+        val state = _uiState.value
+        val player = state.player ?: return
+        val tribe = state.activeTribe ?: return
+        val stewCount = state.personalInventory.quantityOf(
+            com.kinhearth.domain.catalog.StaminaConsumableItem.TrailblazersStew.id
+        )
+        if (stewCount < 1L) {
+            _uiState.update {
+                it.copy(errorMessage = "Brew Trailblazer's Stew in the Alchemy Lab to restore Campfire Stamina.")
+            }
+            return
+        }
+
+        runGuarded {
+            val newStamina = activeGameRepository.consumeTrailblazersStew(
+                playerId = player.id,
+                cozyBedLevel = state.cozyBedLevel,
+            )
+            refreshSnapshot(preferredTribeId = tribe.id)
+            _uiState.update {
+                it.copy(statusMessage = "Enjoyed Trailblazer's Stew! Campfire Stamina restored to $newStamina.")
+            }
+        }
+    }
+
+    fun dismissAdventureSummary() {
+        val player = _uiState.value.player ?: return
+        _uiState.update { current ->
+            current.copy(
+                player = current.player?.copy(lastAdventureSummary = null),
+            )
+        }
+        viewModelScope.launch {
+            runCatching {
+                activeGameRepository.dismissAdventureSummary(player.id)
+            }
+        }
+    }
+
+    @OptIn(ExperimentalTime::class)
+    suspend fun syncAdventureProgress(
+        source: AdventureSource = AdventureSource.AUTO_SYNC,
+        silentWhenEmpty: Boolean = true,
+    ) {
+        syncMutex.withLock {
+            val state = _uiState.value
+            val player = state.player ?: return@withLock
+            val tribe = state.activeTribe ?: return@withLock
+            val membership = state.activeMembership ?: return@withLock
+            if (state.stage != ScreenStage.MAIN_GAME) return@withLock
+
+            val targetHex = state.activeAdventureHex ?: ExploredHex(
+                tribeId = tribe.id,
+                coordinate = HexCoordinate.STARTER_WOODS,
+                biome = HexBiome.WHISPERING_WOODS,
+                tier = 1,
+            )
+
+            _uiState.update { it.copy(isAutoSyncing = true) }
+            try {
+                val pendingDebugBefore = mockStepSource.pendingSteps.value
+                val pendingWorkoutBefore = mockStepSource.pendingWorkoutMinutes.value
+                val physicalSteps = compositeStepSource.getNewStepsSince(player.lastStepSyncEpochMillis)
+                val workoutMinutes = compositeStepSource.getWorkoutMinutesSince(player.lastStepSyncEpochMillis)
+
+                val nowMillis = Clock.System.now().toEpochMilliseconds()
+                val stats = PlayerStatsCalculator.compute(
+                    player = player,
+                    skills = state.playerSkills,
+                    loadout = state.playerLoadout,
+                    tribeBuildings = state.tribeBuildings,
+                    achievementBonuses = state.achievementBonuses,
+                    homesteadPerks = state.homesteadPerks,
+                )
+                val petMods = PetActiveModifiers.from(state.activePartnerPet, targetHex.biome)
+                val effectiveStepsPerAction = max(
+                    10,
+                    stats.stepsPerAction - petMods.spiritStepsReduction - petMods.traitEffects.stepsPerActionReduction,
+                )
+
+                val marchEndsAt = player.autoMarchEndsAtEpochMillis
+                val marchBatch = if (marchEndsAt != null) {
+                    CampfireStaminaEngine.computeAutoMarchSteps(
+                        lastSyncEpochMillis = player.lastStepSyncEpochMillis,
+                        autoMarchEndsAtEpochMillis = marchEndsAt,
+                        nowEpochMillis = nowMillis,
+                        loadout = state.playerLoadout,
+                        activePartnerPet = state.activePartnerPet,
+                    )
+                } else {
+                    null
+                }
+
+                val autoMarchCompleted = marchBatch?.isCompleted == true
+                val autoMarchSteps = when {
+                    marchBatch == null -> 0L
+                    marchBatch.isCompleted -> marchBatch.virtualSteps
+                    marchBatch.virtualSteps >= effectiveStepsPerAction.toLong() -> marchBatch.virtualSteps
+                    physicalSteps > 0L && marchBatch.virtualSteps > 0L -> marchBatch.virtualSteps
+                    else -> 0L
+                }
+                val clearAutoMarch = autoMarchCompleted
+                val stepDelta = physicalSteps + autoMarchSteps
+
+                if (stepDelta <= 0L && workoutMinutes <= 0 && !autoMarchCompleted) {
+                    if (!silentWhenEmpty) {
+                        _uiState.update {
+                            it.copy(
+                                statusMessage = "No new steps or workouts since your last sync. Take a walk or start a Couch Auto-March!",
+                            )
+                        }
+                    }
+                    return@withLock
+                }
+
+                val resolution = stepResolver.resolve(
+                    stepDelta = stepDelta,
+                    hex = targetHex,
+                    player = player,
+                    playerSkills = state.playerSkills,
+                    loadout = state.playerLoadout,
+                    tribeBuildings = state.tribeBuildings,
+                    activePartnerPet = state.activePartnerPet,
+                    workoutMinutes = workoutMinutes,
+                    personalInventory = state.personalInventory,
+                    achievementBonuses = state.achievementBonuses,
+                    homesteadPerks = state.homesteadPerks,
+                )
+
+                // Warm shared incubator eggs resting in the Tribe Sanctuary
+                val incubatorUpdates = if (stepDelta > 0L) {
+                    state.tribePets
+                        .filter { it.custody.role == PetCustodyRole.SANCTUARY && it.pet.isEgg }
+                        .map { entry ->
+                            PetProgression.applyWalkSteps(
+                                pet = entry.pet,
+                                stepDelta = stepDelta,
+                                hatchSpeedMultiplier = stats.petHatchSpeedMultiplier,
+                                bondXpMultiplier = stats.petBondMultiplier,
+                            )
+                        }
+                } else {
+                    emptyList()
+                }
+
+                var discoveredEggSpeciesName: String? = null
+                if (resolution.bonusEggDiscovered) {
+                    val eggSpecies = if (resolution.rareElementalEggDropEligible) {
+                        HexMasteryRules.rareEggSpeciesForBiome(targetHex.biome, state.tribePets.size)
+                    } else {
+                        PetSpeciesCatalog.nextAdoptionSpecies(state.tribePets.size)
+                    }
+                    runCatching {
+                        activeGameRepository.adoptSanctuaryEgg(
+                            playerId = player.id,
+                            tribeId = tribe.id,
+                            species = eggSpecies.speciesKey,
+                            updatedSunberryCount = state.personalInventory.quantityOf(ItemKey.SUNBERRY),
+                        )
+                        discoveredEggSpeciesName = eggSpecies.displayName
+                        activeGameRepository.logTribeActivity(
+                            tribeId = tribe.id,
+                            actorPlayerId = player.id,
+                            eventType = "egg_discovered",
+                            summary = "${player.displayName} found a rare ${eggSpecies.displayName} Egg in ${targetHex.displayTitle}!",
+                        )
+                    }
+                }
+
+                // Automatically apply World Boss damage from steps + combat power
+                var bossDamageDealt = 0L
+                var bossDefeatedNow = false
+                val bossBefore = state.activeWorldBoss
+                if (bossBefore != null && bossBefore.isActiveForDamageAt(nowMillis) && resolution.worldBossDamage > 0L) {
+                    runCatching {
+                        activeGameRepository.dealWorldBossDamage(
+                            bossId = bossBefore.id,
+                            damage = resolution.worldBossDamage,
+                        )
+                    }.onSuccess { updatedBoss ->
+                        bossDamageDealt = minOf(resolution.worldBossDamage, bossBefore.currentHp)
+                        bossDefeatedNow = !bossBefore.defeated && updatedBoss.defeated
+                    }
+                }
+
+                val petHeadline = buildPetHeadline(
+                    discoveredEggSpeciesName = discoveredEggSpeciesName,
+                    resolution = resolution,
+                    stepDelta = stepDelta,
+                )
+
+                val effectiveSource = when {
+                    source == AdventureSource.DEBUG -> AdventureSource.DEBUG
+                    autoMarchSteps > 0L && physicalSteps == 0L -> AdventureSource.AUTO_MARCH
+                    autoMarchCompleted -> AdventureSource.AUTO_MARCH
+                    else -> source
+                }
+
+                val tickSummary = buildAdventureSummary(
+                    summaryId = "adv-${nowMillis}-${walkReportSequence + 1L}",
+                    source = effectiveSource,
+                    targetHex = targetHex,
+                    resolution = resolution,
+                    bossDamageDealt = bossDamageDealt,
+                    bossDefeatedNow = bossDefeatedNow,
+                    workoutMinutes = workoutMinutes,
+                    discoveredEggSpeciesName = discoveredEggSpeciesName,
+                    petHeadline = petHeadline,
+                    createdAtEpochMillis = nowMillis,
+                )
+
+                val summaryToPersist: AdventureSummary? = when {
+                    marchEndsAt != null && !autoMarchCompleted -> {
+                        if (tickSummary.stepsWalked > 0L) {
+                            inSessionAutoMarchAccumulator = mergeAdventureSummaries(
+                                existing = inSessionAutoMarchAccumulator,
+                                next = tickSummary,
+                            )
+                        }
+                        if (physicalSteps >= LOOT_SCROLL_MIN_STEPS) tickSummary else null
+                    }
+                    autoMarchCompleted -> {
+                        val merged = mergeAdventureSummaries(
+                            existing = inSessionAutoMarchAccumulator,
+                            next = tickSummary,
+                        )
+                        inSessionAutoMarchAccumulator = null
+                        merged.takeIf { it.stepsWalked > 0L || it.xpGained > 0L }
+                    }
+                    tickSummary.stepsWalked >= LOOT_SCROLL_MIN_STEPS -> tickSummary
+                    else -> null
+                }
+
+                try {
+                    activeGameRepository.persistStepResolution(
+                        player = player,
+                        tribeId = tribe.id,
+                        currentMembershipSteps = membership.contributedScoutingSteps,
+                        currentPersonalInventory = state.personalInventory,
+                        currentTribeInventory = state.tribeInventory,
+                        result = resolution,
+                        resolvedHexCoordinate = targetHex.coordinate.takeIf { !targetHex.isCitadel },
+                        adventureSummary = summaryToPersist,
+                        clearAutoMarchEndsAt = clearAutoMarch,
+                    )
+                } catch (e: Throwable) {
+                    if (pendingDebugBefore > 0L) {
+                        mockStepSource.restoreSteps(pendingDebugBefore)
+                    }
+                    if (pendingWorkoutBefore > 0) {
+                        mockStepSource.restoreWorkoutMinutes(pendingWorkoutBefore)
+                    }
+                    if (!silentWhenEmpty) {
+                        _uiState.update {
+                            it.copy(errorMessage = formatUserFriendlyError(e))
+                        }
+                    }
+                    return@withLock
+                }
+
+                if (incubatorUpdates.isNotEmpty()) {
+                    runCatching {
+                        activeGameRepository.updateIncubatorPets(incubatorUpdates.map { it.updatedPet })
+                    }
+                }
+
+                // Log hatched pets and hex mastery milestones to Tribe Chronicle
+                if (resolution.petUpdate?.didHatch == true) {
+                    val hatched = resolution.petUpdate.updatedPet
+                    runCatching {
+                        activeGameRepository.logTribeActivity(
+                            tribeId = tribe.id,
+                            actorPlayerId = player.id,
+                            eventType = "pet_hatched",
+                            summary = "${player.displayName} hatched ${hatched.name} (${hatched.species})!",
+                        )
+                    }
+                }
+                incubatorUpdates.filter { it.didHatch }.forEach { update ->
+                    val hatched = update.updatedPet
+                    runCatching {
+                        activeGameRepository.logTribeActivity(
+                            tribeId = tribe.id,
+                            actorPlayerId = player.id,
+                            eventType = "pet_hatched",
+                            summary = "${player.displayName}'s steps hatched ${hatched.name} (${hatched.species}) in the Shared Incubator!",
+                        )
+                    }
+                }
+                if (resolution.masteryStarsGained > 0 && !targetHex.isCitadel) {
+                    runCatching {
+                        activeGameRepository.logTribeActivity(
+                            tribeId = tribe.id,
+                            actorPlayerId = player.id,
+                            eventType = "hex_mastery",
+                            summary = "${player.displayName} elevated ${targetHex.displayTitle} to ${resolution.hexMasteryStarsAfter}★ Mastery!",
+                        )
+                    }
+                }
+
+                _uiState.update { current ->
+                    current.copy(todaySyncedSteps = current.todaySyncedSteps + resolution.stepsProcessed)
+                }
+                refreshSnapshot(preferredTribeId = tribe.id)
+
+                val stepEvents = buildList {
+                    addAll(resolution.emittedEvents)
+                    incubatorUpdates.filter { it.didHatch }.forEach { update ->
+                        add(
+                            GameEvent.EggHatched(
+                                petId = update.updatedPet.id,
+                                species = update.updatedPet.species,
+                            )
+                        )
+                    }
+                    if (bossDamageDealt > 0L && bossBefore != null) {
+                        add(
+                            GameEvent.WorldBossDamaged(
+                                bossId = bossBefore.id,
+                                damage = bossDamageDealt,
+                                bossDefeatedNow = bossDefeatedNow,
+                            )
+                        )
+                    }
+                }
+                val progressionNotice = recordGameEvents(stepEvents)
+
+                val reaction = if (resolution.petUpdate?.didHatch == true) {
+                    CompanionReaction.HATCHED
+                } else {
+                    CompanionReaction.TAP_BOUNCE
+                }
+
+                val statusHeadline = when {
+                    bossDefeatedNow && bossBefore != null ->
+                        "Victory! Dealt $bossDamageDealt dmg and defeated ${bossBefore.bossName}! Claim your Boss Chest!"
+                    autoMarchCompleted ->
+                        "Couch Auto-March complete in ${targetHex.displayTitle} (${resolution.stepsProcessed} virtual steps)!"
+                    resolution.masteryStarsGained > 0 ->
+                        "${targetHex.displayTitle} reached ${resolution.hexMasteryStarsAfter}★ Mastery! (${HexMasteryRules.perkSummary(resolution.hexMasteryStarsAfter)})"
+                    resolution.stepsProcessed > 0L && workoutMinutes > 0 ->
+                        "Auto-synced ${resolution.stepsProcessed} steps & ${workoutMinutes}m workout!"
+                    resolution.stepsProcessed > 0L && effectiveSource == AdventureSource.AUTO_MARCH ->
+                        "Auto-March tick: +${resolution.stepsProcessed} virtual steps in ${targetHex.displayTitle}!"
+                    resolution.stepsProcessed > 0L ->
+                        "Auto-synced ${resolution.stepsProcessed} steps across ${targetHex.displayTitle}!"
+                    else ->
+                        "Logged ${workoutMinutes}m workout: +${resolution.overdriveStepsGranted} Overdrive Steps (2x XP & +25% Rare)!"
+                } + progressionNotice
+
+                val potionsConsumedTotal = resolution.potionsConsumed.values.sum().toInt()
+                walkReportSequence += 1L
+                stripFeedbackSequence += 1L
+                val stripPopups = buildList {
+                    resolution.resourceDrops.entries
+                        .filter { it.value > 0L }
+                        .sortedByDescending { it.value }
+                        .take(2)
+                        .forEach { (key, qty) -> add("+$qty ${key.displayName}") }
+                    if (resolution.xpGained > 0L) {
+                        add("+${resolution.xpGained} XP")
+                    }
+                    if (bossDamageDealt > 0L) {
+                        add("-${bossDamageDealt} HP")
+                    } else if (resolution.monstersDefeated > 0) {
+                        add("-${resolution.monstersDefeated * 18} HP")
+                    }
+                }
+
+                _uiState.update { current ->
+                    current.copy(
+                        lastWalkReport = WalkReport(
+                            reportId = walkReportSequence,
+                            zoneName = targetHex.displayTitle,
+                            stepsWalked = resolution.stepsProcessed,
+                            actionsResolved = resolution.actionsResolved,
+                            xpGained = resolution.xpGained,
+                            leveledUpTo = resolution.updatedPlayer.level.takeIf { resolution.leveledUp },
+                            drops = resolution.resourceDrops,
+                            petHeadline = petHeadline,
+                            monstersDefeated = resolution.monstersDefeated,
+                            skillXpGained = resolution.skillXpGained,
+                            leveledUpSkills = resolution.leveledUpSkills,
+                            workoutMinutesSynced = workoutMinutes,
+                            overdriveStepsUsed = resolution.overdriveStepsUsed,
+                            overdriveStepsRemaining = resolution.overdriveStepsRemaining,
+                            bonusEggDiscovered = discoveredEggSpeciesName != null,
+                            worldBossDamageDealt = bossDamageDealt,
+                            worldBossDefeated = bossDefeatedNow,
+                            potionsConsumedCount = potionsConsumedTotal,
+                            defeatPenaltiesTriggered = resolution.defeatPenaltiesTriggered,
+                            defeatPenaltiesAvoided = resolution.defeatPenaltiesAvoided,
+                            elementalRuneActivations = resolution.elementalRuneActivations,
+                            partnerElementMatched = resolution.partnerElementMatched,
+                            partnerElementYieldBonusPct = resolution.partnerElementYieldBonusPct,
+                            partnerBondBonusPct = resolution.partnerBondBonusPct,
+                        ),
+                        lastAdventureStripEvent = if (stripPopups.isNotEmpty()) {
+                            AdventureStripFeedback(
+                                sequenceId = stripFeedbackSequence,
+                                popups = stripPopups,
+                                triggeredCombat = resolution.monstersDefeated > 0 || bossDamageDealt > 0L,
+                            )
+                        } else {
+                            current.lastAdventureStripEvent
+                        },
+                        companionReaction = reaction,
+                        companionReactionCount = current.companionReactionCount + 1,
+                        statusMessage = if (!silentWhenEmpty || summaryToPersist != null || resolution.masteryStarsGained > 0 || bossDefeatedNow) {
+                            statusHeadline
+                        } else {
+                            current.statusMessage
+                        },
+                    )
+                }
+            } finally {
+                _uiState.update { it.copy(isAutoSyncing = false) }
+            }
+        }
+    }
+
+    private fun buildPetHeadline(
+        discoveredEggSpeciesName: String?,
+        resolution: StepResolutionResult,
+        stepDelta: Long,
+    ): String? = when {
+        discoveredEggSpeciesName != null ->
+            "Rare discovery! Found a $discoveredEggSpeciesName Egg for the Tribe Incubator!"
+        resolution.petUpdate != null && stepDelta > 0L -> resolution.petUpdate.let { petUpdate ->
+            when {
+                petUpdate.didHatch -> "${petUpdate.updatedPet.name} hatched from the Mystery Egg!"
+                petUpdate.updatedPet.stage == PetStage.EGG ->
+                    "Egg warmed by ${petUpdate.hatchStepsApplied} steps (${petUpdate.updatedPet.hatchStepsRemaining} left to hatch)."
+                petUpdate.didEvolve ->
+                    "${petUpdate.updatedPet.name} evolved into ${petUpdate.updatedPet.stage.displayName}!"
+                else ->
+                    "${petUpdate.updatedPet.name} gained +${petUpdate.bondXpGained} Bond XP."
+            }
+        }
+        else -> null
+    }
+
+    private fun buildAdventureSummary(
+        summaryId: String,
+        source: AdventureSource,
+        targetHex: ExploredHex,
+        resolution: StepResolutionResult,
+        bossDamageDealt: Long,
+        bossDefeatedNow: Boolean,
+        workoutMinutes: Int,
+        discoveredEggSpeciesName: String?,
+        petHeadline: String?,
+        createdAtEpochMillis: Long,
+    ): AdventureSummary = AdventureSummary(
+        summaryId = summaryId,
+        source = source,
+        hexQ = targetHex.coordinate.q,
+        hexR = targetHex.coordinate.r,
+        zoneName = targetHex.displayTitle,
+        stepsWalked = resolution.stepsProcessed,
+        actionsResolved = resolution.actionsResolved,
+        xpGained = resolution.xpGained,
+        leveledUpTo = resolution.updatedPlayer.level.takeIf { resolution.leveledUp },
+        skillXpGained = resolution.skillXpGained.mapKeys { it.key.dbKey },
+        leveledUpSkills = resolution.leveledUpSkills.mapKeys { it.key.dbKey },
+        itemsGathered = resolution.resourceDrops.mapKeys { it.key.dbKey },
+        monstersDefeated = resolution.monstersDefeated,
+        worldBossDamage = bossDamageDealt,
+        worldBossDefeated = bossDefeatedNow,
+        masteryStarsGained = resolution.masteryStarsGained,
+        hexMasteryStarsAfter = resolution.hexMasteryStarsAfter,
+        workoutMinutesSynced = workoutMinutes,
+        overdriveStepsUsed = resolution.overdriveStepsUsed,
+        bonusEggSpecies = discoveredEggSpeciesName,
+        petHeadline = petHeadline,
+        createdAtEpochMillis = createdAtEpochMillis,
+    )
+
+    private fun mergeAdventureSummaries(
+        existing: AdventureSummary?,
+        next: AdventureSummary,
+    ): AdventureSummary {
+        if (existing == null) return next
+        val mergedItems = existing.itemsGathered.toMutableMap()
+        next.itemsGathered.forEach { (key, qty) ->
+            mergedItems[key] = (mergedItems[key] ?: 0L) + qty
+        }
+        val mergedSkills = existing.skillXpGained.toMutableMap()
+        next.skillXpGained.forEach { (key, xp) ->
+            mergedSkills[key] = (mergedSkills[key] ?: 0L) + xp
+        }
+        val mergedLevelSkills = existing.leveledUpSkills.toMutableMap()
+        next.leveledUpSkills.forEach { (key, lvl) ->
+            mergedLevelSkills[key] = maxOf(mergedLevelSkills[key] ?: 0, lvl)
+        }
+        return next.copy(
+            stepsWalked = existing.stepsWalked + next.stepsWalked,
+            actionsResolved = existing.actionsResolved + next.actionsResolved,
+            xpGained = existing.xpGained + next.xpGained,
+            leveledUpTo = next.leveledUpTo ?: existing.leveledUpTo,
+            skillXpGained = mergedSkills,
+            leveledUpSkills = mergedLevelSkills,
+            itemsGathered = mergedItems,
+            monstersDefeated = existing.monstersDefeated + next.monstersDefeated,
+            worldBossDamage = existing.worldBossDamage + next.worldBossDamage,
+            worldBossDefeated = existing.worldBossDefeated || next.worldBossDefeated,
+            masteryStarsGained = existing.masteryStarsGained + next.masteryStarsGained,
+            hexMasteryStarsAfter = maxOf(existing.hexMasteryStarsAfter, next.hexMasteryStarsAfter),
+            workoutMinutesSynced = existing.workoutMinutesSynced + next.workoutMinutesSynced,
+            overdriveStepsUsed = existing.overdriveStepsUsed + next.overdriveStepsUsed,
+            bonusEggSpecies = next.bonusEggSpecies ?: existing.bonusEggSpecies,
+            petHeadline = next.petHeadline ?: existing.petHeadline,
+        )
     }
 
     fun claimWorldBossChest() {
@@ -1047,7 +1415,11 @@ class KinhearthViewModel(
         }
 
         val startedAt = Clock.System.now().toEpochMilliseconds()
-        val finishesAt = startedAt + ExpeditionResolver.effectiveDurationMillis(pet, duration)
+        val finishesAt = startedAt + ExpeditionResolver.effectiveDurationMillis(
+            pet = pet,
+            duration = duration,
+            targetHexMasteryStars = targetHex.effectiveMasteryStars,
+        )
         runGuarded {
             activeGameRepository.dispatchPetExpedition(
                 tribeId = tribe.id,
@@ -1778,10 +2150,15 @@ class KinhearthViewModel(
         } else {
             ScreenStage.MAIN_GAME
         }
-        val currentCoord = _uiState.value.activeAdventureCoord
+        val currentCoord = if (_uiState.value.stage == ScreenStage.MAIN_GAME) {
+            _uiState.value.activeAdventureCoord
+        } else {
+            snapshot.player.activeHexCoordinate
+        }
         val validCoord = snapshot.exploredHexes
             .firstOrNull { it.coordinate == currentCoord && !it.isCitadel }
             ?.coordinate
+            ?: snapshot.exploredHexes.firstOrNull { it.coordinate == snapshot.player.activeHexCoordinate && !it.isCitadel }?.coordinate
             ?: snapshot.exploredHexes.firstOrNull { !it.isCitadel }?.coordinate
             ?: HexCoordinate.STARTER_WOODS
 
@@ -1835,8 +2212,18 @@ class KinhearthViewModel(
         val activeTribeId = snapshot.activeTribe?.id
         if (activeTribeId != null) {
             ensureRealtimeSubscriptions(activeTribeId, snapshot.player.id)
+            if (nextStage == ScreenStage.MAIN_GAME) {
+                ensureAutoSyncLoop()
+                if (!autoSyncRequestedThisSession) {
+                    autoSyncRequestedThisSession = true
+                    viewModelScope.launch {
+                        syncAdventureProgress(source = AdventureSource.AUTO_SYNC, silentWhenEmpty = true)
+                    }
+                }
+            }
         } else {
             stopRealtimeSubscriptions()
+            stopAutoSyncLoop()
         }
         publishWearSnapshot()
     }
@@ -1890,13 +2277,18 @@ class KinhearthViewModel(
         realtimeHexJob = viewModelScope.launch {
             activeGameRepository.observeExploredHexes(tribeId)
                 .catch { /* Keep snapshot hexes if stream closes */ }
-                .collect { newHex ->
+                .collect { updatedHex ->
                     _uiState.update { current ->
-                        if (current.exploredHexes.any { it.coordinate == newHex.coordinate }) {
-                            current
+                        val existingIdx = current.exploredHexes.indexOfFirst {
+                            it.coordinate == updatedHex.coordinate
+                        }
+                        if (existingIdx >= 0) {
+                            val updatedList = current.exploredHexes.toMutableList()
+                            updatedList[existingIdx] = updatedHex
+                            current.copy(exploredHexes = updatedList)
                         } else {
                             current.copy(
-                                exploredHexes = current.exploredHexes + newHex,
+                                exploredHexes = current.exploredHexes + updatedHex,
                             )
                         }
                     }
@@ -1984,5 +2376,7 @@ class KinhearthViewModel(
 
     companion object {
         const val EGG_ADOPTION_SUNBERRY_COST: Long = 5L
+        const val AUTO_SYNC_INTERVAL_MILLIS: Long = 15_000L
+        const val LOOT_SCROLL_MIN_STEPS: Long = 100L
     }
 }

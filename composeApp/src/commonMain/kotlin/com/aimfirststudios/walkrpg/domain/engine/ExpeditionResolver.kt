@@ -43,15 +43,23 @@ object ExpeditionResolver {
     fun isElementMatched(pet: Pet, biome: HexBiome): Boolean =
         biome.favoredElement != null && biome.favoredElement in pet.speciesInfo.elements
 
-    fun speedReductionFraction(pet: Pet): Double {
+    fun speedReductionFraction(
+        pet: Pet,
+        targetHexMasteryStars: Int = 0,
+    ): Double {
         if (pet.isEgg) return 0.0
         val spiritBonus = pet.currentStats.spirit * 0.008
         val traitBonus = PetTraitCatalog.aggregateActiveEffects(pet).expeditionSpeedBonusPct
-        return (spiritBonus + traitBonus).coerceIn(0.0, 0.50)
+        val masteryBonus = HexMasteryRules.expeditionSpeedBonusPct(targetHexMasteryStars)
+        return (spiritBonus + traitBonus + masteryBonus).coerceIn(0.0, 0.65)
     }
 
-    fun effectiveDurationMillis(pet: Pet, duration: ExpeditionDuration): Long {
-        val reduction = speedReductionFraction(pet)
+    fun effectiveDurationMillis(
+        pet: Pet,
+        duration: ExpeditionDuration,
+        targetHexMasteryStars: Int = 0,
+    ): Long {
+        val reduction = speedReductionFraction(pet, targetHexMasteryStars)
         val scaled = (duration.durationMillis.toDouble() * (1.0 - reduction)).roundToLong()
         return scaled.coerceAtLeast(5L * 60_000L)
     }
@@ -73,14 +81,15 @@ object ExpeditionResolver {
         val estimatedTotal = ceil(baseTotal.toDouble() * totalMultiplier).toLong().coerceAtLeast(1L)
         val bondXp = computeBondXp(duration, targetHex.tier, matched)
         val beastXp = computeBeastTamingXp(duration, targetHex.tier)
-        val speedReduction = speedReductionFraction(pet)
+        val masteryStars = targetHex.effectiveMasteryStars
+        val speedReduction = speedReductionFraction(pet, masteryStars)
         return ExpeditionYieldPreview(
             estimatedTotalLoot = estimatedTotal,
             estimatedBondXp = bondXp,
             estimatedBeastTamingXp = beastXp,
             elementMatched = matched,
             lootMultiplier = WorldMapGenerator.tierLootMultiplier(targetHex.tier) * totalMultiplier,
-            effectiveDurationSeconds = (effectiveDurationMillis(pet, duration) / 1000L).coerceAtLeast(1L),
+            effectiveDurationSeconds = (effectiveDurationMillis(pet, duration, masteryStars) / 1000L).coerceAtLeast(1L),
             speedReductionPct = (speedReduction * 100.0).roundToInt(),
         )
     }

@@ -98,6 +98,29 @@ sealed class HealingPotionItem(
     )
 }
 
+sealed class StaminaConsumableItem(
+    override val id: String,
+    override val displayName: String,
+    override val description: String,
+    val staminaRestore: Int,
+) : ItemDefinition {
+    override val sprite: SpriteSpec
+        get() = SpriteSpec(
+            resourceKey = "item_$id",
+            frameCount = 1,
+            frameWidthPx = 32,
+            frameHeightPx = 32,
+            fps = 1,
+        )
+
+    data object TrailblazersStew : StaminaConsumableItem(
+        id = "trailblazers_stew",
+        displayName = "Trailblazer's Stew",
+        description = "Hearty fireside stew that immediately restores +50 Campfire Stamina for Couch Auto-Marches.",
+        staminaRestore = 50,
+    )
+}
+
 object ConsumableCatalog {
     val allTreats: List<PetTreatItem> = listOf(
         PetTreatItem.RawSunberry,
@@ -121,12 +144,19 @@ object ConsumableCatalog {
         HealingPotionItem.GreaterElixir,
     )
 
+    val allStaminaConsumables: List<StaminaConsumableItem> = listOf(
+        StaminaConsumableItem.TrailblazersStew,
+    )
+
     private val treatsById: Map<String, PetTreatItem> = allTreats.associateBy { it.id }
     private val potionsById: Map<String, HealingPotionItem> = allPotions.associateBy { it.id }
+    private val staminaById: Map<String, StaminaConsumableItem> = allStaminaConsumables.associateBy { it.id }
 
     fun byId(id: String): PetTreatItem? = treatsById[id]
 
     fun potionById(id: String): HealingPotionItem? = potionsById[id]
+
+    fun staminaConsumableById(id: String): StaminaConsumableItem? = staminaById[id]
 
     fun nextAvailablePotion(quantities: Map<String, Long>): HealingPotionItem? =
         allPotions.firstOrNull { (quantities[it.id] ?: 0L) > 0L }

@@ -16,6 +16,11 @@ data class Player(
     val lastStepSyncEpochMillis: Long,
     val overdriveStepsRemaining: Int = 0,
     val combatGambit: CombatGambit = CombatGambit.DEFAULT,
+    val activeHexCoordinate: HexCoordinate = HexCoordinate.STARTER_WOODS,
+    val campfireStamina: Int = 100,
+    val staminaUpdatedAtEpochMillis: Long = lastStepSyncEpochMillis,
+    val autoMarchEndsAtEpochMillis: Long? = null,
+    val lastAdventureSummary: AdventureSummary? = null,
 )
 
 data class PlayerSkill(

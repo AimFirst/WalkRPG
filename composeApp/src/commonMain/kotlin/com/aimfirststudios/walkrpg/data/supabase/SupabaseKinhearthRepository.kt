@@ -2,8 +2,10 @@ package com.aimfirststudios.walkrpg.data.supabase
 
 import com.aimfirststudios.walkrpg.data.dto.AchievementUnlockedDto
 import com.aimfirststudios.walkrpg.data.dto.AchievementUnlockedInsertDto
+import com.aimfirststudios.walkrpg.data.dto.AddHexMasteryStepsParamsDto
 import com.aimfirststudios.walkrpg.data.dto.ClaimBossRewardParamsDto
 import com.aimfirststudios.walkrpg.data.dto.ClaimTribeGiftParamsDto
+import com.aimfirststudios.walkrpg.data.dto.ConsumeCampfireStewParamsDto
 import com.aimfirststudios.walkrpg.data.dto.CraftingJobClaimUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.CraftingJobDto
 import com.aimfirststudios.walkrpg.data.dto.CraftingJobInsertDto
@@ -23,6 +25,9 @@ import com.aimfirststudios.walkrpg.data.dto.PetExpeditionInsertDto
 import com.aimfirststudios.walkrpg.data.dto.PetInsertDto
 import com.aimfirststudios.walkrpg.data.dto.PetProgressUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.PetRenameUpdateDto
+import com.aimfirststudios.walkrpg.data.dto.PlayerActiveHexUpdateDto
+import com.aimfirststudios.walkrpg.data.dto.PlayerAdventureSummaryUpdateDto
+import com.aimfirststudios.walkrpg.data.dto.PlayerAutoMarchEndUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerCombatGambitUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerDailyChallengeClaimUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerDailyChallengeDto
@@ -43,6 +48,7 @@ import com.aimfirststudios.walkrpg.data.dto.PlayerStepSyncUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerXpUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.SendTribeGiftParamsDto
 import com.aimfirststudios.walkrpg.data.dto.SetActivePartnerPetParamsDto
+import com.aimfirststudios.walkrpg.data.dto.StartCouchAutoMarchParamsDto
 import com.aimfirststudios.walkrpg.data.dto.TribeActivityLogDto
 import com.aimfirststudios.walkrpg.data.dto.TribeActivityLogInsertDto
 import com.aimfirststudios.walkrpg.data.dto.TribeBuildingDto
@@ -65,9 +71,11 @@ import com.aimfirststudios.walkrpg.data.dto.toPlayerLoadout
 import com.aimfirststudios.walkrpg.data.dto.toPlayerSkillsMap
 import com.aimfirststudios.walkrpg.data.dto.toTribeBuildingsMap
 import com.aimfirststudios.walkrpg.data.dto.toTribeInventoryMap
+import com.aimfirststudios.walkrpg.domain.engine.CampfireStaminaEngine
 import com.aimfirststudios.walkrpg.domain.engine.PetProgression
 import com.aimfirststudios.walkrpg.domain.engine.StepResolutionResult
 import com.aimfirststudios.walkrpg.domain.engine.WorldMapGenerator
+import com.aimfirststudios.walkrpg.domain.model.AdventureSummary
 import com.aimfirststudios.walkrpg.domain.model.BossChestReward
 import com.aimfirststudios.walkrpg.domain.model.CombatGambit
 import com.aimfirststudios.walkrpg.domain.model.CraftingJob
@@ -868,6 +876,9 @@ class SupabaseKinhearthRepository(
         currentPersonalInventory: InventoryMap,
         currentTribeInventory: InventoryMap,
         result: StepResolutionResult,
+        resolvedHexCoordinate: HexCoordinate?,
+        adventureSummary: AdventureSummary?,
+        clearAutoMarchEndsAt: Boolean,
     ) {
         val nowIso = Clock.System.now().toString()
         supabase.from("players")
@@ -883,6 +894,36 @@ class SupabaseKinhearthRepository(
                     eq("id", player.id)
                 }
             }
+
+        if (adventureSummary != null) {
+            supabase.from("players")
+                .update(PlayerAdventureSummaryUpdateDto(lastAdventureSummary = adventureSummary)) {
+                    filter {
+                        eq("id", player.id)
+                    }
+                }
+        }
+
+        if (clearAutoMarchEndsAt) {
+            supabase.from("players")
+                .update(PlayerAutoMarchEndUpdateDto(autoMarchEndsAt = null)) {
+                    filter {
+                        eq("id", player.id)
+                    }
+                }
+        }
+
+        if (resolvedHexCoordinate != null && result.stepsProcessed > 0L) {
+            supabase.postgrest.rpc(
+                function = "add_hex_mastery_steps",
+                parameters = AddHexMasteryStepsParamsDto(
+                    tribeId = tribeId,
+                    q = resolvedHexCoordinate.q,
+                    r = resolvedHexCoordinate.r,
+                    stepsDelta = result.stepsProcessed,
+                ),
+            )
+        }
 
         if (result.skillXpGained.isNotEmpty()) {
             val skillRows = result.skillXpGained.keys.map { skillType ->
@@ -967,6 +1008,62 @@ class SupabaseKinhearthRepository(
                 }
         }
     }
+
+    override suspend fun updateActiveAdventureHex(
+        playerId: String,
+        coordinate: HexCoordinate,
+    ) {
+        supabase.from("players")
+            .update(
+                PlayerActiveHexUpdateDto(
+                    activeHexQ = coordinate.q,
+                    activeHexR = coordinate.r,
+                )
+            ) {
+                filter {
+                    eq("id", playerId)
+                }
+            }
+    }
+
+    override suspend fun dismissAdventureSummary(playerId: String) {
+        supabase.from("players")
+            .update(PlayerAdventureSummaryUpdateDto(lastAdventureSummary = null)) {
+                filter {
+                    eq("id", playerId)
+                }
+            }
+    }
+
+    @OptIn(ExperimentalTime::class)
+    override suspend fun startCouchAutoMarch(
+        playerId: String,
+        staminaCost: Int,
+        durationMinutes: Int,
+        maxStamina: Int,
+        cozyBedLevel: Int,
+    ): Long {
+        val marchEndIso = supabase.postgrest.rpc(
+            function = "start_couch_auto_march",
+            parameters = StartCouchAutoMarchParamsDto(
+                staminaCost = staminaCost,
+                durationMinutes = durationMinutes,
+                maxStamina = maxStamina,
+            ),
+        ).decodeAs<String>()
+        return Instant.parse(marchEndIso).toEpochMilliseconds()
+    }
+
+    override suspend fun consumeTrailblazersStew(
+        playerId: String,
+        cozyBedLevel: Int,
+    ): Int = supabase.postgrest.rpc(
+        function = "consume_campfire_stew",
+        parameters = ConsumeCampfireStewParamsDto(
+            stewItemKey = "trailblazers_stew",
+            restoreAmount = CampfireStaminaEngine.TRAILBLAZERS_STEW_RESTORE,
+        ),
+    ).decodeAs<Int>()
 
     override suspend fun equipPartnerPet(tribeId: String, petId: String) {
         supabase.postgrest.rpc(
@@ -1447,15 +1544,24 @@ class SupabaseKinhearthRepository(
 
     override fun observeExploredHexes(tribeId: String): Flow<ExploredHex> = callbackFlow {
         val channel = supabase.channel("tribe-hexes-$tribeId")
-        val insertFlow = channel.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
+        val changeFlow = channel.postgresChangeFlow<PostgresAction>(schema = "public") {
             table = "explored_hexes"
             filter("tribe_id", FilterOperator.EQ, tribeId)
         }
-        val collectorJob = insertFlow
+        val collectorJob = changeFlow
             .onEach { action ->
-                runCatching { action.decodeRecord<ExploredHexDto>().toDomain() }
-                    .getOrNull()
-                    ?.let { trySend(it) }
+                val decoded = when (action) {
+                    is PostgresAction.Insert -> runCatching {
+                        action.decodeRecord<ExploredHexDto>().toDomain()
+                    }.getOrNull()
+                    is PostgresAction.Update -> runCatching {
+                        action.decodeRecord<ExploredHexDto>().toDomain()
+                    }.getOrNull()
+                    else -> null
+                }
+                if (decoded != null) {
+                    trySend(decoded)
+                }
             }
             .launchIn(this)
 

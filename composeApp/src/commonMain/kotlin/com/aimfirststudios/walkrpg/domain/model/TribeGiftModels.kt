@@ -66,6 +66,15 @@ object ItemDisplayResolver {
             )
         }
 
+        ConsumableCatalog.staminaConsumableById(itemKey)?.let { meal ->
+            return ItemDisplayInfo(
+                itemKey = itemKey,
+                displayName = meal.displayName,
+                categoryLabel = "Campfire Meal",
+                icon = "🍲",
+            )
+        }
+
         val fallbackName = itemKey.split('_')
             .filter { it.isNotBlank() }
             .joinToString(" ") { part ->

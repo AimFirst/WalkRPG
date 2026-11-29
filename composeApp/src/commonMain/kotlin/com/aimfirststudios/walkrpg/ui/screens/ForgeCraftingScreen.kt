@@ -436,6 +436,14 @@ private fun RecipeCard(
                         color = KinhearthPalette.MossGreen,
                     )
                 }
+
+                is CraftRecipe.StaminaRecipe -> {
+                    Text(
+                        text = "Restores +${recipe.consumable.staminaRestore} Campfire Stamina immediately for Auto-Marches",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = KinhearthPalette.HearthAmber,
+                    )
+                }
             }
 
             val costText = recipe.materialCosts.entries.joinToString(" • ") { (key, qty) ->

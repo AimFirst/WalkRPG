@@ -102,6 +102,27 @@ sealed class CraftRecipe(
         craftingXpReward = craftingXpReward,
     )
 
+    sealed class StaminaRecipe(
+        val consumable: StaminaConsumableItem,
+        outputQuantity: Long,
+        requiredBuildingLevel: Int,
+        materialCosts: Map<ItemKey, Long>,
+        baseDurationSeconds: Long,
+        craftingXpReward: Long,
+    ) : CraftRecipe(
+        id = consumable.id,
+        outputItemId = consumable.id,
+        outputQuantity = outputQuantity,
+        displayName = consumable.displayName,
+        description = consumable.description,
+        category = RecipeCategory.POTION,
+        station = CraftingStation.ALCHEMY_LAB,
+        requiredBuildingLevel = requiredBuildingLevel,
+        materialCosts = materialCosts,
+        baseDurationSeconds = baseDurationSeconds,
+        craftingXpReward = craftingXpReward,
+    )
+
     // Tier 1 Blacksmith Equipment
     data object CraftOakClub : EquipmentRecipe(
         equipment = EquipmentItem.OakClub,
@@ -265,6 +286,15 @@ sealed class CraftRecipe(
         baseDurationSeconds = 50L,
         craftingXpReward = 65L,
     )
+
+    data object CraftTrailblazersStew : StaminaRecipe(
+        consumable = StaminaConsumableItem.TrailblazersStew,
+        outputQuantity = 2L,
+        requiredBuildingLevel = 1,
+        materialCosts = mapOf(ItemKey.SUNBERRY to 4L, ItemKey.OAK_WOOD to 3L),
+        baseDurationSeconds = 25L,
+        craftingXpReward = 35L,
+    )
 }
 
 object RecipeCatalog {
@@ -288,6 +318,7 @@ object RecipeCatalog {
         CraftRecipe.CraftAmberNectarTreat,
         CraftRecipe.CraftHealingDraught,
         CraftRecipe.CraftGreaterElixir,
+        CraftRecipe.CraftTrailblazersStew,
     )
 
     private val byIdMap: Map<String, CraftRecipe> = all.associateBy { it.id }

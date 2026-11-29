@@ -147,6 +147,14 @@ class StepResolver(
         val tierXpMult = WorldMapGenerator.tierXpMultiplier(hexTier)
         val encounterChance = WorldMapGenerator.scaledEncounterChance(biome, hexTier)
         val monsterPower = WorldMapGenerator.scaledMonsterPower(biome, hexTier)
+        val hexStepsBefore = hex.stepsInvested.coerceAtLeast(0L)
+        val hexMasteryStarsBefore = hex.effectiveMasteryStars
+        val hexStepsAfter = if (hex.isCitadel) hexStepsBefore else hexStepsBefore + safeSteps
+        val hexMasteryStarsAfter = if (hex.isCitadel) 0 else HexMasteryRules.starsForSteps(hexStepsAfter)
+        val masteryStarsGained = (hexMasteryStarsAfter - hexMasteryStarsBefore).coerceAtLeast(0)
+        val masteryYieldMultiplier = 1.0 + HexMasteryRules.resourceYieldBonusPct(hexMasteryStarsBefore)
+        val masteryRareEggBonus = if (hex.isCitadel) 0.0 else HexMasteryRules.rareEggChanceBonusPct(hexMasteryStarsBefore)
+        val rareElementalEggDropEligible = !hex.isCitadel && HexMasteryRules.unlocksRareElementalEggs(hexMasteryStarsBefore)
 
         val drops = mutableMapOf<ItemKey, Long>()
         val skillXpEarned = mutableMapOf<SkillType, Long>()
@@ -215,7 +223,9 @@ class StepResolver(
                 petMods.traitEffects.resourceYieldBonusPct +
                 itemSpecificTraitBonus
 
-            var amount = rollMultipliedAmount(baseYieldMultiplier * petYieldMultiplier * tierLootMult)
+            var amount = rollMultipliedAmount(
+                baseYieldMultiplier * petYieldMultiplier * tierLootMult * masteryYieldMultiplier
+            )
             if (effectiveRareDropChance > 0.0 && random.nextDouble() < effectiveRareDropChance) {
                 amount += 1L
                 rareDropsTriggered += 1
@@ -369,6 +379,7 @@ class StepResolver(
         val rareEggChance = (
             BASE_RARE_EGG_CHANCE +
                 stats.rareEggChanceBonusPct +
+                masteryRareEggBonus +
                 if (overdriveActionsResolved > 0) OVERDRIVE_RARE_DROP_BONUS else 0.0
             ).coerceAtMost(1.0)
         val bonusEggDiscovered = actionsResolved > 0 && random.nextDouble() < rareEggChance
@@ -461,6 +472,13 @@ class StepResolver(
             partnerElementYieldBonusPct = (petMods.elementYieldBonusPct * 100.0).roundToInt(),
             partnerBondBonusPct = (petMods.elementBondBonusPct * 100.0).roundToInt(),
             homesteadPassiveBondXp = homesteadPassiveBondXp,
+            hexCoordinate = hex.coordinate,
+            hexStepsBefore = hexStepsBefore,
+            hexStepsAfter = hexStepsAfter,
+            hexMasteryStarsBefore = hexMasteryStarsBefore,
+            hexMasteryStarsAfter = hexMasteryStarsAfter,
+            masteryStarsGained = masteryStarsGained,
+            rareElementalEggDropEligible = rareElementalEggDropEligible,
             emittedEvents = emittedEvents,
         )
     }
@@ -540,5 +558,12 @@ data class StepResolutionResult(
     val partnerElementYieldBonusPct: Int = 0,
     val partnerBondBonusPct: Int = 0,
     val homesteadPassiveBondXp: Long = 0L,
+    val hexCoordinate: HexCoordinate = HexCoordinate.STARTER_WOODS,
+    val hexStepsBefore: Long = 0L,
+    val hexStepsAfter: Long = 0L,
+    val hexMasteryStarsBefore: Int = 0,
+    val hexMasteryStarsAfter: Int = 0,
+    val masteryStarsGained: Int = 0,
+    val rareElementalEggDropEligible: Boolean = false,
     val emittedEvents: List<GameEvent> = emptyList(),
 )

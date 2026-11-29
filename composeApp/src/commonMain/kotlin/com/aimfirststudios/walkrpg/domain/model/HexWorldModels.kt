@@ -1,5 +1,6 @@
 package com.aimfirststudios.walkrpg.domain.model
 
+import com.aimfirststudios.walkrpg.domain.engine.HexMasteryRules
 import com.kinhearth.domain.catalog.PetElement
 import kotlin.math.abs
 
@@ -161,11 +162,38 @@ data class ExploredHex(
     val tier: Int,
     val unlockedByPlayerId: String? = null,
     val unlockedAtEpochMillis: Long = 0L,
+    val stepsInvested: Long = 0L,
+    val masteryStars: Int = HexMasteryRules.starsForSteps(stepsInvested),
 ) {
     val isCitadel: Boolean get() = biome == HexBiome.CITADEL
 
+    val effectiveMasteryStars: Int
+        get() = if (isCitadel) {
+            0
+        } else {
+            maxOf(masteryStars.coerceIn(0, HexMasteryRules.MAX_STARS), HexMasteryRules.starsForSteps(stepsInvested))
+        }
+
+    val masteryResourceYieldBonusPct: Double
+        get() = if (isCitadel) 0.0 else HexMasteryRules.resourceYieldBonusPct(effectiveMasteryStars)
+
+    val masteryExpeditionSpeedBonusPct: Double
+        get() = if (isCitadel) 0.0 else HexMasteryRules.expeditionSpeedBonusPct(effectiveMasteryStars)
+
+    val unlocksRareElementalEggs: Boolean
+        get() = !isCitadel && HexMasteryRules.unlocksRareElementalEggs(effectiveMasteryStars)
+
     val displayTitle: String
         get() = if (isCitadel) biome.displayName else "Tier $tier ${biome.displayName}"
+
+    fun withAddedSteps(delta: Long): ExploredHex {
+        if (isCitadel || delta <= 0L) return this
+        val nextSteps = stepsInvested + delta
+        return copy(
+            stepsInvested = nextSteps,
+            masteryStars = HexMasteryRules.starsForSteps(nextSteps),
+        )
+    }
 }
 
 data class FrontierHexPreview(
