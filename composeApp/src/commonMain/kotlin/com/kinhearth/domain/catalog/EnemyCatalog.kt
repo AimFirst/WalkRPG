@@ -19,9 +19,15 @@ object EnemyCatalog {
     fun monstersForBiome(biome: HexBiome): List<MonsterDefinition> =
         MonsterCatalog.byBiome(biome)
 
+    fun primaryMonsterForBiome(biome: HexBiome): MonsterDefinition? =
+        monstersForBiome(biome).firstOrNull()
+
     fun monsterByKey(monsterKey: String): MonsterDefinition? =
         MonsterCatalog.byKey(monsterKey)
 
     fun worldBossByKey(bossKey: String): WorldBossTemplate =
         WorldBossCatalog.byKey(bossKey)
+
+    fun bySpriteKey(resourceKey: String): HasSprite? =
+        all.firstOrNull { it.sprite.resourceKey.equals(resourceKey.trim(), ignoreCase = true) }
 }

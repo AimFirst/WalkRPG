@@ -63,9 +63,9 @@ import com.aimfirststudios.walkrpg.domain.model.TribeMemberProfile
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
 import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
 import com.aimfirststudios.walkrpg.domain.steps.HealthSensorState
-import com.aimfirststudios.walkrpg.presentation.AdventureStripFeedback
 import com.aimfirststudios.walkrpg.presentation.CompanionReaction
 import com.aimfirststudios.walkrpg.presentation.WalkReport
+import com.kinhearth.domain.adventure.AdventureEncounter
 import com.aimfirststudios.walkrpg.ui.components.AdventureStripView
 import com.aimfirststudios.walkrpg.ui.components.AnimatedWalkReportCard
 import com.aimfirststudios.walkrpg.ui.components.CompanionCanvasWidget
@@ -118,9 +118,10 @@ fun CampHomeScreen(
     achievementBonuses: AchievementStatBonuses = AchievementStatBonuses.NONE,
     homesteadPerks: HomesteadPerkBonuses = HomesteadPerkBonuses.NONE,
     cozyBedLevel: Int = 1,
-    lastAdventureStripEvent: AdventureStripFeedback? = null,
+    encounterQueue: List<AdventureEncounter> = emptyList(),
     isAutoSyncing: Boolean = false,
     isBusy: Boolean,
+    onConsumeAdventureEncounter: (String) -> Unit = {},
     onSmartBannerAction: (SmartBannerActionTarget) -> Unit = {},
     onSelectAdventureHex: (HexCoordinate) -> Unit,
     onOpenWorldMap: () -> Unit,
@@ -182,9 +183,10 @@ fun CampHomeScreen(
             cozyBedLevel = cozyBedLevel,
             stewCount = stewCount,
             healthSensorState = healthSensorState,
-            lastStripEvent = lastAdventureStripEvent,
+            encounterQueue = encounterQueue,
             isAutoSyncing = isAutoSyncing,
             isBusy = isBusy,
+            onEncounterConsumed = onConsumeAdventureEncounter,
             onStartAutoMarch = onStartAutoMarch,
             onConsumeStew = onConsumeStew,
         )

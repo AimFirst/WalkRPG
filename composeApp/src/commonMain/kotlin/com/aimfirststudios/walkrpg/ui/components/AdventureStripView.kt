@@ -34,10 +34,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -60,16 +60,19 @@ import com.aimfirststudios.walkrpg.domain.engine.HexMasteryRules
 import com.aimfirststudios.walkrpg.domain.model.AutoMarchOption
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
+import com.aimfirststudios.walkrpg.domain.model.ItemDisplayResolver
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.Player
 import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
 import com.aimfirststudios.walkrpg.domain.steps.HealthSensorState
-import com.aimfirststudios.walkrpg.presentation.AdventureStripFeedback
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
+import com.kinhearth.domain.adventure.AdventureEncounter
+import com.kinhearth.domain.adventure.EncounterKind
 import com.kinhearth.domain.catalog.CraftingCalculator
 import com.kinhearth.domain.catalog.EnemyCatalog
 import com.kinhearth.domain.catalog.ResourceNodeCatalog
+import com.kinhearth.domain.catalog.SkillType
 import com.kinhearth.ui.sprites.AdventureSprites
 import com.kinhearth.ui.sprites.HeroAnimationState
 import com.kinhearth.ui.sprites.SpriteRegistry
@@ -86,10 +89,72 @@ import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.delay
 
 enum class AdventureStripMode {
-    WALKING_SYNC_ACTIVE,
+    PLAYING_ENCOUNTER,
     AUTO_MARCHING,
+    SYNCING_STEPS,
     RESTING_BY_CAMPFIRE,
 }
+
+internal enum class EncounterPopupStyle {
+    DAMAGE,
+    LOOT,
+    XP,
+}
+
+internal data class EncounterPopupLine(
+    val text: String,
+    val style: EncounterPopupStyle,
+)
+
+internal fun buildEncounterPopups(encounter: AdventureEncounter): List<EncounterPopupLine> = buildList {
+    if (encounter.kind == EncounterKind.COMBAT && encounter.damageDealt > 0) {
+        add(
+            EncounterPopupLine(
+                text = "-${encounter.damageDealt} HP",
+                style = EncounterPopupStyle.DAMAGE,
+            )
+        )
+    }
+    val lootKey = encounter.lootItemKey
+    if (lootKey != null && encounter.lootQuantity > 0) {
+        val itemName = ItemDisplayResolver.resolve(lootKey).displayName
+        add(
+            EncounterPopupLine(
+                text = "+${encounter.lootQuantity} $itemName",
+                style = EncounterPopupStyle.LOOT,
+            )
+        )
+    }
+    if (encounter.xpGained > 0) {
+        val skillName = SkillType.fromDbKey(encounter.skillKey)?.displayName ?: encounter.skillKey
+        add(
+            EncounterPopupLine(
+                text = "+${encounter.xpGained} XP • $skillName",
+                style = EncounterPopupStyle.XP,
+            )
+        )
+    }
+}
+
+internal fun resolveEncounterSpriteSpec(encounter: AdventureEncounter): SpriteSpec =
+    when (encounter.kind) {
+        EncounterKind.HARVEST -> ResourceNodeCatalog.bySpriteKey(encounter.targetSpriteKey)?.sprite
+            ?: SpriteSpec(
+                resourceKey = encounter.targetSpriteKey,
+                frameCount = 2,
+                frameWidthPx = 32,
+                frameHeightPx = 32,
+                fps = 2,
+            )
+        EncounterKind.COMBAT -> EnemyCatalog.bySpriteKey(encounter.targetSpriteKey)?.sprite
+            ?: SpriteSpec(
+                resourceKey = encounter.targetSpriteKey,
+                frameCount = 4,
+                frameWidthPx = 32,
+                frameHeightPx = 32,
+                fps = 6,
+            )
+    }
 
 private data class BiomeDioramaPalette(
     val skyTop: Color,
@@ -101,10 +166,13 @@ private data class BiomeDioramaPalette(
     val particle: Color,
 )
 
-private const val ENCOUNTER_CYCLE_MILLIS = 5_200f
-private const val HERO_ACT_START_FRACTION = 0.56f
-private const val HERO_ACT_DURATION_FRACTION = 600f / ENCOUNTER_CYCLE_MILLIS
-private const val HERO_ACT_END_FRACTION = HERO_ACT_START_FRACTION + HERO_ACT_DURATION_FRACTION
+private const val ENCOUNTER_PLAYBACK_MILLIS = 3_000L
+private const val HERO_ACT_START_FRACTION = 0.48f
+private const val HERO_ACT_END_FRACTION = 0.70f
+private const val HERO_ACT_DURATION_FRACTION = HERO_ACT_END_FRACTION - HERO_ACT_START_FRACTION
+private const val IMPACT_FRACTION = 0.57f
+private const val FADE_OUT_START_FRACTION = 0.78f
+private const val FADE_OUT_END_FRACTION = 0.96f
 
 @OptIn(ExperimentalTime::class)
 @Composable
@@ -116,9 +184,10 @@ fun AdventureStripView(
     cozyBedLevel: Int,
     stewCount: Long,
     healthSensorState: HealthSensorState,
-    lastStripEvent: AdventureStripFeedback?,
+    encounterQueue: List<AdventureEncounter>,
     isAutoSyncing: Boolean,
     isBusy: Boolean,
+    onEncounterConsumed: (String) -> Unit,
     onStartAutoMarch: (AutoMarchOption) -> Unit,
     onConsumeStew: () -> Unit,
     modifier: Modifier = Modifier,
@@ -151,9 +220,13 @@ fun AdventureStripView(
     }
     val isAutoMarching = remainingMarchSeconds > 0L
 
+    val currentEncounter = encounterQueue.firstOrNull()
+    val isPlayingEncounter = currentEncounter != null
+
     val mode = when {
+        isPlayingEncounter -> AdventureStripMode.PLAYING_ENCOUNTER
         isAutoMarching -> AdventureStripMode.AUTO_MARCHING
-        healthSensorState == HealthSensorState.READY -> AdventureStripMode.WALKING_SYNC_ACTIVE
+        isAutoSyncing -> AdventureStripMode.SYNCING_STEPS
         else -> AdventureStripMode.RESTING_BY_CAMPFIRE
     }
 
@@ -169,7 +242,7 @@ fun AdventureStripView(
     )
 
     val biomePalette = activeHex.biome.dioramaPalette()
-    val isMoving = mode != AdventureStripMode.RESTING_BY_CAMPFIRE
+    val isTravelling = mode != AdventureStripMode.RESTING_BY_CAMPFIRE
 
     val infiniteTransition = rememberInfiniteTransition(label = "adventureStrip")
     val scrollPhase by infiniteTransition.animateFloat(
@@ -181,82 +254,59 @@ fun AdventureStripView(
         ),
         label = "parallaxScroll",
     )
-    val encounterCycle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = ENCOUNTER_CYCLE_MILLIS.toInt(), easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "encounterCycle",
-    )
 
-    // Alternate visual encounter target between resource node & biome monster across cycles
-    var encounterIndex by remember { mutableIntStateOf(0) }
-    var prevCycle by remember { mutableStateOf(0f) }
-    LaunchedEffect(encounterCycle) {
-        if (encounterCycle < prevCycle) {
-            encounterIndex += 1
+    // Event-driven playback clock keyed by the head encounter ID in the FIFO queue
+    var playbackProgress by remember(currentEncounter?.id) { mutableFloatStateOf(0f) }
+    val latestOnEncounterConsumed by rememberUpdatedState(onEncounterConsumed)
+    LaunchedEffect(currentEncounter?.id) {
+        val encounter = currentEncounter ?: return@LaunchedEffect
+        playbackProgress = 0f
+        val startNanos = withFrameNanos { it }
+        val durationNanos = ENCOUNTER_PLAYBACK_MILLIS * 1_000_000L
+        while (true) {
+            val fraction = withFrameNanos { nowNanos ->
+                ((nowNanos - startNanos).toDouble() / durationNanos.toDouble()).toFloat().coerceIn(0f, 1f)
+            }
+            playbackProgress = fraction
+            if (fraction >= 1f) break
         }
-        prevCycle = encounterCycle
+        latestOnEncounterConsumed(encounter.id)
     }
 
-    val biomeMonsters = remember(activeHex.biome) {
-        val allForBiome = EnemyCatalog.monstersForBiome(activeHex.biome)
-        val registered = allForBiome.filter { SpriteRegistry.hasAsset(it.sprite.resourceKey) }
-        registered.ifEmpty { allForBiome }
+    val currentEncounterSpec = remember(currentEncounter?.id, currentEncounter?.targetSpriteKey, currentEncounter?.kind) {
+        currentEncounter?.let(::resolveEncounterSpriteSpec)
     }
-    val resourceNode = remember(activeHex.biome) { ResourceNodeCatalog.byBiome(activeHex.biome) }
-    val isMonsterEncounter = encounterIndex % 2 == 1 && biomeMonsters.isNotEmpty()
-    val currentMonster = if (isMonsterEncounter) {
-        biomeMonsters[(encounterIndex / 2) % biomeMonsters.size]
-    } else {
-        null
-    }
-    val encounterSpec: SpriteSpec = currentMonster?.sprite
-        ?: resourceNode?.sprite
-        ?: AdventureSprites.resourceNodeFor(activeHex.biome)
-
     val partnerSpec = activePartnerPet?.resolvedStripSprite()
-    val sceneSpecs = remember(activeHex.biome, partnerSpec, biomeMonsters, resourceNode) {
+    val sceneSpecs = remember(partnerSpec, currentEncounterSpec) {
         buildList {
             add(AdventureSprites.HeroTrailblazer.idle)
             add(AdventureSprites.HeroTrailblazer.walk)
             add(AdventureSprites.HeroTrailblazer.act)
             add(VillagePropSprites.Campfire)
             partnerSpec?.let { add(it) }
-            add(resourceNode?.sprite ?: AdventureSprites.resourceNodeFor(activeHex.biome))
-            biomeMonsters.forEach { add(it.sprite) }
+            ResourceNodeCatalog.all.forEach { add(it.sprite) }
+            EnemyCatalog.monsters.forEach { add(it.sprite) }
+            currentEncounterSpec?.let { add(it) }
         }
     }
     val sceneBitmaps = rememberSpriteBitmaps(sceneSpecs)
 
-    val isActing = isMoving && encounterCycle in HERO_ACT_START_FRACTION..HERO_ACT_END_FRACTION
+    val isActing = isPlayingEncounter && playbackProgress in HERO_ACT_START_FRACTION..HERO_ACT_END_FRACTION
     val heroState = when {
-        !isMoving -> HeroAnimationState.IDLE
+        !isTravelling -> HeroAnimationState.IDLE
         isActing -> HeroAnimationState.ACT
         else -> HeroAnimationState.WALK
     }
     val heroSpec = AdventureSprites.HeroTrailblazer.spriteFor(heroState)
 
-    val popupPhase = if (isMoving && encounterCycle >= 0.62f) {
-        ((encounterCycle - 0.62f) / 0.34f).coerceIn(0f, 1f)
+    val popupPhase = if (isPlayingEncounter && playbackProgress >= IMPACT_FRACTION) {
+        ((playbackProgress - IMPACT_FRACTION) / (0.98f - IMPACT_FRACTION)).coerceIn(0f, 1f)
     } else {
         1f
     }
 
-    val fallbackPopup = remember(activeHex.biome, encounterIndex, currentMonster, resourceNode) {
-        if (currentMonster != null) {
-            "-${(currentMonster.basePower * activeHex.tier) + 12} HP"
-        } else {
-            "+${resourceNode?.dropLabel ?: "Warmth"}"
-        }
-    }
-    val activePopups = remember(lastStripEvent?.sequenceId, fallbackPopup) {
-        when {
-            lastStripEvent != null && lastStripEvent.popups.isNotEmpty() -> lastStripEvent.popups.take(2)
-            else -> listOf(fallbackPopup, "+15 XP")
-        }
+    val activePopups = remember(currentEncounter) {
+        currentEncounter?.let(::buildEncounterPopups).orEmpty()
     }
 
     Card(
@@ -285,19 +335,19 @@ fun AdventureStripView(
                     ),
             ) {
                 val widthDp = maxWidth
-                val activeScroll = if (isMoving) scrollPhase else 0.15f
+                val activeScroll = if (isTravelling) scrollPhase else 0.15f
 
                 // Diorama Canvas: parallax sky/horizon, dirt path, shadows, motes, and nearest-neighbor sprite strips
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     drawAdventureBackdrop(
                         palette = biomePalette,
                         scrollFraction = activeScroll,
-                        isResting = !isMoving,
+                        isResting = !isTravelling,
                     )
 
                     val groundLineY = size.height * 0.84f
                     val lungePx = if (isActing) {
-                        val actProgress = ((encounterCycle - HERO_ACT_START_FRACTION) / HERO_ACT_DURATION_FRACTION)
+                        val actProgress = ((playbackProgress - HERO_ACT_START_FRACTION) / HERO_ACT_DURATION_FRACTION)
                             .coerceIn(0f, 1f)
                         sin(actProgress * PI).toFloat() * 6.dp.toPx()
                     } else {
@@ -308,7 +358,7 @@ fun AdventureStripView(
                     if (partnerSpec != null) {
                         val petCenterX = size.width * 0.13f + lungePx * 0.5f
                         val petSizePx = 34.dp.toPx().roundToInt().coerceAtLeast(1)
-                        val petBobPx = if (isMoving) {
+                        val petBobPx = if (isTravelling) {
                             abs(sin(scrollPhase * 6f * PI)).toFloat() * 3.dp.toPx()
                         } else {
                             0f
@@ -331,7 +381,7 @@ fun AdventureStripView(
                         )
                     }
 
-                    // Player Hero Trailblazer (idle / walk / 0.6s act swing)
+                    // Player Hero Trailblazer (idle / walk / act swing)
                     val heroCenterX = size.width * 0.25f + lungePx
                     val heroSizePx = 44.dp.toPx().roundToInt().coerceAtLeast(1)
                     val heroBobPx = if (heroState == HeroAnimationState.WALK) {
@@ -340,7 +390,7 @@ fun AdventureStripView(
                         0f
                     }
                     val heroFrame = if (heroState == HeroAnimationState.ACT) {
-                        val p = ((encounterCycle - HERO_ACT_START_FRACTION) / HERO_ACT_DURATION_FRACTION)
+                        val p = ((playbackProgress - HERO_ACT_START_FRACTION) / HERO_ACT_DURATION_FRACTION)
                             .coerceIn(0f, 0.999f)
                         (p * heroSpec.frameCount).toInt()
                     } else {
@@ -363,8 +413,8 @@ fun AdventureStripView(
                         fallbackTint = KinhearthPalette.HearthAmber,
                     )
 
-                    // Resting Campfire OR Approaching Biome Resource Node / Monster
-                    if (!isMoving) {
+                    // Resting Campfire OR Real Queued Encounter Target
+                    if (!isTravelling) {
                         val campfireCenterX = size.width * 0.56f
                         val campfireSizePx = 42.dp.toPx().roundToInt().coerceAtLeast(1)
                         // Warm hearth light overlay on ground
@@ -397,27 +447,29 @@ fun AdventureStripView(
                             dstSize = IntSize(campfireSizePx, campfireSizePx),
                             fallbackTint = KinhearthPalette.HearthAmber,
                         )
-                    } else {
-                        val impactThreshold = HERO_ACT_START_FRACTION + HERO_ACT_DURATION_FRACTION * 0.45f
-                        val recoilPx = if (encounterCycle in impactThreshold..(impactThreshold + 0.12f)) {
-                            val recoilPhase = ((encounterCycle - impactThreshold) / 0.12f).coerceIn(0f, 1f)
-                            sin(recoilPhase * PI).toFloat() * 3.dp.toPx()
+                    } else if (currentEncounter != null && currentEncounterSpec != null) {
+                        val approachProgress = (playbackProgress / HERO_ACT_START_FRACTION).coerceIn(0f, 1f)
+                        val baseTargetX = size.width * (1.06f - approachProgress * (1.06f - 0.41f))
+                        val recoilPx = if (playbackProgress in IMPACT_FRACTION..(IMPACT_FRACTION + 0.14f)) {
+                            val recoilPhase = ((playbackProgress - IMPACT_FRACTION) / 0.14f).coerceIn(0f, 1f)
+                            sin(recoilPhase * PI).toFloat() * 4.dp.toPx()
                         } else {
                             0f
                         }
-                        val targetCenterX = size.width * (1.05f - encounterCycle * 1.08f) + recoilPx
-                        val targetAlpha = if (encounterCycle > 0.78f) {
-                            (1f - ((encounterCycle - 0.78f) / 0.16f)).coerceIn(0f, 1f)
+                        val targetCenterX = baseTargetX + recoilPx
+                        val targetAlpha = if (playbackProgress > FADE_OUT_START_FRACTION) {
+                            (1f - ((playbackProgress - FADE_OUT_START_FRACTION) / (FADE_OUT_END_FRACTION - FADE_OUT_START_FRACTION)))
+                                .coerceIn(0f, 1f)
                         } else {
                             1f
                         }
                         if (targetAlpha > 0.02f) {
                             val targetSizePx = 40.dp.toPx().roundToInt().coerceAtLeast(1)
-                            val isResourceNode = currentMonster == null && resourceNode != null
-                            val targetFrame = if (isResourceNode) {
-                                if (encounterCycle >= impactThreshold) 1 else 0
-                            } else {
-                                encounterSpec.frameIndexAt(elapsedSeconds)
+                            val targetFrame = when {
+                                playbackProgress >= IMPACT_FRACTION ->
+                                    1.coerceAtMost(currentEncounterSpec.frameCount - 1)
+                                currentEncounter.kind == EncounterKind.HARVEST -> 0
+                                else -> currentEncounterSpec.frameIndexAt(elapsedSeconds)
                             }
                             drawGroundShadow(
                                 centerX = targetCenterX,
@@ -425,8 +477,8 @@ fun AdventureStripView(
                                 width = 30f * targetAlpha,
                             )
                             drawSpriteFrame(
-                                spec = encounterSpec,
-                                imageBitmap = sceneBitmaps[encounterSpec.resourceKey],
+                                spec = currentEncounterSpec,
+                                imageBitmap = sceneBitmaps[currentEncounterSpec.resourceKey],
                                 frameIndex = targetFrame,
                                 dstOffset = IntOffset(
                                     x = (targetCenterX - targetSizePx * 0.5f).roundToInt(),
@@ -434,7 +486,7 @@ fun AdventureStripView(
                                 ),
                                 dstSize = IntSize(targetSizePx, targetSizePx),
                                 alpha = targetAlpha,
-                                fallbackTint = if (currentMonster != null) {
+                                fallbackTint = if (currentEncounter.kind == EncounterKind.COMBAT) {
                                     KinhearthPalette.SunberryCoral
                                 } else {
                                     KinhearthPalette.MossGreen
@@ -444,8 +496,8 @@ fun AdventureStripView(
                     }
                 }
 
-                // Crisp floating +Oak Wood / +XP / -42 HP popups on encounter contact
-                if (isMoving && popupPhase < 0.98f) {
+                // Floating exact loot / XP / damage popups on real encounter impact
+                if (isPlayingEncounter && playbackProgress >= IMPACT_FRACTION && popupPhase < 0.98f && activePopups.isNotEmpty()) {
                     val popupAlpha = (1f - popupPhase).coerceIn(0f, 1f)
                     Column(
                         modifier = Modifier
@@ -459,18 +511,18 @@ fun AdventureStripView(
                             .graphicsLayer { alpha = popupAlpha },
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        activePopups.forEachIndexed { idx, label ->
-                            val pillColor = when {
-                                label.startsWith("-") -> KinhearthPalette.ErrorCrimson
-                                idx == 0 -> KinhearthPalette.MossGreen
-                                else -> KinhearthPalette.HearthAmber
+                        activePopups.forEach { line ->
+                            val pillColor = when (line.style) {
+                                EncounterPopupStyle.DAMAGE -> KinhearthPalette.ErrorCrimson
+                                EncounterPopupStyle.LOOT -> KinhearthPalette.MossGreen
+                                EncounterPopupStyle.XP -> KinhearthPalette.HearthAmber
                             }
                             Surface(
                                 color = KinhearthPalette.DeepForestBg.copy(alpha = 0.85f),
                                 shape = RoundedCornerShape(6.dp),
                             ) {
                                 Text(
-                                    text = label,
+                                    text = line.text,
                                     color = pillColor,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.ExtraBold,
@@ -502,18 +554,31 @@ fun AdventureStripView(
 
                 // Top-right Adventure Mode Pill
                 val (statusLabel, statusBg, statusFg) = when (mode) {
+                    AdventureStripMode.PLAYING_ENCOUNTER -> Triple(
+                        currentEncounter?.targetDisplayName ?: "Encounter",
+                        if (currentEncounter?.kind == EncounterKind.COMBAT) {
+                            KinhearthPalette.SunberryCoral.copy(alpha = 0.28f)
+                        } else {
+                            KinhearthPalette.MossGreenDark.copy(alpha = 0.92f)
+                        },
+                        if (currentEncounter?.kind == EncounterKind.COMBAT) {
+                            KinhearthPalette.SunberryCoral
+                        } else {
+                            KinhearthPalette.MossGreen
+                        },
+                    )
                     AdventureStripMode.AUTO_MARCHING -> Triple(
                         "Auto-Marching (${CraftingCalculator.formatCountdown(remainingMarchSeconds)} left)",
                         KinhearthPalette.HearthAmberDark.copy(alpha = 0.92f),
                         KinhearthPalette.HearthAmber,
                     )
-                    AdventureStripMode.WALKING_SYNC_ACTIVE -> Triple(
-                        if (isAutoSyncing) "Syncing Steps..." else "Walking Sync Active",
+                    AdventureStripMode.SYNCING_STEPS -> Triple(
+                        "Syncing Steps...",
                         KinhearthPalette.MossGreenDark.copy(alpha = 0.92f),
                         KinhearthPalette.MossGreen,
                     )
                     AdventureStripMode.RESTING_BY_CAMPFIRE -> Triple(
-                        if (isAutoSyncing) "Syncing..." else "Resting by Campfire",
+                        if (healthSensorState == HealthSensorState.READY) "Camp • Step Sync Ready" else "Resting by Campfire",
                         KinhearthPalette.DeepForestBg.copy(alpha = 0.84f),
                         KinhearthPalette.MutedSage,
                     )

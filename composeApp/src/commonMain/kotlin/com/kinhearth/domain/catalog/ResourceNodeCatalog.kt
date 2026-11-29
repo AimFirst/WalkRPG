@@ -91,6 +91,13 @@ object ResourceNodeCatalog {
     fun byBiome(biome: HexBiome): ResourceNodeDefinition? =
         all.firstOrNull { it.biome == biome }
 
+    fun forItem(item: ItemKey, biome: HexBiome): ResourceNodeDefinition? =
+        all.firstOrNull { it.biome == biome && it.primaryItem == item }
+            ?: all.firstOrNull { it.primaryItem == item }
+
     fun byKey(nodeKey: String): ResourceNodeDefinition? =
         all.firstOrNull { it.nodeKey.equals(nodeKey.trim(), ignoreCase = true) }
+
+    fun bySpriteKey(resourceKey: String): ResourceNodeDefinition? =
+        all.firstOrNull { it.sprite.resourceKey.equals(resourceKey.trim(), ignoreCase = true) }
 }

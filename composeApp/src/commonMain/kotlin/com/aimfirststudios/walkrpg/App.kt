@@ -266,9 +266,10 @@ private fun KinhearthRootContent(
                                                 achievementBonuses = state.achievementBonuses,
                                                 homesteadPerks = state.homesteadPerks,
                                                 cozyBedLevel = state.cozyBedLevel,
-                                                lastAdventureStripEvent = state.lastAdventureStripEvent,
+                                                encounterQueue = state.pendingAdventureEncounters,
                                                 isAutoSyncing = state.isAutoSyncing,
                                                 isBusy = state.isBusy,
+                                                onConsumeAdventureEncounter = viewModel::consumeAdventureEncounter,
                                                 onSmartBannerAction = { target ->
                                                     when (target) {
                                                         SmartBannerActionTarget.QUESTS_DAILY,

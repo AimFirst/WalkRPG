@@ -52,6 +52,8 @@ import com.aimfirststudios.walkrpg.domain.steps.StepSource
 import com.aimfirststudios.walkrpg.domain.wear.NoOpWearSyncBridge
 import com.aimfirststudios.walkrpg.domain.wear.WearSyncBridge
 import com.aimfirststudios.walkrpg.wear.contract.WearStateSnapshot
+import com.kinhearth.domain.adventure.AdventureEncounter
+import com.kinhearth.domain.adventure.AdventureEncounterQueue
 import com.kinhearth.domain.catalog.BuildingCatalog
 import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.ConsumableCatalog
@@ -75,8 +77,11 @@ import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emptyFlow
@@ -132,6 +137,9 @@ class KinhearthViewModel(
     )
     val uiState: StateFlow<KinhearthUiState> = _uiState.asStateFlow()
 
+    private val _adventureEncounterEvents = MutableSharedFlow<AdventureEncounter>(extraBufferCapacity = 32)
+    val adventureEncounterEvents: SharedFlow<AdventureEncounter> = _adventureEncounterEvents.asSharedFlow()
+
     private var authObserverJob: Job? = null
     private var autoSyncLoopJob: Job? = null
     private var realtimeActivityJob: Job? = null
@@ -141,7 +149,7 @@ class KinhearthViewModel(
     private var observedTribeId: String? = null
     private var pendingDisplayName: String = ""
     private var walkReportSequence: Long = 0L
-    private var stripFeedbackSequence: Long = 0L
+    private var encounterBatchSequence: Long = 0L
     private var autoSyncRequestedThisSession: Boolean = false
     private var inSessionAutoMarchAccumulator: AdventureSummary? = null
     private val syncMutex = Mutex()
@@ -271,6 +279,7 @@ class KinhearthViewModel(
                                 currentChallengeDate = "",
                                 unlockedAchievements = emptyList(),
                                 progressionCounters = ProgressionCounters(),
+                                pendingAdventureEncounters = emptyList(),
                                 isRealtimeConnected = false,
                             )
                         }
@@ -469,6 +478,7 @@ class KinhearthViewModel(
             it.copy(
                 activeAdventureCoord = coordinate,
                 player = player?.copy(activeHexCoordinate = coordinate),
+                pendingAdventureEncounters = emptyList(),
                 statusMessage = "Now adventuring in ${hex.displayTitle} ${coordinate.label()}!",
                 errorMessage = null,
             )
@@ -641,6 +651,17 @@ class KinhearthViewModel(
         }
     }
 
+    fun consumeAdventureEncounter(encounterId: String) {
+        _uiState.update { current ->
+            current.copy(
+                pendingAdventureEncounters = AdventureEncounterQueue.dequeue(
+                    existingQueue = current.pendingAdventureEncounters,
+                    consumedEncounterId = encounterId,
+                ),
+            )
+        }
+    }
+
     @OptIn(ExperimentalTime::class)
     suspend fun syncAdventureProgress(
         source: AdventureSource = AdventureSource.AUTO_SYNC,
@@ -717,6 +738,7 @@ class KinhearthViewModel(
                     return@withLock
                 }
 
+                encounterBatchSequence += 1L
                 val resolution = stepResolver.resolve(
                     stepDelta = stepDelta,
                     hex = targetHex,
@@ -729,6 +751,7 @@ class KinhearthViewModel(
                     personalInventory = state.personalInventory,
                     achievementBonuses = state.achievementBonuses,
                     homesteadPerks = state.homesteadPerks,
+                    encounterBatchId = "sync-${nowMillis}-${encounterBatchSequence}",
                 )
 
                 // Warm shared incubator eggs resting in the Tribe Sanctuary
@@ -813,6 +836,7 @@ class KinhearthViewModel(
                     createdAtEpochMillis = nowMillis,
                 )
 
+                val isLargeBatch = AdventureEncounterQueue.isLargeBatch(resolution.encounters)
                 val summaryToPersist: AdventureSummary? = when {
                     marchEndsAt != null && !autoMarchCompleted -> {
                         if (tickSummary.stepsWalked > 0L) {
@@ -821,7 +845,7 @@ class KinhearthViewModel(
                                 next = tickSummary,
                             )
                         }
-                        if (physicalSteps >= LOOT_SCROLL_MIN_STEPS) tickSummary else null
+                        if (physicalSteps >= LOOT_SCROLL_MIN_STEPS || isLargeBatch) tickSummary else null
                     }
                     autoMarchCompleted -> {
                         val merged = mergeAdventureSummaries(
@@ -831,7 +855,7 @@ class KinhearthViewModel(
                         inSessionAutoMarchAccumulator = null
                         merged.takeIf { it.stepsWalked > 0L || it.xpGained > 0L }
                     }
-                    tickSummary.stepsWalked >= LOOT_SCROLL_MIN_STEPS -> tickSummary
+                    tickSummary.stepsWalked >= LOOT_SCROLL_MIN_STEPS || isLargeBatch -> tickSummary
                     else -> null
                 }
 
@@ -954,22 +978,7 @@ class KinhearthViewModel(
 
                 val potionsConsumedTotal = resolution.potionsConsumed.values.sum().toInt()
                 walkReportSequence += 1L
-                stripFeedbackSequence += 1L
-                val stripPopups = buildList {
-                    resolution.resourceDrops.entries
-                        .filter { it.value > 0L }
-                        .sortedByDescending { it.value }
-                        .take(2)
-                        .forEach { (key, qty) -> add("+$qty ${key.displayName}") }
-                    if (resolution.xpGained > 0L) {
-                        add("+${resolution.xpGained} XP")
-                    }
-                    if (bossDamageDealt > 0L) {
-                        add("-${bossDamageDealt} HP")
-                    } else if (resolution.monstersDefeated > 0) {
-                        add("-${resolution.monstersDefeated * 18} HP")
-                    }
-                }
+                val playbackBatch = AdventureEncounterQueue.selectForPlayback(resolution.encounters)
 
                 _uiState.update { current ->
                     current.copy(
@@ -999,15 +1008,10 @@ class KinhearthViewModel(
                             partnerElementYieldBonusPct = resolution.partnerElementYieldBonusPct,
                             partnerBondBonusPct = resolution.partnerBondBonusPct,
                         ),
-                        lastAdventureStripEvent = if (stripPopups.isNotEmpty()) {
-                            AdventureStripFeedback(
-                                sequenceId = stripFeedbackSequence,
-                                popups = stripPopups,
-                                triggeredCombat = resolution.monstersDefeated > 0 || bossDamageDealt > 0L,
-                            )
-                        } else {
-                            current.lastAdventureStripEvent
-                        },
+                        pendingAdventureEncounters = AdventureEncounterQueue.enqueue(
+                            existingQueue = current.pendingAdventureEncounters,
+                            resolvedEncounters = resolution.encounters,
+                        ),
                         companionReaction = reaction,
                         companionReactionCount = current.companionReactionCount + 1,
                         statusMessage = if (!silentWhenEmpty || summaryToPersist != null || resolution.masteryStarsGained > 0 || bossDefeatedNow) {
@@ -1016,6 +1020,9 @@ class KinhearthViewModel(
                             current.statusMessage
                         },
                     )
+                }
+                playbackBatch.forEach { encounter ->
+                    _adventureEncounterEvents.tryEmit(encounter)
                 }
             } finally {
                 _uiState.update { it.copy(isAutoSyncing = false) }

@@ -28,6 +28,7 @@ import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
 import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
 import com.aimfirststudios.walkrpg.domain.model.UnlockedAchievement
 import com.aimfirststudios.walkrpg.domain.steps.HealthSensorState
+import com.kinhearth.domain.adventure.AdventureEncounter
 import com.kinhearth.domain.catalog.AchievementCatalog
 import com.kinhearth.domain.catalog.AchievementStatBonuses
 import com.kinhearth.domain.catalog.HomesteadCatalog
@@ -94,12 +95,6 @@ data class WalkReport(
     val partnerBondBonusPct: Int = 0,
 )
 
-data class AdventureStripFeedback(
-    val sequenceId: Long,
-    val popups: List<String>,
-    val triggeredCombat: Boolean,
-)
-
 data class KinhearthUiState(
     val stage: ScreenStage = ScreenStage.LOADING_SESSION,
     val isSupabaseConfigured: Boolean = false,
@@ -144,7 +139,7 @@ data class KinhearthUiState(
     val todaySyncedSteps: Long = 0L,
     val healthSensorState: HealthSensorState = HealthSensorState.NOT_APPLICABLE,
     val lastWalkReport: WalkReport? = null,
-    val lastAdventureStripEvent: AdventureStripFeedback? = null,
+    val pendingAdventureEncounters: List<AdventureEncounter> = emptyList(),
     val statusMessage: String? = null,
     val errorMessage: String? = null,
     val companionReaction: CompanionReaction = CompanionReaction.IDLE,
