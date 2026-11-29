@@ -196,7 +196,7 @@ fun TribeHomesteadsCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomesteadCabinBottomSheet(
     member: TribeMemberProfile,
@@ -210,193 +210,221 @@ fun HomesteadCabinBottomSheet(
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val homestead = member.homestead
-    val tierInfo = HomesteadCatalog.tierInfo(homestead.cabinTier)
-    val upgradeCosts = HomesteadCatalog.upgradeCost(homestead.cabinTier)
-    val canAffordUpgrade = upgradeCosts != null && personalInventory.canAfford(upgradeCosts)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        HomesteadCabinSheetContent(
+            member = member,
+            isOwnPlot = isOwnPlot,
+            personalInventory = personalInventory,
+            unlockedTrophyKeys = unlockedTrophyKeys,
+            isBusy = isBusy,
+            onUpgradeCabin = onUpgradeCabin,
+            onToggleTrophy = onToggleTrophy,
+            onSendGiftToMember = onSendGiftToMember,
+            onDismiss = onDismiss,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun HomesteadCabinSheetContent(
+    member: TribeMemberProfile,
+    isOwnPlot: Boolean,
+    personalInventory: InventoryMap,
+    unlockedTrophyKeys: Set<String>,
+    isBusy: Boolean,
+    onUpgradeCabin: () -> Unit,
+    onToggleTrophy: (String) -> Unit,
+    onSendGiftToMember: (String) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val homestead = member.homestead
+    val tierInfo = HomesteadCatalog.tierInfo(homestead.cabinTier)
+    val upgradeCosts = HomesteadCatalog.upgradeCost(homestead.cabinTier)
+    val canAffordUpgrade = upgradeCosts != null && personalInventory.canAfford(upgradeCosts)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "${member.displayName}'s ${tierInfo.title}",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = KinhearthPalette.HearthAmber,
-                    )
-                    Text(
-                        text = "Cabin Tier ${tierInfo.tier}/${HomesteadCatalog.MAX_CABIN_TIER} • ${homestead.placedTrophies.size}/${tierInfo.maxTrophies} Trophies Mounted",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = KinhearthPalette.MutedSage,
-                    )
-                }
-                if (!isOwnPlot) {
-                    Button(
-                        onClick = {
-                            onDismiss()
-                            onSendGiftToMember(member.playerId)
-                        },
-                        enabled = !isBusy,
-                    ) {
-                        Text("🎁 Send Gift")
-                    }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${member.displayName}'s ${tierInfo.title}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = KinhearthPalette.HearthAmber,
+                )
+                Text(
+                    text = "Cabin Tier ${tierInfo.tier}/${HomesteadCatalog.MAX_CABIN_TIER} • ${homestead.placedTrophies.size}/${tierInfo.maxTrophies} Trophies Mounted",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = KinhearthPalette.MutedSage,
+                )
+            }
+            if (!isOwnPlot) {
+                Button(
+                    onClick = {
+                        onDismiss()
+                        onSendGiftToMember(member.playerId)
+                    },
+                    enabled = !isBusy,
+                ) {
+                    Text("🎁 Send Gift")
                 }
             }
+        }
 
-            HomesteadCabinCanvas(
-                homestead = homestead,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(175.dp),
-            )
+        HomesteadCabinCanvas(
+            homestead = homestead,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(175.dp),
+        )
 
-            Text(
-                text = tierInfo.description,
-                style = MaterialTheme.typography.bodySmall,
-                color = KinhearthPalette.Parchment,
-            )
+        Text(
+            text = tierInfo.description,
+            style = MaterialTheme.typography.bodySmall,
+            color = KinhearthPalette.Parchment,
+        )
 
-            if (isOwnPlot) {
-                if (upgradeCosts != null) {
-                    val nextTierInfo = HomesteadCatalog.tierInfo(homestead.cabinTier + 1)
-                    val costSummary = upgradeCosts.entries.joinToString(" • ") { (key, qty) ->
-                        "${personalInventory.quantityOf(key)}/$qty ${key.displayName}"
-                    }
-                    Surface(
-                        color = KinhearthPalette.CardElevated,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = "Next Upgrade: Tier ${nextTierInfo.tier} ${nextTierInfo.title} (${nextTierInfo.maxTrophies} Trophy Pedestals)",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = KinhearthPalette.MossGreen,
-                            )
-                            Text(
-                                text = "Personal Cost: $costSummary",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (canAffordUpgrade) KinhearthPalette.Parchment else KinhearthPalette.ErrorCrimson,
-                            )
-                            Button(
-                                onClick = onUpgradeCabin,
-                                enabled = !isBusy && canAffordUpgrade,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text("Upgrade Cabin to Tier ${nextTierInfo.tier}")
-                            }
-                        }
-                    }
-                } else {
-                    Text(
-                        text = "Maximum Homestead Tier Reached!",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = KinhearthPalette.HearthAmber,
-                    )
+        if (isOwnPlot) {
+            if (upgradeCosts != null) {
+                val nextTierInfo = HomesteadCatalog.tierInfo(homestead.cabinTier + 1)
+                val costSummary = upgradeCosts.entries.joinToString(" • ") { (key, qty) ->
+                    "${personalInventory.quantityOf(key)}/$qty ${key.displayName}"
                 }
-
-                Text(
-                    text = "Trophy Shelf (${homestead.placedTrophies.size}/${tierInfo.maxTrophies} Placed)",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                )
-
-                HomesteadCatalog.allTrophies.forEach { trophy ->
-                    val isUnlocked = trophy.key in unlockedTrophyKeys
-                    val isPlaced = trophy.key in homestead.placedTrophies
-                    Surface(
-                        color = if (isPlaced) KinhearthPalette.MossGreenDark else KinhearthPalette.CardElevated,
-                        shape = RoundedCornerShape(12.dp),
-                        border = if (isPlaced) BorderStroke(1.dp, KinhearthPalette.MossGreen) else null,
-                        modifier = Modifier.fillMaxWidth(),
+                Surface(
+                    color = KinhearthPalette.CardElevated,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                        Text(
+                            text = "Next Upgrade: Tier ${nextTierInfo.tier} ${nextTierInfo.title} (${nextTierInfo.maxTrophies} Trophy Pedestals)",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = KinhearthPalette.MossGreen,
+                        )
+                        Text(
+                            text = "Personal Cost: $costSummary",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (canAffordUpgrade) KinhearthPalette.Parchment else KinhearthPalette.ErrorCrimson,
+                        )
+                        Button(
+                            onClick = onUpgradeCabin,
+                            enabled = !isBusy && canAffordUpgrade,
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "${trophy.icon} ${trophy.displayName}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (isUnlocked) KinhearthPalette.Parchment else KinhearthPalette.MutedSage,
-                                )
-                                Text(
-                                    text = if (isUnlocked) "Earned • Ready to mount" else "Locked: ${trophy.unlockRequirement}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isUnlocked) KinhearthPalette.MossGreen else KinhearthPalette.MutedSage,
-                                )
-                            }
-                            if (isUnlocked) {
-                                OutlinedButton(
-                                    onClick = { onToggleTrophy(trophy.key) },
-                                    enabled = !isBusy && (isPlaced || homestead.placedTrophies.size < tierInfo.maxTrophies),
-                                ) {
-                                    Text(if (isPlaced) "Remove" else "Place")
-                                }
-                            }
+                            Text("Upgrade Cabin to Tier ${nextTierInfo.tier}")
                         }
                     }
                 }
             } else {
                 Text(
-                    text = "Placed Trophies",
-                    style = MaterialTheme.typography.titleSmall,
+                    text = "Maximum Homestead Tier Reached!",
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
+                    color = KinhearthPalette.HearthAmber,
                 )
-                if (homestead.placedTrophies.isEmpty()) {
-                    Text(
-                        text = "${member.displayName} hasn't mounted any trophies yet.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = KinhearthPalette.MutedSage,
-                    )
-                } else {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+            }
+
+            Text(
+                text = "Trophy Shelf (${homestead.placedTrophies.size}/${tierInfo.maxTrophies} Placed)",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+            )
+
+            HomesteadCatalog.allTrophies.forEach { trophy ->
+                val isUnlocked = trophy.key in unlockedTrophyKeys
+                val isPlaced = trophy.key in homestead.placedTrophies
+                Surface(
+                    color = if (isPlaced) KinhearthPalette.MossGreenDark else KinhearthPalette.CardElevated,
+                    shape = RoundedCornerShape(12.dp),
+                    border = if (isPlaced) BorderStroke(1.dp, KinhearthPalette.MossGreen) else null,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        homestead.placedTrophies.mapNotNull { HomesteadCatalog.trophyByKey(it) }.forEach { trophy ->
-                            Surface(
-                                color = KinhearthPalette.HearthAmberDark,
-                                shape = RoundedCornerShape(10.dp),
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${trophy.icon} ${trophy.displayName}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isUnlocked) KinhearthPalette.Parchment else KinhearthPalette.MutedSage,
+                            )
+                            Text(
+                                text = if (isUnlocked) "Earned • Ready to mount" else "Locked: ${trophy.unlockRequirement}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isUnlocked) KinhearthPalette.MossGreen else KinhearthPalette.MutedSage,
+                            )
+                        }
+                        if (isUnlocked) {
+                            OutlinedButton(
+                                onClick = { onToggleTrophy(trophy.key) },
+                                enabled = !isBusy && (isPlaced || homestead.placedTrophies.size < tierInfo.maxTrophies),
                             ) {
-                                Text(
-                                    text = "${trophy.icon} ${trophy.displayName}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = KinhearthPalette.HearthAmber,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                )
+                                Text(if (isPlaced) "Remove" else "Place")
                             }
                         }
                     }
                 }
             }
-
-            Spacer(Modifier.height(16.dp))
+        } else {
+            Text(
+                text = "Placed Trophies",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+            )
+            if (homestead.placedTrophies.isEmpty()) {
+                Text(
+                    text = "${member.displayName} hasn't mounted any trophies yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = KinhearthPalette.MutedSage,
+                )
+            } else {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    homestead.placedTrophies.mapNotNull { HomesteadCatalog.trophyByKey(it) }.forEach { trophy ->
+                        Surface(
+                            color = KinhearthPalette.HearthAmberDark,
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Text(
+                                text = "${trophy.icon} ${trophy.displayName}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = KinhearthPalette.HearthAmber,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
         }
+
+        Spacer(Modifier.height(16.dp))
     }
 }
 

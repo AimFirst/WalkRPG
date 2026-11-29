@@ -371,6 +371,8 @@ private fun KinhearthRootContent(
                                     onSendGift = viewModel::sendTribeGift,
                                     onClaimGift = viewModel::claimTribeGift,
                                     onAddSandboxDemoNeighbor = { viewModel.addSandboxFamilyNeighbor() },
+                                    activeAdventureHex = state.activeAdventureHex,
+                                    activeExpeditions = state.activeExpeditions,
                                 )
                             }
                         }
