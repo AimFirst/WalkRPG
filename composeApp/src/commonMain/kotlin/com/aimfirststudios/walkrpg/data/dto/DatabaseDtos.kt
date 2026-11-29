@@ -13,8 +13,10 @@ import com.aimfirststudios.walkrpg.domain.model.PetCustodyRole
 import com.aimfirststudios.walkrpg.domain.model.PetExpedition
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.Player
+import com.aimfirststudios.walkrpg.domain.model.PlayerDailyChallenge
 import com.aimfirststudios.walkrpg.domain.model.PlayerHomestead
 import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
+import com.aimfirststudios.walkrpg.domain.model.PlayerOnboardingProgress
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkill
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.Tribe
@@ -26,7 +28,11 @@ import com.aimfirststudios.walkrpg.domain.model.TribeGift
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberRole
 import com.aimfirststudios.walkrpg.domain.model.TribeMembership
 import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
+import com.aimfirststudios.walkrpg.domain.model.UnlockedAchievement
+import com.kinhearth.domain.catalog.AchievementScope
+import com.kinhearth.domain.catalog.AchievementTier
 import com.kinhearth.domain.catalog.BuildingType
+import com.kinhearth.domain.catalog.DailyChallengeSlot
 import com.kinhearth.domain.catalog.EquipmentSlot
 import com.kinhearth.domain.catalog.PetRarity
 import com.kinhearth.domain.catalog.PetSpeciesCatalog
@@ -600,7 +606,11 @@ data class TribeFusionCodexDto(
 data class PlayerHomesteadDto(
     @SerialName("player_id") val playerId: String,
     @SerialName("cabin_tier") val cabinTier: Int = 1,
-    @SerialName("placed_trophies") val placedTrophies: List<String> = emptyList(),
+    @SerialName("achievement_points") val achievementPoints: Int = 0,
+    @SerialName("cozy_bed_level") val cozyBedLevel: Int = 1,
+    @SerialName("alchemist_shelf_level") val alchemistShelfLevel: Int = 1,
+    @SerialName("explorers_desk_level") val explorersDeskLevel: Int = 1,
+    @SerialName("pet_cushion_level") val petCushionLevel: Int = 1,
     @SerialName("updated_at") val updatedAt: String? = null,
 ) {
     @OptIn(ExperimentalTime::class)
@@ -611,7 +621,11 @@ data class PlayerHomesteadDto(
         return PlayerHomestead(
             playerId = playerId,
             cabinTier = cabinTier.coerceIn(1, 5),
-            placedTrophies = placedTrophies.distinct(),
+            achievementPoints = achievementPoints.coerceAtLeast(0),
+            cozyBedLevel = cozyBedLevel.coerceIn(1, 5),
+            alchemistShelfLevel = alchemistShelfLevel.coerceIn(1, 5),
+            explorersDeskLevel = explorersDeskLevel.coerceIn(1, 5),
+            petCushionLevel = petCushionLevel.coerceIn(1, 5),
             updatedAtEpochMillis = updatedMillis,
         )
     }
@@ -621,8 +635,140 @@ data class PlayerHomesteadDto(
 data class PlayerHomesteadUpsertDto(
     @SerialName("player_id") val playerId: String,
     @SerialName("cabin_tier") val cabinTier: Int,
-    @SerialName("placed_trophies") val placedTrophies: List<String>,
+    @SerialName("achievement_points") val achievementPoints: Int = 0,
+    @SerialName("cozy_bed_level") val cozyBedLevel: Int = 1,
+    @SerialName("alchemist_shelf_level") val alchemistShelfLevel: Int = 1,
+    @SerialName("explorers_desk_level") val explorersDeskLevel: Int = 1,
+    @SerialName("pet_cushion_level") val petCushionLevel: Int = 1,
     @SerialName("updated_at") val updatedAt: String,
+)
+
+@Serializable
+data class PlayerHomesteadPointsUpdateDto(
+    @SerialName("achievement_points") val achievementPoints: Int,
+    @SerialName("updated_at") val updatedAt: String,
+)
+
+@Serializable
+data class UpgradeHomesteadFurnitureParamsDto(
+    @SerialName("p_furniture_key") val furnitureKey: String,
+    @SerialName("p_point_cost") val pointCost: Int,
+)
+
+@Serializable
+data class PlayerOnboardingProgressDto(
+    @SerialName("player_id") val playerId: String,
+    @SerialName("current_step_index") val currentStepIndex: Int = 1,
+    @SerialName("step_progress") val stepProgress: Long = 0L,
+    val completed: Boolean = false,
+    @SerialName("updated_at") val updatedAt: String? = null,
+) {
+    @OptIn(ExperimentalTime::class)
+    fun toDomain(): PlayerOnboardingProgress {
+        val updatedMillis = updatedAt?.let { raw ->
+            runCatching { Instant.parse(raw).toEpochMilliseconds() }.getOrDefault(0L)
+        } ?: 0L
+        return PlayerOnboardingProgress(
+            playerId = playerId,
+            currentStepIndex = currentStepIndex.coerceAtLeast(1),
+            stepProgress = stepProgress.coerceAtLeast(0L),
+            completed = completed,
+            updatedAtEpochMillis = updatedMillis,
+        )
+    }
+}
+
+@Serializable
+data class PlayerOnboardingProgressUpsertDto(
+    @SerialName("player_id") val playerId: String,
+    @SerialName("current_step_index") val currentStepIndex: Int,
+    @SerialName("step_progress") val stepProgress: Long,
+    val completed: Boolean,
+    @SerialName("updated_at") val updatedAt: String,
+)
+
+@Serializable
+data class PlayerDailyChallengeDto(
+    val id: String,
+    @SerialName("player_id") val playerId: String,
+    @SerialName("challenge_date") val challengeDate: String,
+    val slot: Int,
+    @SerialName("challenge_key") val challengeKey: String,
+    val progress: Long = 0L,
+    val target: Long,
+    val claimed: Boolean = false,
+) {
+    fun toDomain(): PlayerDailyChallenge? {
+        val parsedSlot = DailyChallengeSlot.fromSlotNumber(slot) ?: return null
+        return PlayerDailyChallenge(
+            id = id,
+            playerId = playerId,
+            challengeDate = challengeDate,
+            slot = parsedSlot,
+            challengeKey = challengeKey,
+            progress = progress.coerceAtLeast(0L),
+            target = target.coerceAtLeast(1L),
+            claimed = claimed,
+        )
+    }
+}
+
+@Serializable
+data class PlayerDailyChallengeUpsertDto(
+    @SerialName("player_id") val playerId: String,
+    @SerialName("challenge_date") val challengeDate: String,
+    val slot: Int,
+    @SerialName("challenge_key") val challengeKey: String,
+    val progress: Long,
+    val target: Long,
+    val claimed: Boolean = false,
+)
+
+@Serializable
+data class PlayerDailyChallengeClaimUpdateDto(
+    val claimed: Boolean = true,
+)
+
+@Serializable
+data class PlayerDailyChestClaimDto(
+    @SerialName("player_id") val playerId: String,
+    @SerialName("challenge_date") val challengeDate: String,
+    @SerialName("claimed_at") val claimedAt: String? = null,
+)
+
+@Serializable
+data class AchievementUnlockedDto(
+    val id: String,
+    val scope: String,
+    @SerialName("owner_id") val ownerId: String,
+    @SerialName("achievement_key") val achievementKey: String,
+    val tier: Int = 1,
+    @SerialName("unlocked_at") val unlockedAt: String? = null,
+) {
+    @OptIn(ExperimentalTime::class)
+    fun toDomain(): UnlockedAchievement? {
+        val parsedScope = AchievementScope.fromDbKey(scope) ?: return null
+        val parsedTier = AchievementTier.fromTierNumber(tier) ?: return null
+        val unlockedMillis = unlockedAt?.let { raw ->
+            runCatching { Instant.parse(raw).toEpochMilliseconds() }.getOrDefault(0L)
+        } ?: 0L
+        return UnlockedAchievement(
+            id = id,
+            scope = parsedScope,
+            ownerId = ownerId,
+            achievementKey = achievementKey,
+            tier = parsedTier,
+            unlockedAtEpochMillis = unlockedMillis,
+        )
+    }
+}
+
+@Serializable
+data class AchievementUnlockedInsertDto(
+    val scope: String,
+    @SerialName("owner_id") val ownerId: String,
+    @SerialName("achievement_key") val achievementKey: String,
+    val tier: Int,
 )
 
 @Serializable

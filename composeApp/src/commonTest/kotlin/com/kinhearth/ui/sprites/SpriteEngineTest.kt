@@ -3,11 +3,14 @@ package com.kinhearth.ui.sprites
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetStage
+import com.kinhearth.domain.catalog.AchievementCatalog
 import com.kinhearth.domain.catalog.BuildingCatalog
 import com.kinhearth.domain.catalog.ConsumableCatalog
+import com.kinhearth.domain.catalog.DailyChallengeCatalog
 import com.kinhearth.domain.catalog.EquipmentCatalog
 import com.kinhearth.domain.catalog.HomesteadCatalog
 import com.kinhearth.domain.catalog.MonsterCatalog
+import com.kinhearth.domain.catalog.OnboardingCatalog
 import com.kinhearth.domain.catalog.PetSpeciesCatalog
 import com.kinhearth.domain.catalog.WorldBossCatalog
 import kotlin.test.Test
@@ -125,8 +128,18 @@ class SpriteEngineTest {
         HomesteadCatalog.cabinTiers.forEach { cabin ->
             assertTrue(cabin.sprite.resourceKey.startsWith("homestead_cabin_tier_"))
         }
-        HomesteadCatalog.allTrophies.forEach { trophy ->
-            assertTrue(trophy.sprite.resourceKey.startsWith("trophy_"))
+        HomesteadCatalog.allFurniture.forEach { furniture ->
+            assertTrue(furniture.sprite.resourceKey.startsWith("homestead_furniture_"))
+            assertEquals(64, furniture.sprite.stripWidthPx)
+        }
+        OnboardingCatalog.steps.forEach { step ->
+            assertTrue(step.sprite.resourceKey.startsWith("quest_onboarding_"))
+        }
+        DailyChallengeCatalog.all.forEach { challenge ->
+            assertTrue(challenge.sprite.resourceKey.startsWith("quest_daily_"))
+        }
+        AchievementCatalog.all.forEach { achievement ->
+            assertTrue(achievement.sprite.resourceKey.startsWith("achievement_"))
         }
         EquipmentCatalog.all.forEach { item ->
             assertEquals("item_${item.id}", item.sprite.resourceKey)

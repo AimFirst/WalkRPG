@@ -38,14 +38,18 @@ import com.aimfirststudios.walkrpg.domain.engine.PetActiveModifiers
 import com.aimfirststudios.walkrpg.domain.engine.PetProgression
 import com.aimfirststudios.walkrpg.domain.engine.PlayerStatsCalculator
 import com.aimfirststudios.walkrpg.domain.engine.WorldMapGenerator
+import com.aimfirststudios.walkrpg.domain.model.CraftingJob
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
 import com.aimfirststudios.walkrpg.domain.model.HexCoordinate
 import com.aimfirststudios.walkrpg.domain.model.InventoryMap
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
+import com.aimfirststudios.walkrpg.domain.model.PetExpedition
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.Player
+import com.aimfirststudios.walkrpg.domain.model.PlayerDailyChallenge
 import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
+import com.aimfirststudios.walkrpg.domain.model.PlayerOnboardingProgress
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.Tribe
 import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
@@ -62,11 +66,15 @@ import com.aimfirststudios.walkrpg.ui.components.CompanionCanvasWidget
 import com.aimfirststudios.walkrpg.ui.components.MailboxBadgeButton
 import com.aimfirststudios.walkrpg.ui.components.PetAvatarCanvas
 import com.aimfirststudios.walkrpg.ui.components.SendGiftBottomSheet
+import com.aimfirststudios.walkrpg.ui.components.SmartBannerActionTarget
+import com.aimfirststudios.walkrpg.ui.components.SmartHomeBannerCard
 import com.aimfirststudios.walkrpg.ui.components.TribeActivityFeedCard
 import com.aimfirststudios.walkrpg.ui.components.TribeMailboxBottomSheet
 import com.aimfirststudios.walkrpg.ui.components.WorldBossCard
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
+import com.kinhearth.domain.catalog.AchievementStatBonuses
 import com.kinhearth.domain.catalog.ConsumableCatalog
+import com.kinhearth.domain.catalog.HomesteadPerkBonuses
 import com.kinhearth.domain.catalog.PetTreatItem
 import kotlin.math.roundToInt
 
@@ -94,7 +102,15 @@ fun CampHomeScreen(
     lastWalkReport: WalkReport?,
     companionReaction: CompanionReaction,
     companionReactionCount: Int,
+    onboardingProgress: PlayerOnboardingProgress? = null,
+    dailyChallenges: List<PlayerDailyChallenge> = emptyList(),
+    dailyChestClaimedToday: Boolean = false,
+    activeCraftingJobs: List<CraftingJob> = emptyList(),
+    activeExpeditions: List<PetExpedition> = emptyList(),
+    achievementBonuses: AchievementStatBonuses = AchievementStatBonuses.NONE,
+    homesteadPerks: HomesteadPerkBonuses = HomesteadPerkBonuses.NONE,
     isBusy: Boolean,
+    onSmartBannerAction: (SmartBannerActionTarget) -> Unit = {},
     onSelectAdventureHex: (HexCoordinate) -> Unit,
     onOpenWorldMap: () -> Unit,
     onOpenSanctuary: () -> Unit,
@@ -120,6 +136,8 @@ fun CampHomeScreen(
         skills = playerSkills,
         loadout = playerLoadout,
         tribeBuildings = tribeBuildings,
+        achievementBonuses = achievementBonuses,
+        homesteadPerks = homesteadPerks,
     )
     val currentHex = activeAdventureHex ?: ExploredHex(
         tribeId = tribe.id,
@@ -140,6 +158,17 @@ fun CampHomeScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        // Smart "What's Ready?" Contextual Banner
+        SmartHomeBannerCard(
+            onboardingProgress = onboardingProgress,
+            dailyChallenges = dailyChallenges,
+            dailyChestClaimedToday = dailyChestClaimedToday,
+            activeCraftingJobs = activeCraftingJobs,
+            tribePets = tribePets,
+            activeExpeditions = activeExpeditions,
+            onAction = onSmartBannerAction,
+        )
+
         // Player Hero Card
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

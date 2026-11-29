@@ -13,7 +13,9 @@ import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.StarterZone
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.model.ZoneBiome
+import com.kinhearth.domain.catalog.AchievementStatBonuses
 import com.kinhearth.domain.catalog.ConsumableCatalog
+import com.kinhearth.domain.catalog.HomesteadPerkBonuses
 import com.kinhearth.domain.catalog.SkillType
 import com.kinhearth.domain.catalog.WorldBossCatalog
 import kotlin.math.floor
@@ -25,6 +27,7 @@ import kotlin.random.Random
 
 class StepResolver(
     private val random: Random = Random.Default,
+    private val eventBus: GameEventBus? = null,
 ) {
 
     fun resolve(
@@ -37,6 +40,8 @@ class StepResolver(
         activePartnerPet: Pet? = null,
         workoutMinutes: Int = 0,
         personalInventory: InventoryMap = InventoryMap(),
+        achievementBonuses: AchievementStatBonuses = AchievementStatBonuses.NONE,
+        homesteadPerks: HomesteadPerkBonuses = HomesteadPerkBonuses.NONE,
     ): StepResolutionResult {
         val mappedBiome = when (zone) {
             StarterZone.WHISPERING_WOODS -> HexBiome.WHISPERING_WOODS
@@ -59,6 +64,8 @@ class StepResolver(
             activePartnerPet = activePartnerPet,
             workoutMinutes = workoutMinutes,
             personalInventory = personalInventory,
+            achievementBonuses = achievementBonuses,
+            homesteadPerks = homesteadPerks,
         )
     }
 
@@ -72,6 +79,8 @@ class StepResolver(
         activePartnerPet: Pet? = null,
         workoutMinutes: Int = 0,
         personalInventory: InventoryMap = InventoryMap(),
+        achievementBonuses: AchievementStatBonuses = AchievementStatBonuses.NONE,
+        homesteadPerks: HomesteadPerkBonuses = HomesteadPerkBonuses.NONE,
     ): StepResolutionResult {
         val safeSteps = stepDelta.coerceAtLeast(0L)
         val safeWorkoutMinutes = workoutMinutes.coerceAtLeast(0)
@@ -83,6 +92,8 @@ class StepResolver(
             skills = playerSkills,
             loadout = loadout,
             tribeBuildings = tribeBuildings,
+            achievementBonuses = achievementBonuses,
+            homesteadPerks = homesteadPerks,
         )
         val petMods = PetActiveModifiers.from(activePartnerPet, hex.biome)
         val stepsPerAction = max(
@@ -278,7 +289,10 @@ class StepResolver(
                         if (potion != null) {
                             remainingPotions[potion.id] = ((remainingPotions[potion.id] ?: 0L) - 1L).coerceAtLeast(0L)
                             potionsConsumed[potion.id] = (potionsConsumed[potion.id] ?: 0L) + 1L
-                            val healAmount = (stats.maxHp * potion.healPercent) / 100
+                            val effectiveHealPercent = (potion.healPercent.toDouble() * (1.0 + stats.potionPotencyBonusPct))
+                                .roundToInt()
+                                .coerceAtMost(100)
+                            val healAmount = (stats.maxHp * effectiveHealPercent) / 100
                             simulatedHp = (simulatedHp + healAmount).coerceAtMost(stats.maxHp)
                             drankPotion = true
                             defeatPenaltiesAvoided += 1
@@ -314,6 +328,7 @@ class StepResolver(
             }
         }
 
+        var homesteadPassiveBondXp = 0L
         val petUpdate = activePartnerPet?.let { pet ->
             val rawBeastXp = max(1L, safeSteps / STEPS_PER_BEAST_TAMING_XP)
             val beastOverdriveMult = 1.0 + (overdriveStepsUsed.toDouble() / safeSteps.toDouble())
@@ -322,19 +337,40 @@ class StepResolver(
                 (rawBeastXp.toDouble() * tierXpMult * beastOverdriveMult).roundToLong().coerceAtLeast(1L)
             val effectiveBondMultiplier = stats.petBondMultiplier *
                 (1.0 + petMods.elementBondBonusPct + petMods.traitEffects.bondXpBonusPct)
-            PetProgression.applyWalkSteps(
+            val walkedUpdate = PetProgression.applyWalkSteps(
                 pet = pet,
                 stepDelta = safeSteps,
                 hatchSpeedMultiplier = stats.petHatchSpeedMultiplier,
                 bondXpMultiplier = effectiveBondMultiplier,
             )
+            // Pet Cushion Homestead Perk: passive Bond XP per sync for hatched partner pets
+            val passiveBonus = stats.passivePartnerBondXpPerSync
+            if (passiveBonus > 0L && walkedUpdate.updatedPet.stage != PetStage.EGG) {
+                homesteadPassiveBondXp = passiveBonus
+                val beforeStage = walkedUpdate.updatedPet.stage
+                val boostedBondXp = walkedUpdate.updatedPet.bondXp + passiveBonus
+                val boostedLevel = PetProgression.levelForBondXp(boostedBondXp)
+                val boostedStage = PetProgression.stageForHatchedLevel(boostedLevel)
+                val boostedPet = walkedUpdate.updatedPet.copy(
+                    bondXp = boostedBondXp,
+                    level = boostedLevel,
+                    stage = boostedStage,
+                )
+                walkedUpdate.copy(
+                    updatedPet = boostedPet,
+                    didEvolve = walkedUpdate.didEvolve || boostedStage != beforeStage,
+                    bondXpGained = walkedUpdate.bondXpGained + passiveBonus,
+                )
+            } else {
+                walkedUpdate
+            }
         }
 
-        val rareEggChance = if (overdriveActionsResolved > 0) {
-            (BASE_RARE_EGG_CHANCE + OVERDRIVE_RARE_DROP_BONUS).coerceAtMost(1.0)
-        } else {
-            BASE_RARE_EGG_CHANCE
-        }
+        val rareEggChance = (
+            BASE_RARE_EGG_CHANCE +
+                stats.rareEggChanceBonusPct +
+                if (overdriveActionsResolved > 0) OVERDRIVE_RARE_DROP_BONUS else 0.0
+            ).coerceAtMost(1.0)
         val bonusEggDiscovered = actionsResolved > 0 && random.nextDouble() < rareEggChance
 
         var updatedSkills = playerSkills
@@ -363,7 +399,36 @@ class StepResolver(
             actionsResolved = actionsResolved,
             overdriveActionsResolved = overdriveActionsResolved,
         )
-        val worldBossDamage = (baseWorldBossDamage.toDouble() * petMods.worldBossDamageMultiplier).roundToLong()
+        val worldBossDamage = (
+            baseWorldBossDamage.toDouble() *
+                petMods.worldBossDamageMultiplier *
+                (1.0 + stats.worldBossDamageBonusPct)
+            ).roundToLong()
+
+        val scoutingEarned = (safeSteps.toDouble() * stats.scoutingGainMultiplier)
+            .roundToLong()
+            .coerceAtLeast(safeSteps)
+
+        val emittedEvents = buildList {
+            if (safeSteps > 0L) {
+                add(
+                    GameEvent.StepsResolved(
+                        stepsWalked = safeSteps,
+                        biome = biome,
+                        monstersDefeated = monstersDefeated,
+                    )
+                )
+            }
+            if (petUpdate?.didHatch == true) {
+                add(
+                    GameEvent.EggHatched(
+                        petId = petUpdate.updatedPet.id,
+                        species = petUpdate.updatedPet.species,
+                    )
+                )
+            }
+        }
+        emittedEvents.forEach { eventBus?.publish(it) }
 
         return StepResolutionResult(
             stepsProcessed = safeSteps,
@@ -374,7 +439,7 @@ class StepResolver(
             updatedPlayer = updatedPlayer,
             leveledUp = newLevel > player.level,
             resourceDrops = drops.toMap(),
-            scoutingPointsEarned = safeSteps,
+            scoutingPointsEarned = scoutingEarned,
             petUpdate = petUpdate,
             monstersDefeated = monstersDefeated,
             combatEncounters = combatEncounters,
@@ -395,6 +460,8 @@ class StepResolver(
             partnerElementMatched = petMods.elementMatched,
             partnerElementYieldBonusPct = (petMods.elementYieldBonusPct * 100.0).roundToInt(),
             partnerBondBonusPct = (petMods.elementBondBonusPct * 100.0).roundToInt(),
+            homesteadPassiveBondXp = homesteadPassiveBondXp,
+            emittedEvents = emittedEvents,
         )
     }
 
@@ -472,4 +539,6 @@ data class StepResolutionResult(
     val partnerElementMatched: Boolean = false,
     val partnerElementYieldBonusPct: Int = 0,
     val partnerBondBonusPct: Int = 0,
+    val homesteadPassiveBondXp: Long = 0L,
+    val emittedEvents: List<GameEvent> = emptyList(),
 )

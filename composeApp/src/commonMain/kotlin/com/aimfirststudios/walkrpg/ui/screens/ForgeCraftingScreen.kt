@@ -40,10 +40,12 @@ import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
+import com.kinhearth.domain.catalog.AchievementStatBonuses
 import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.CraftRecipe
 import com.kinhearth.domain.catalog.CraftingCalculator
 import com.kinhearth.domain.catalog.EquipmentCatalog
+import com.kinhearth.domain.catalog.HomesteadPerkBonuses
 import com.kinhearth.domain.catalog.RecipeCatalog
 import com.kinhearth.domain.catalog.RecipeCategory
 import com.kinhearth.domain.catalog.SkillType
@@ -58,6 +60,8 @@ fun ForgeCraftingScreen(
     tribeBuildings: TribeBuildingsMap,
     personalInventory: InventoryMap,
     activeCraftingJobs: List<CraftingJob>,
+    achievementBonuses: AchievementStatBonuses = AchievementStatBonuses.NONE,
+    homesteadPerks: HomesteadPerkBonuses = HomesteadPerkBonuses.NONE,
     isBusy: Boolean,
     onStartCraft: (String) -> Unit,
     onClaimCraft: (String) -> Unit,
@@ -247,6 +251,8 @@ fun ForgeCraftingScreen(
                         recipe = recipe,
                         craftingSkillLevel = craftingLv,
                         stationBuildingLevel = stationLevel,
+                        achievementCraftReductionPct = achievementBonuses.craftDurationReductionPct,
+                        homesteadAlchemyReductionPct = homesteadPerks.alchemyCraftSpeedReductionPct,
                     )
                     val ownedQty = personalInventory.quantityOf(recipe.outputItemId)
 

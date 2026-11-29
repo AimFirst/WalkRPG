@@ -73,7 +73,7 @@ import com.aimfirststudios.walkrpg.ui.components.resolveLocalTimeOfDay
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.catalog.BuildingCatalog
 import com.kinhearth.domain.catalog.BuildingType
-import com.kinhearth.domain.catalog.HomesteadCatalog
+import com.kinhearth.domain.catalog.HomesteadFurnitureType
 
 private sealed interface VillageSelection {
     data class BuildingSheet(
@@ -110,7 +110,7 @@ fun TribeVillageScreen(
     onDonateResource: (ItemKey, Long) -> Unit,
     onClaimBossChest: () -> Unit,
     onUpgradeHomestead: () -> Unit = {},
-    onToggleHomesteadTrophy: (String) -> Unit = {},
+    onUpgradeHomesteadFurniture: (HomesteadFurnitureType) -> Unit = {},
     onSendGift: (String, String, Long, String) -> Unit = { _, _, _, _ -> },
     onClaimGift: (String) -> Unit = {},
     onAddSandboxDemoNeighbor: () -> Unit = {},
@@ -125,32 +125,6 @@ fun TribeVillageScreen(
     var showMailboxDrawer by remember { mutableStateOf(false) }
     var showWorldBossSheet by remember { mutableStateOf(false) }
     var showChronicleSheet by remember { mutableStateOf(false) }
-
-    val unlockedTrophyKeys = remember(
-        player,
-        playerSkills,
-        playerLoadout,
-        membership,
-        tribePets,
-        exploredHexes,
-        activeWorldBoss,
-        tribeActivityFeed,
-    ) {
-        if (player == null) {
-            emptySet()
-        } else {
-            HomesteadCatalog.unlockedTrophyKeys(
-                player = player,
-                skills = playerSkills,
-                loadout = playerLoadout,
-                membership = membership,
-                tribePets = tribePets,
-                exploredHexes = exploredHexes,
-                activeWorldBoss = activeWorldBoss,
-                activityFeed = tribeActivityFeed,
-            )
-        }
-    }
 
     val selectedBuildingType = (selection as? VillageSelection.BuildingSheet)?.buildingType
     val selectedMemberId = (selection as? VillageSelection.HomesteadSheet)?.memberId
@@ -333,13 +307,12 @@ fun TribeVillageScreen(
                             personalInventory = personalInventory,
                             tribeInventory = tribeInventory,
                             tribeBuildings = tribeBuildings,
-                            unlockedTrophyKeys = unlockedTrophyKeys,
                             isBusy = isBusy,
                             onUpdateSelection = { selection = it },
                             onUpgradeBuilding = onUpgradeBuilding,
                             onDonateResource = onDonateResource,
                             onUpgradeHomestead = onUpgradeHomestead,
-                            onToggleHomesteadTrophy = onToggleHomesteadTrophy,
+                            onUpgradeHomesteadFurniture = onUpgradeHomesteadFurniture,
                             onOpenSendGift = { recipientId ->
                                 giftInitialRecipientId = recipientId
                                 showSendGiftDrawer = true
@@ -388,13 +361,12 @@ fun TribeVillageScreen(
                                 personalInventory = personalInventory,
                                 tribeInventory = tribeInventory,
                                 tribeBuildings = tribeBuildings,
-                                unlockedTrophyKeys = unlockedTrophyKeys,
                                 isBusy = isBusy,
                                 onUpdateSelection = { selection = it },
                                 onUpgradeBuilding = onUpgradeBuilding,
                                 onDonateResource = onDonateResource,
                                 onUpgradeHomestead = onUpgradeHomestead,
-                                onToggleHomesteadTrophy = onToggleHomesteadTrophy,
+                                onUpgradeHomesteadFurniture = onUpgradeHomesteadFurniture,
                                 onOpenSendGift = { recipientId ->
                                     giftInitialRecipientId = recipientId
                                     showSendGiftDrawer = true
@@ -652,13 +624,12 @@ private fun ContextualSelectionPanel(
     personalInventory: InventoryMap,
     tribeInventory: InventoryMap,
     tribeBuildings: TribeBuildingsMap,
-    unlockedTrophyKeys: Set<String>,
     isBusy: Boolean,
     onUpdateSelection: (VillageSelection) -> Unit,
     onUpgradeBuilding: (BuildingType) -> Unit,
     onDonateResource: (ItemKey, Long) -> Unit,
     onUpgradeHomestead: () -> Unit,
-    onToggleHomesteadTrophy: (String) -> Unit,
+    onUpgradeHomesteadFurniture: (HomesteadFurnitureType) -> Unit,
     onOpenSendGift: (String?) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -721,10 +692,9 @@ private fun ContextualSelectionPanel(
                         member = member,
                         isOwnPlot = member.playerId == playerId,
                         personalInventory = personalInventory,
-                        unlockedTrophyKeys = unlockedTrophyKeys,
                         isBusy = isBusy,
                         onUpgradeCabin = onUpgradeHomestead,
-                        onToggleTrophy = onToggleHomesteadTrophy,
+                        onUpgradeFurniture = onUpgradeHomesteadFurniture,
                         onSendGiftToMember = { recipientId -> onOpenSendGift(recipientId) },
                         onDismiss = onClose,
                     )

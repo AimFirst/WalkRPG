@@ -10,9 +10,12 @@ import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetExpedition
 import com.aimfirststudios.walkrpg.domain.model.Player
+import com.aimfirststudios.walkrpg.domain.model.PlayerDailyChallenge
 import com.aimfirststudios.walkrpg.domain.model.PlayerHomestead
 import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
+import com.aimfirststudios.walkrpg.domain.model.PlayerOnboardingProgress
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
+import com.aimfirststudios.walkrpg.domain.model.ProgressionCounters
 import com.aimfirststudios.walkrpg.domain.model.StarterZone
 import com.aimfirststudios.walkrpg.domain.model.Tribe
 import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
@@ -23,7 +26,12 @@ import com.aimfirststudios.walkrpg.domain.model.TribeMemberProfile
 import com.aimfirststudios.walkrpg.domain.model.TribeMembership
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
 import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
+import com.aimfirststudios.walkrpg.domain.model.UnlockedAchievement
 import com.aimfirststudios.walkrpg.domain.steps.HealthSensorState
+import com.kinhearth.domain.catalog.AchievementCatalog
+import com.kinhearth.domain.catalog.AchievementStatBonuses
+import com.kinhearth.domain.catalog.HomesteadCatalog
+import com.kinhearth.domain.catalog.HomesteadPerkBonuses
 import com.kinhearth.domain.catalog.SkillType
 
 enum class MainDestination(val label: String, val icon: String) {
@@ -32,6 +40,17 @@ enum class MainDestination(val label: String, val icon: String) {
     SANCTUARY("Pets", "🐾"),
     HERO("Hero", "🛡️"),
     VILLAGE("Tribe", "🏘️"),
+}
+
+enum class CampSubTab(val label: String) {
+    CAMP("Camp"),
+    QUESTS("Quests"),
+    HOMESTEAD("Homestead"),
+}
+
+enum class HeroSubTab(val label: String) {
+    GEAR_SKILLS("Gear & Skills"),
+    FORGE_ALCHEMY("Forge & Alchemy"),
 }
 
 enum class ScreenStage {
@@ -81,6 +100,8 @@ data class KinhearthUiState(
     val isLocalSandboxMode: Boolean = false,
     val isBusy: Boolean = false,
     val activeDestination: MainDestination = MainDestination.CAMP,
+    val activeCampSubTab: CampSubTab = CampSubTab.CAMP,
+    val activeHeroSubTab: HeroSubTab = HeroSubTab.GEAR_SKILLS,
     val selectedZone: StarterZone = StarterZone.WHISPERING_WOODS,
     val exploredHexes: List<ExploredHex> = emptyList(),
     val activeAdventureCoord: HexCoordinate = HexCoordinate.STARTER_WOODS,
@@ -92,6 +113,12 @@ data class KinhearthUiState(
     val incomingGifts: List<TribeGift> = emptyList(),
     val sentGifts: List<TribeGift> = emptyList(),
     val fusionCodex: List<TribeFusionCodexEntry> = emptyList(),
+    val onboardingProgress: PlayerOnboardingProgress? = null,
+    val dailyChallenges: List<PlayerDailyChallenge> = emptyList(),
+    val dailyChestClaimedToday: Boolean = false,
+    val currentChallengeDate: String = "",
+    val unlockedAchievements: List<UnlockedAchievement> = emptyList(),
+    val progressionCounters: ProgressionCounters = ProgressionCounters(),
     val isRealtimeConnected: Boolean = false,
     val userEmail: String? = null,
     val player: Player? = null,
@@ -134,4 +161,18 @@ data class KinhearthUiState(
 
     val unclaimedGiftCount: Int
         get() = incomingGifts.count { !it.claimed }
+
+    val achievementBonuses: AchievementStatBonuses
+        get() = AchievementCatalog.aggregateBonuses(unlockedAchievements)
+
+    val homesteadPerks: HomesteadPerkBonuses
+        get() = HomesteadCatalog.computePerkBonuses(playerHomestead)
+
+    val isDailyChestReady: Boolean
+        get() = !dailyChestClaimedToday &&
+            dailyChallenges.size == 3 &&
+            dailyChallenges.all { it.isCompleted }
+
+    val claimableQuestsCount: Int
+        get() = dailyChallenges.count { it.isCompleted && !it.claimed } + if (isDailyChestReady) 1 else 0
 }

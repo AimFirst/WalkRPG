@@ -27,9 +27,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -38,18 +35,24 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aimfirststudios.walkrpg.config.PlatformAppConfig
 import com.aimfirststudios.walkrpg.config.getPlatformAppConfig
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
+import com.aimfirststudios.walkrpg.domain.model.PlayerHomestead
 import com.aimfirststudios.walkrpg.domain.steps.StepSource
 import com.aimfirststudios.walkrpg.domain.steps.createDefaultStepSource
 import com.aimfirststudios.walkrpg.domain.wear.NoOpWearSyncBridge
 import com.aimfirststudios.walkrpg.domain.wear.WearSyncBridge
+import com.aimfirststudios.walkrpg.presentation.CampSubTab
+import com.aimfirststudios.walkrpg.presentation.HeroSubTab
 import com.aimfirststudios.walkrpg.presentation.KinhearthUiState
 import com.aimfirststudios.walkrpg.presentation.KinhearthViewModel
 import com.aimfirststudios.walkrpg.presentation.MainDestination
 import com.aimfirststudios.walkrpg.presentation.ScreenStage
+import com.aimfirststudios.walkrpg.ui.components.SmartBannerActionTarget
 import com.aimfirststudios.walkrpg.ui.screens.AuthScreen
 import com.aimfirststudios.walkrpg.ui.screens.CampHomeScreen
 import com.aimfirststudios.walkrpg.ui.screens.CharacterSkillsScreen
 import com.aimfirststudios.walkrpg.ui.screens.ForgeCraftingScreen
+import com.aimfirststudios.walkrpg.ui.screens.PersonalHomesteadScreen
+import com.aimfirststudios.walkrpg.ui.screens.QuestsAchievementsScreen
 import com.aimfirststudios.walkrpg.ui.screens.SanctuaryScreen
 import com.aimfirststudios.walkrpg.ui.screens.TribeOnboardingScreen
 import com.aimfirststudios.walkrpg.ui.screens.TribeVillageScreen
@@ -58,11 +61,6 @@ import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthTheme
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
-
-private enum class HeroSubTab(val label: String) {
-    GEAR_SKILLS("Gear & Skills"),
-    FORGE_ALCHEMY("Forge & Alchemy"),
-}
 
 @Composable
 fun App(
@@ -95,8 +93,6 @@ private fun KinhearthRootContent(
     state: KinhearthUiState,
     viewModel: KinhearthViewModel,
 ) {
-    var heroSubTab by remember { mutableStateOf(HeroSubTab.GEAR_SKILLS) }
-
     Scaffold(
         topBar = {
             if (state.stage == ScreenStage.MAIN_GAME) {
@@ -212,45 +208,131 @@ private fun KinhearthRootContent(
                     if (player != null && tribe != null) {
                         when (state.activeDestination) {
                             MainDestination.CAMP -> {
-                                CampHomeScreen(
-                                    player = player,
-                                    playerSkills = state.playerSkills,
-                                    playerLoadout = state.playerLoadout,
-                                    tribe = tribe,
-                                    tribeBuildings = state.tribeBuildings,
-                                    personalInventory = state.personalInventory,
-                                    exploredHexes = state.exploredHexes,
-                                    activeAdventureHex = state.activeAdventureHex,
-                                    tribePets = state.tribePets,
-                                    activeWorldBoss = state.activeWorldBoss,
-                                    tribeActivityFeed = state.tribeActivityFeed,
-                                    tribeMembers = state.tribeMembers,
-                                    incomingGifts = state.incomingGifts,
-                                    sentGifts = state.sentGifts,
-                                    isRealtimeConnected = state.isRealtimeConnected,
-                                    isLocalSandboxMode = state.isLocalSandboxMode,
-                                    pendingDebugSteps = state.pendingDebugSteps,
-                                    pendingDebugWorkoutMinutes = state.pendingDebugWorkoutMinutes,
-                                    healthSensorState = state.healthSensorState,
-                                    lastWalkReport = state.lastWalkReport,
-                                    companionReaction = state.companionReaction,
-                                    companionReactionCount = state.companionReactionCount,
-                                    isBusy = state.isBusy,
-                                    onSelectAdventureHex = viewModel::selectAdventureHex,
-                                    onOpenWorldMap = { viewModel.selectDestination(MainDestination.MAP) },
-                                    onOpenSanctuary = { viewModel.selectDestination(MainDestination.SANCTUARY) },
-                                    onCashInSteps = viewModel::cashInSteps,
-                                    onAddDebugSteps = viewModel::addDebugSteps,
-                                    onAddDebugWorkout = viewModel::addDebugWorkout,
-                                    onRequestHealthPermissions = viewModel::requestHealthPermissions,
-                                    onTapCompanion = viewModel::tapCompanion,
-                                    onFeedTreat = viewModel::feedActivePartnerTreat,
-                                    onEquipPet = viewModel::equipPartnerPet,
-                                    onReturnPartnerPet = viewModel::returnActivePartnerToSanctuary,
-                                    onClaimBossChest = viewModel::claimWorldBossChest,
-                                    onClaimGift = viewModel::claimTribeGift,
-                                    onSendGift = viewModel::sendTribeGift,
-                                )
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    SingleChoiceSegmentedButtonRow(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    ) {
+                                        CampSubTab.entries.forEachIndexed { index, tab ->
+                                            val label = if (tab == CampSubTab.QUESTS && state.claimableQuestsCount > 0) {
+                                                "${tab.label} (${state.claimableQuestsCount})"
+                                            } else {
+                                                tab.label
+                                            }
+                                            SegmentedButton(
+                                                selected = state.activeCampSubTab == tab,
+                                                onClick = { viewModel.selectCampSubTab(tab) },
+                                                shape = SegmentedButtonDefaults.itemShape(
+                                                    index = index,
+                                                    count = CampSubTab.entries.size,
+                                                ),
+                                            ) {
+                                                Text(label)
+                                            }
+                                        }
+                                    }
+
+                                    when (state.activeCampSubTab) {
+                                        CampSubTab.CAMP -> {
+                                            CampHomeScreen(
+                                                player = player,
+                                                playerSkills = state.playerSkills,
+                                                playerLoadout = state.playerLoadout,
+                                                tribe = tribe,
+                                                tribeBuildings = state.tribeBuildings,
+                                                personalInventory = state.personalInventory,
+                                                exploredHexes = state.exploredHexes,
+                                                activeAdventureHex = state.activeAdventureHex,
+                                                tribePets = state.tribePets,
+                                                activeWorldBoss = state.activeWorldBoss,
+                                                tribeActivityFeed = state.tribeActivityFeed,
+                                                tribeMembers = state.tribeMembers,
+                                                incomingGifts = state.incomingGifts,
+                                                sentGifts = state.sentGifts,
+                                                isRealtimeConnected = state.isRealtimeConnected,
+                                                isLocalSandboxMode = state.isLocalSandboxMode,
+                                                pendingDebugSteps = state.pendingDebugSteps,
+                                                pendingDebugWorkoutMinutes = state.pendingDebugWorkoutMinutes,
+                                                healthSensorState = state.healthSensorState,
+                                                lastWalkReport = state.lastWalkReport,
+                                                companionReaction = state.companionReaction,
+                                                companionReactionCount = state.companionReactionCount,
+                                                onboardingProgress = state.onboardingProgress,
+                                                dailyChallenges = state.dailyChallenges,
+                                                dailyChestClaimedToday = state.dailyChestClaimedToday,
+                                                activeCraftingJobs = state.activeCraftingJobs,
+                                                activeExpeditions = state.activeExpeditions,
+                                                achievementBonuses = state.achievementBonuses,
+                                                homesteadPerks = state.homesteadPerks,
+                                                isBusy = state.isBusy,
+                                                onSmartBannerAction = { target ->
+                                                    when (target) {
+                                                        SmartBannerActionTarget.QUESTS_DAILY,
+                                                        SmartBannerActionTarget.QUESTS_TRAILBLAZER ->
+                                                            viewModel.selectCampSubTab(CampSubTab.QUESTS)
+                                                        SmartBannerActionTarget.HERO_FORGE ->
+                                                            viewModel.selectHeroSubTab(HeroSubTab.FORGE_ALCHEMY)
+                                                        SmartBannerActionTarget.SANCTUARY ->
+                                                            viewModel.selectDestination(MainDestination.SANCTUARY)
+                                                        SmartBannerActionTarget.MAP ->
+                                                            viewModel.selectDestination(MainDestination.MAP)
+                                                        SmartBannerActionTarget.VILLAGE ->
+                                                            viewModel.selectDestination(MainDestination.VILLAGE)
+                                                        SmartBannerActionTarget.CAMP_SYNC ->
+                                                            viewModel.cashInSteps()
+                                                    }
+                                                },
+                                                onSelectAdventureHex = viewModel::selectAdventureHex,
+                                                onOpenWorldMap = { viewModel.selectDestination(MainDestination.MAP) },
+                                                onOpenSanctuary = { viewModel.selectDestination(MainDestination.SANCTUARY) },
+                                                onCashInSteps = viewModel::cashInSteps,
+                                                onAddDebugSteps = viewModel::addDebugSteps,
+                                                onAddDebugWorkout = viewModel::addDebugWorkout,
+                                                onRequestHealthPermissions = viewModel::requestHealthPermissions,
+                                                onTapCompanion = viewModel::tapCompanion,
+                                                onFeedTreat = viewModel::feedActivePartnerTreat,
+                                                onEquipPet = viewModel::equipPartnerPet,
+                                                onReturnPartnerPet = viewModel::returnActivePartnerToSanctuary,
+                                                onClaimBossChest = viewModel::claimWorldBossChest,
+                                                onClaimGift = viewModel::claimTribeGift,
+                                                onSendGift = viewModel::sendTribeGift,
+                                            )
+                                        }
+
+                                        CampSubTab.QUESTS -> {
+                                            QuestsAchievementsScreen(
+                                                playerId = player.id,
+                                                tribeId = tribe.id,
+                                                onboardingProgress = state.onboardingProgress,
+                                                dailyChallenges = state.dailyChallenges,
+                                                dailyChestClaimedToday = state.dailyChestClaimedToday,
+                                                unlockedAchievements = state.unlockedAchievements,
+                                                achievementBonuses = state.achievementBonuses,
+                                                achievementPoints = state.playerHomestead?.achievementPoints ?: 0,
+                                                progressionCounters = state.progressionCounters,
+                                                isBusy = state.isBusy,
+                                                onClaimDailyChallenge = viewModel::claimDailyChallenge,
+                                                onClaimDailySupplyChest = viewModel::claimDailySupplyChest,
+                                                onNavigateToOnboardingTarget = viewModel::navigateToOnboardingTarget,
+                                                onOpenHomestead = { viewModel.selectCampSubTab(CampSubTab.HOMESTEAD) },
+                                            )
+                                        }
+
+                                        CampSubTab.HOMESTEAD -> {
+                                            PersonalHomesteadScreen(
+                                                player = player,
+                                                homestead = state.playerHomestead ?: PlayerHomestead(playerId = player.id),
+                                                personalInventory = state.personalInventory,
+                                                unlockedAchievements = state.unlockedAchievements,
+                                                isBusy = state.isBusy,
+                                                onUpgradeFurniture = viewModel::upgradeHomesteadFurniture,
+                                                onUpgradeCabin = viewModel::upgradePlayerHomestead,
+                                                onOpenAchievements = { viewModel.selectCampSubTab(CampSubTab.QUESTS) },
+                                            )
+                                        }
+                                    }
+                                }
                             }
 
                             MainDestination.MAP -> {
@@ -298,8 +380,8 @@ private fun KinhearthRootContent(
                                     ) {
                                         HeroSubTab.entries.forEachIndexed { index, tab ->
                                             SegmentedButton(
-                                                selected = heroSubTab == tab,
-                                                onClick = { heroSubTab = tab },
+                                                selected = state.activeHeroSubTab == tab,
+                                                onClick = { viewModel.selectHeroSubTab(tab) },
                                                 shape = SegmentedButtonDefaults.itemShape(
                                                     index = index,
                                                     count = HeroSubTab.entries.size,
@@ -309,7 +391,7 @@ private fun KinhearthRootContent(
                                             }
                                         }
                                     }
-                                    when (heroSubTab) {
+                                    when (state.activeHeroSubTab) {
                                         HeroSubTab.GEAR_SKILLS -> {
                                             CharacterSkillsScreen(
                                                 player = player,
@@ -320,6 +402,8 @@ private fun KinhearthRootContent(
                                                 exploredHexes = state.exploredHexes,
                                                 activePartnerPet = state.activePartnerPet,
                                                 tribeMembers = state.tribeMembers,
+                                                achievementBonuses = state.achievementBonuses,
+                                                homesteadPerks = state.homesteadPerks,
                                                 isBusy = state.isBusy,
                                                 onEquipItem = viewModel::equipGearItem,
                                                 onUnequipSlot = viewModel::unequipGearSlot,
@@ -334,6 +418,8 @@ private fun KinhearthRootContent(
                                                 tribeBuildings = state.tribeBuildings,
                                                 personalInventory = state.personalInventory,
                                                 activeCraftingJobs = state.activeCraftingJobs,
+                                                achievementBonuses = state.achievementBonuses,
+                                                homesteadPerks = state.homesteadPerks,
                                                 isBusy = state.isBusy,
                                                 onStartCraft = viewModel::startCraft,
                                                 onClaimCraft = viewModel::claimCraft,
@@ -368,7 +454,7 @@ private fun KinhearthRootContent(
                                     onDonateResource = viewModel::donateResourceToTribe,
                                     onClaimBossChest = viewModel::claimWorldBossChest,
                                     onUpgradeHomestead = viewModel::upgradePlayerHomestead,
-                                    onToggleHomesteadTrophy = viewModel::toggleHomesteadTrophy,
+                                    onUpgradeHomesteadFurniture = viewModel::upgradeHomesteadFurniture,
                                     onSendGift = viewModel::sendTribeGift,
                                     onClaimGift = viewModel::claimTribeGift,
                                     onAddSandboxDemoNeighbor = { viewModel.addSandboxFamilyNeighbor() },

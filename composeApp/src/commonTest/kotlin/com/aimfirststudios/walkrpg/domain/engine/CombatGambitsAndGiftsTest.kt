@@ -18,6 +18,7 @@ import com.kinhearth.domain.catalog.EquipmentItem
 import com.kinhearth.domain.catalog.EquipmentSlot
 import com.kinhearth.domain.catalog.HealingPotionItem
 import com.kinhearth.domain.catalog.HomesteadCatalog
+import com.kinhearth.domain.catalog.HomesteadFurnitureType
 import com.kinhearth.domain.catalog.PetElement
 import kotlin.random.Random
 import kotlin.test.Test
@@ -260,7 +261,7 @@ class CombatGambitsAndGiftsTest {
     }
 
     @Test
-    fun homesteadUpgradeAndTrophyPlacementPersistAndShowInTribeRoster() = runTest {
+    fun homesteadUpgradeAndFurniturePerksPersistAndShowInTribeRoster() = runTest {
         val backend = InMemorySandboxBackend()
         backend.signUpWithEmail("elena@kinhearth.dev", "secret123")
         val initSnap = backend.loadSnapshot("sandbox-elena@kinhearth.dev", "Elena")
@@ -269,18 +270,25 @@ class CombatGambitsAndGiftsTest {
         val snap1 = backend.loadSnapshot("sandbox-elena@kinhearth.dev", "Elena")
         val homestead = assertNotNull(snap1.playerHomestead)
         assertEquals(1, homestead.cabinTier)
-        assertEquals(2, HomesteadCatalog.maxTrophiesForTier(homestead.cabinTier))
+        assertEquals(1, homestead.cozyBedLevel)
 
-        // Upgrade to Tier 2 and place two trophies
+        // Upgrade cabin to Tier 2, award AP, and upgrade Cozy Bed & Pet Cushion
         val upgraded = backend.upsertPlayerHomestead(
             homestead = PlayerHomestead(
                 playerId = initSnap.player.id,
                 cabinTier = 2,
-                placedTrophies = listOf("world_boss_slayer_banner", "master_forager_wreath"),
+                achievementPoints = 3,
             ),
         )
         assertEquals(2, upgraded.cabinTier)
-        assertEquals(3, HomesteadCatalog.maxTrophiesForTier(upgraded.cabinTier))
+        assertEquals(3, upgraded.achievementPoints)
+
+        val newBedLevel = backend.upgradeHomesteadFurniture(
+            playerId = initSnap.player.id,
+            furnitureType = HomesteadFurnitureType.COZY_BED,
+            pointCost = 1,
+        )
+        assertEquals(2, newBedLevel)
 
         // Add demo family neighbor and verify both cabins appear in tribeMembers
         val neighbor = backend.addSandboxTribeMember(tribe.id, "Willow")
@@ -291,10 +299,8 @@ class CombatGambitsAndGiftsTest {
         assertEquals(2, snap2.tribeMembers.size)
         val elenaEntry = snap2.tribeMembers.first { it.playerId == initSnap.player.id }
         assertEquals(2, elenaEntry.homestead.cabinTier)
-        assertEquals(
-            listOf("world_boss_slayer_banner", "master_forager_wreath"),
-            elenaEntry.homestead.placedTrophies,
-        )
+        assertEquals(2, elenaEntry.homestead.cozyBedLevel)
+        assertEquals(2, elenaEntry.homestead.achievementPoints)
         assertEquals(setOf(ItemKey.OAK_WOOD, ItemKey.RIVER_STONE), HomesteadCatalog.upgradeCost(1)?.keys)
     }
 }

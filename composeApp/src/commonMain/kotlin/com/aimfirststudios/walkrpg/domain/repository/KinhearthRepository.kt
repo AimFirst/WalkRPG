@@ -12,8 +12,10 @@ import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetExpedition
 import com.aimfirststudios.walkrpg.domain.model.Player
+import com.aimfirststudios.walkrpg.domain.model.PlayerDailyChallenge
 import com.aimfirststudios.walkrpg.domain.model.PlayerHomestead
 import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
+import com.aimfirststudios.walkrpg.domain.model.PlayerOnboardingProgress
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkill
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.Tribe
@@ -25,8 +27,10 @@ import com.aimfirststudios.walkrpg.domain.model.TribeMemberProfile
 import com.aimfirststudios.walkrpg.domain.model.TribeMembership
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
 import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
+import com.aimfirststudios.walkrpg.domain.model.UnlockedAchievement
 import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.EquipmentSlot
+import com.kinhearth.domain.catalog.HomesteadFurnitureType
 import com.kinhearth.domain.catalog.PetRarity
 import kotlinx.coroutines.flow.Flow
 
@@ -52,6 +56,13 @@ data class KinhearthSnapshot(
     val incomingGifts: List<TribeGift> = emptyList(),
     val sentGifts: List<TribeGift> = emptyList(),
     val fusionCodex: List<TribeFusionCodexEntry> = emptyList(),
+    val onboardingProgress: PlayerOnboardingProgress? = null,
+    val dailyChallenges: List<PlayerDailyChallenge> = emptyList(),
+    val dailyChestClaimedToday: Boolean = false,
+    val currentChallengeDate: String = "",
+    val unlockedAchievements: List<UnlockedAchievement> = emptyList(),
+    val lifetimeClaimedCraftsCount: Long = 0L,
+    val lifetimeDefeatedBossesCount: Long = 0L,
 ) {
     val activePartnerEntry: TribePetWithCustody?
         get() = tribePets.firstOrNull { it.isEquippedBy(player.id) }
@@ -221,6 +232,48 @@ interface KinhearthRepository {
         updatedPersonalInventory: InventoryMap? = null,
         spentItemKeys: Set<ItemKey> = emptySet(),
     ): PlayerHomestead
+
+    suspend fun upgradeHomesteadFurniture(
+        playerId: String,
+        furnitureType: HomesteadFurnitureType,
+        pointCost: Int,
+    ): Int
+
+    suspend fun upsertOnboardingProgress(progress: PlayerOnboardingProgress)
+
+    suspend fun upsertDailyChallenges(challenges: List<PlayerDailyChallenge>)
+
+    suspend fun claimDailyChallengeReward(
+        playerId: String,
+        challengeId: String,
+        rewardItemId: String,
+        updatedItemQuantity: Long,
+    )
+
+    suspend fun claimDailySupplyChest(
+        playerId: String,
+        tribeId: String,
+        challengeDate: String,
+        rewardItems: Map<String, Long>,
+        currentPersonalInventory: InventoryMap,
+        scoutingPoints: Long,
+        currentTribeInventory: InventoryMap,
+    )
+
+    suspend fun recordUnlockedAchievements(
+        playerId: String,
+        achievements: List<UnlockedAchievement>,
+        achievementPointsAwarded: Int,
+    )
+
+    suspend fun grantPersonalRewards(
+        playerId: String,
+        tribeId: String?,
+        rewardItems: Map<String, Long>,
+        currentPersonalInventory: InventoryMap,
+        scoutingPoints: Long,
+        currentTribeInventory: InventoryMap,
+    )
 
     suspend fun sendTribeGift(
         tribeId: String,

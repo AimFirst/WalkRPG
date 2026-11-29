@@ -8,9 +8,12 @@ import com.aimfirststudios.walkrpg.data.supabase.SupabaseAuthRepository
 import com.aimfirststudios.walkrpg.data.supabase.SupabaseClientFactory
 import com.aimfirststudios.walkrpg.data.supabase.SupabaseKinhearthRepository
 import com.aimfirststudios.walkrpg.domain.engine.ExpeditionResolver
+import com.aimfirststudios.walkrpg.domain.engine.GameEvent
+import com.aimfirststudios.walkrpg.domain.engine.GameEventBus
 import com.aimfirststudios.walkrpg.domain.engine.LevelProgression
 import com.aimfirststudios.walkrpg.domain.engine.PetProgression
 import com.aimfirststudios.walkrpg.domain.engine.PlayerStatsCalculator
+import com.aimfirststudios.walkrpg.domain.engine.ProgressionTracker
 import com.aimfirststudios.walkrpg.domain.engine.StepResolver
 import com.aimfirststudios.walkrpg.domain.model.CombatGambit
 import com.aimfirststudios.walkrpg.domain.model.ExpeditionDuration
@@ -24,7 +27,9 @@ import com.aimfirststudios.walkrpg.domain.model.PetCustodyRole
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.PlayerHomestead
 import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
+import com.aimfirststudios.walkrpg.domain.model.PlayerOnboardingProgress
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
+import com.aimfirststudios.walkrpg.domain.model.ProgressionCounters
 import com.aimfirststudios.walkrpg.domain.model.StarterZone
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.repository.AuthRepository
@@ -44,9 +49,12 @@ import com.kinhearth.domain.catalog.BuildingCatalog
 import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.ConsumableCatalog
 import com.kinhearth.domain.catalog.CraftingCalculator
+import com.kinhearth.domain.catalog.DailyChallengeCatalog
 import com.kinhearth.domain.catalog.EquipmentCatalog
 import com.kinhearth.domain.catalog.EquipmentSlot
 import com.kinhearth.domain.catalog.HomesteadCatalog
+import com.kinhearth.domain.catalog.HomesteadFurnitureType
+import com.kinhearth.domain.catalog.OnboardingTargetTab
 import com.kinhearth.domain.catalog.PetFusionCatalog
 import com.kinhearth.domain.catalog.PetFusionValidation
 import com.kinhearth.domain.catalog.PetSpeciesCatalog
@@ -71,7 +79,8 @@ class KinhearthViewModel(
     private val platformStepSource: StepSource,
     private val platformStepBridge: PlatformStepBridge? = platformStepSource as? PlatformStepBridge,
     private val mockStepSource: MockStepSource = MockStepSource(),
-    private val stepResolver: StepResolver = StepResolver(),
+    private val gameEventBus: GameEventBus = GameEventBus(),
+    private val stepResolver: StepResolver = StepResolver(eventBus = gameEventBus),
     private val wearSyncBridge: WearSyncBridge = NoOpWearSyncBridge,
     private val externalSyncTrigger: Flow<Unit> = emptyFlow(),
 ) : ViewModel() {
@@ -220,6 +229,12 @@ class KinhearthViewModel(
                                 incomingGifts = emptyList(),
                                 sentGifts = emptyList(),
                                 fusionCodex = emptyList(),
+                                onboardingProgress = null,
+                                dailyChallenges = emptyList(),
+                                dailyChestClaimedToday = false,
+                                currentChallengeDate = "",
+                                unlockedAchievements = emptyList(),
+                                progressionCounters = ProgressionCounters(),
                                 isRealtimeConnected = false,
                             )
                         }
@@ -363,6 +378,36 @@ class KinhearthViewModel(
         _uiState.update { it.copy(activeDestination = destination, errorMessage = null) }
     }
 
+    fun selectCampSubTab(tab: CampSubTab) {
+        _uiState.update {
+            it.copy(
+                activeDestination = MainDestination.CAMP,
+                activeCampSubTab = tab,
+                errorMessage = null,
+            )
+        }
+    }
+
+    fun selectHeroSubTab(tab: HeroSubTab) {
+        _uiState.update {
+            it.copy(
+                activeDestination = MainDestination.HERO,
+                activeHeroSubTab = tab,
+                errorMessage = null,
+            )
+        }
+    }
+
+    fun navigateToOnboardingTarget(target: OnboardingTargetTab) {
+        when (target) {
+            OnboardingTargetTab.CAMP -> selectCampSubTab(CampSubTab.CAMP)
+            OnboardingTargetTab.MAP -> selectDestination(MainDestination.MAP)
+            OnboardingTargetTab.SANCTUARY -> selectDestination(MainDestination.SANCTUARY)
+            OnboardingTargetTab.HERO_FORGE -> selectHeroSubTab(HeroSubTab.FORGE_ALCHEMY)
+            OnboardingTargetTab.VILLAGE -> selectDestination(MainDestination.VILLAGE)
+        }
+    }
+
     fun selectStarterZone(zone: StarterZone) {
         val coord = when (zone) {
             StarterZone.WHISPERING_WOODS -> HexCoordinate.STARTER_WOODS
@@ -412,10 +457,19 @@ class KinhearthViewModel(
                 scoutingCost = preview.scoutingCost,
             )
             refreshSnapshot(preferredTribeId = tribe.id)
+            val bonusNotice = recordGameEvents(
+                listOf(
+                    GameEvent.HexUnlocked(
+                        coordinate = preview.coordinate,
+                        biome = preview.biome,
+                        tier = preview.tier,
+                    )
+                )
+            )
             _uiState.update {
                 it.copy(
                     activeAdventureCoord = preview.coordinate,
-                    statusMessage = "Dispelled the mist! ${preview.displayTitle} is now open for adventures & expeditions.",
+                    statusMessage = "Dispelled the mist! ${preview.displayTitle} is now open for adventures & expeditions.$bonusNotice",
                 )
             }
         }
@@ -485,6 +539,8 @@ class KinhearthViewModel(
                 activePartnerPet = state.activePartnerPet,
                 workoutMinutes = workoutMinutes,
                 personalInventory = state.personalInventory,
+                achievementBonuses = state.achievementBonuses,
+                homesteadPerks = state.homesteadPerks,
             )
 
             try {
@@ -512,6 +568,8 @@ class KinhearthViewModel(
                 skills = state.playerSkills,
                 loadout = state.playerLoadout,
                 tribeBuildings = state.tribeBuildings,
+                achievementBonuses = state.achievementBonuses,
+                homesteadPerks = state.homesteadPerks,
             )
             val incubatorUpdates = if (stepDelta > 0L) {
                 state.tribePets
@@ -597,6 +655,28 @@ class KinhearthViewModel(
             }
             refreshSnapshot(preferredTribeId = tribe.id)
 
+            val stepEvents = buildList {
+                addAll(resolution.emittedEvents)
+                incubatorUpdates.filter { it.didHatch }.forEach { update ->
+                    add(
+                        GameEvent.EggHatched(
+                            petId = update.updatedPet.id,
+                            species = update.updatedPet.species,
+                        )
+                    )
+                }
+                if (bossDamageDealt > 0L && bossBefore != null) {
+                    add(
+                        GameEvent.WorldBossDamaged(
+                            bossId = bossBefore.id,
+                            damage = bossDamageDealt,
+                            bossDefeatedNow = bossDefeatedNow,
+                        )
+                    )
+                }
+            }
+            val progressionNotice = recordGameEvents(stepEvents)
+
             val petHeadline = when {
                 discoveredEggSpeciesName != null ->
                     "Rare discovery! Found a $discoveredEggSpeciesName Egg for the Tribe Incubator!"
@@ -629,7 +709,7 @@ class KinhearthViewModel(
                     "Cashed in ${resolution.stepsProcessed} steps across ${targetHex.displayTitle}!"
                 else ->
                     "Logged ${workoutMinutes}m workout: +${resolution.overdriveStepsGranted} Overdrive Steps (2x XP & +25% Rare)!"
-            }
+            } + progressionNotice
 
             val potionsConsumedTotal = resolution.potionsConsumed.values.sum().toInt()
             walkReportSequence += 1L
@@ -756,10 +836,18 @@ class KinhearthViewModel(
                         inheritedTraits = inheritedTraits,
                     )
                     refreshSnapshot(preferredTribeId = tribe.id)
+                    val progressionNotice = recordGameEvents(
+                        listOf(
+                            GameEvent.PetsFused(
+                                resultSpecies = targetSpecies.speciesKey,
+                                isNewCodexDiscovery = !isAlreadyDiscovered,
+                            )
+                        )
+                    )
                     val message = if (isAlreadyDiscovered) {
-                        "Fusion complete! ${petAEntry.pet.name} & ${petBEntry.pet.name} became a ${targetSpecies.displayName} Egg ($cleanName) in the Shared Incubator!"
+                        "Fusion complete! ${petAEntry.pet.name} & ${petBEntry.pet.name} became a ${targetSpecies.displayName} Egg ($cleanName) in the Shared Incubator!$progressionNotice"
                     } else {
-                        "New Codex Discovery! ${petAEntry.pet.name} & ${petBEntry.pet.name} fused into a mysterious ${targetSpecies.rarity.displayName} Hybrid Egg in the Shared Incubator!"
+                        "New Codex Discovery! ${petAEntry.pet.name} & ${petBEntry.pet.name} fused into a mysterious ${targetSpecies.rarity.displayName} Hybrid Egg in the Shared Incubator!$progressionNotice"
                     }
                     _uiState.update { current ->
                         current.copy(
@@ -826,6 +914,8 @@ class KinhearthViewModel(
             skills = state.playerSkills,
             loadout = state.playerLoadout,
             tribeBuildings = state.tribeBuildings,
+            achievementBonuses = state.achievementBonuses,
+            homesteadPerks = state.homesteadPerks,
         )
         val treatMultiplier = stats.petBondMultiplier + stats.alchemyTreatBonusPct
         val feedResult = PetProgression.feedTreat(
@@ -849,6 +939,15 @@ class KinhearthViewModel(
                 updatedBeastTamingSkill = updatedBeastSkill,
             )
             refreshSnapshot(preferredTribeId = tribe.id)
+            val progressionNotice = recordGameEvents(
+                listOf(
+                    GameEvent.PetTreatFed(
+                        petId = pet.id,
+                        treatId = treat.id,
+                        isFavoriteTreat = feedResult.isFavoriteTreat,
+                    )
+                )
+            )
             val favTag = if (feedResult.isFavoriteTreat) " (★ 2x Favorite Treat!)" else ""
             val headline = when {
                 feedResult.didEvolve ->
@@ -857,7 +956,7 @@ class KinhearthViewModel(
                     "${feedResult.updatedPet.name} leveled up to Lv. ${feedResult.updatedPet.level}$favTag (+${feedResult.bondXpGained} Bond XP)!"
                 else ->
                     "Fed ${treat.displayName}$favTag to ${feedResult.updatedPet.name} (+${feedResult.bondXpGained} Bond XP, +${feedResult.beastTamingXpGained} Beast-Taming XP)!"
-            }
+            } + progressionNotice
             _uiState.update { current ->
                 current.copy(
                     statusMessage = headline,
@@ -959,6 +1058,14 @@ class KinhearthViewModel(
                 finishesAtEpochMillis = finishesAt,
             )
             refreshSnapshot(preferredTribeId = tribe.id)
+            val progressionNotice = recordGameEvents(
+                listOf(
+                    GameEvent.ExpeditionDispatched(
+                        petId = pet.id,
+                        targetCoordinate = targetCoord,
+                    )
+                )
+            )
             val bonusTag = if (ExpeditionResolver.isElementMatched(pet, targetHex.biome)) {
                 " (+30% Element Match!)"
             } else {
@@ -966,7 +1073,7 @@ class KinhearthViewModel(
             }
             _uiState.update {
                 it.copy(
-                    statusMessage = "Dispatched ${pet.name} to ${targetHex.displayTitle} for ${duration.label}$bonusTag!",
+                    statusMessage = "Dispatched ${pet.name} to ${targetHex.displayTitle} for ${duration.label}$bonusTag!$progressionNotice",
                 )
             }
         }
@@ -1060,9 +1167,10 @@ class KinhearthViewModel(
         runGuarded {
             activeGameRepository.equipPartnerPet(tribeId = tribe.id, petId = petId)
             refreshSnapshot(preferredTribeId = tribe.id)
+            val progressionNotice = recordGameEvents(listOf(GameEvent.PartnerPetEquipped(petId)))
             _uiState.update { current ->
                 current.copy(
-                    statusMessage = "Companion equipped as your active walking partner!",
+                    statusMessage = "Companion equipped as your active walking partner!$progressionNotice",
                     companionReaction = CompanionReaction.TAP_BOUNCE,
                     companionReactionCount = current.companionReactionCount + 1,
                 )
@@ -1151,6 +1259,8 @@ class KinhearthViewModel(
             recipe = recipe,
             craftingSkillLevel = state.playerSkills.levelOf(SkillType.CRAFTING),
             stationBuildingLevel = buildingLevel,
+            achievementCraftReductionPct = state.achievementBonuses.craftDurationReductionPct,
+            homesteadAlchemyReductionPct = state.homesteadPerks.alchemyCraftSpeedReductionPct,
         )
         val startedAt = Clock.System.now().toEpochMilliseconds()
         val finishesAt = startedAt + (effectiveSeconds * 1000L)
@@ -1205,9 +1315,19 @@ class KinhearthViewModel(
                 updatedCraftingSkill = updatedCraftingSkill,
             )
             refreshSnapshot(preferredTribeId = state.activeTribe?.id)
+            val progressionNotice = recordGameEvents(
+                listOf(
+                    GameEvent.ItemCrafted(
+                        recipeId = recipe.id,
+                        station = recipe.station,
+                        category = recipe.category,
+                        outputQuantity = recipe.outputQuantity,
+                    )
+                )
+            )
             _uiState.update {
                 it.copy(
-                    statusMessage = "Claimed ${recipe.outputQuantity}x ${recipe.displayName} (+${recipe.craftingXpReward} Crafting XP)!",
+                    statusMessage = "Claimed ${recipe.outputQuantity}x ${recipe.displayName} (+${recipe.craftingXpReward} Crafting XP)!$progressionNotice",
                 )
             }
         }
@@ -1281,8 +1401,16 @@ class KinhearthViewModel(
                 amount = amount,
             )
             refreshSnapshot(preferredTribeId = tribe.id)
+            val progressionNotice = recordGameEvents(
+                listOf(
+                    GameEvent.ResourceDonated(
+                        itemKey = itemKey,
+                        amount = amount,
+                    )
+                )
+            )
             _uiState.update {
-                it.copy(statusMessage = "Donated $amount ${itemKey.displayName} to ${tribe.name}'s Storehouse!")
+                it.copy(statusMessage = "Donated $amount ${itemKey.displayName} to ${tribe.name}'s Storehouse!$progressionNotice")
             }
         }
     }
@@ -1349,59 +1477,188 @@ class KinhearthViewModel(
         }
     }
 
-    fun toggleHomesteadTrophy(trophyKey: String) {
+    fun upgradeHomesteadFurniture(furnitureType: HomesteadFurnitureType) {
         val state = _uiState.value
         val player = state.player ?: return
         val tribe = state.activeTribe ?: return
-        val trophy = HomesteadCatalog.trophyByKey(trophyKey) ?: return
-        val current = state.playerHomestead ?: PlayerHomestead(playerId = player.id, cabinTier = 1)
-        val unlockedKeys = HomesteadCatalog.unlockedTrophyKeys(
-            player = player,
-            skills = state.playerSkills,
-            loadout = state.playerLoadout,
-            membership = state.activeMembership,
-            tribePets = state.tribePets,
-            exploredHexes = state.exploredHexes,
-            activeWorldBoss = state.activeWorldBoss,
-            activityFeed = state.tribeActivityFeed,
-        )
-        if (trophyKey !in unlockedKeys) {
+        val current = state.playerHomestead ?: PlayerHomestead(playerId = player.id)
+        val def = HomesteadCatalog.furnitureFor(furnitureType)
+        val currentLevel = current.furnitureLevel(furnitureType)
+        val pointCost = def.upgradePointCost(currentLevel)
+        if (pointCost == null) {
             _uiState.update {
-                it.copy(errorMessage = "Unlock '${trophy.displayName}' first: ${trophy.unlockRequirement}")
+                it.copy(errorMessage = "${furnitureType.displayName} is already at maximum level (${def.maxLevel}).")
             }
             return
         }
-
-        val maxSlots = HomesteadCatalog.maxTrophiesForTier(current.cabinTier)
-        val alreadyPlaced = trophyKey in current.placedTrophies
-        if (!alreadyPlaced && current.placedTrophies.size >= maxSlots) {
+        if (current.achievementPoints < pointCost) {
             _uiState.update {
-                it.copy(errorMessage = "All $maxSlots trophy pedestals are full. Upgrade your cabin or remove a trophy first.")
+                it.copy(
+                    errorMessage = "Need $pointCost Achievement Point(s) to upgrade ${furnitureType.displayName} (have ${current.achievementPoints}).",
+                )
             }
             return
-        }
-
-        val updatedTrophies = if (alreadyPlaced) {
-            current.placedTrophies - trophyKey
-        } else {
-            current.placedTrophies + trophyKey
         }
 
         runGuarded {
-            activeGameRepository.upsertPlayerHomestead(
-                homestead = current.copy(placedTrophies = updatedTrophies),
+            val newLevel = activeGameRepository.upgradeHomesteadFurniture(
+                playerId = player.id,
+                furnitureType = furnitureType,
+                pointCost = pointCost,
             )
             refreshSnapshot(preferredTribeId = tribe.id)
             _uiState.update {
                 it.copy(
-                    statusMessage = if (alreadyPlaced) {
-                        "Stored ${trophy.displayName} away."
-                    } else {
-                        "Placed ${trophy.displayName} in your Homestead!"
-                    },
+                    statusMessage = "Upgraded ${furnitureType.displayName} to Lv. $newLevel (${def.activePerkSummary(newLevel)})!",
                 )
             }
         }
+    }
+
+    fun claimDailyChallenge(challengeId: String) {
+        val state = _uiState.value
+        val player = state.player ?: return
+        val tribe = state.activeTribe
+        val challenge = state.dailyChallenges.firstOrNull { it.id == challengeId } ?: return
+        val def = DailyChallengeCatalog.byKey(challenge.challengeKey) ?: return
+        if (!challenge.isCompleted) {
+            _uiState.update {
+                it.copy(errorMessage = "Complete '${def.title}' before claiming its reward.")
+            }
+            return
+        }
+        if (challenge.claimed) {
+            _uiState.update {
+                it.copy(errorMessage = "'${def.title}' reward has already been claimed.")
+            }
+            return
+        }
+
+        val updatedQty = state.personalInventory.quantityOf(def.rewardItemId) + def.rewardQuantity
+        val rewardInfo = ItemDisplayResolver.resolve(def.rewardItemId)
+        runGuarded {
+            activeGameRepository.claimDailyChallengeReward(
+                playerId = player.id,
+                challengeId = challenge.id,
+                rewardItemId = def.rewardItemId,
+                updatedItemQuantity = updatedQty,
+            )
+            refreshSnapshot(preferredTribeId = tribe?.id)
+            _uiState.update {
+                it.copy(
+                    statusMessage = "Claimed Daily Challenge '${def.title}': +${def.rewardQuantity}x ${rewardInfo.displayName}!",
+                )
+            }
+        }
+    }
+
+    fun claimDailySupplyChest() {
+        val state = _uiState.value
+        val player = state.player ?: return
+        val tribe = state.activeTribe ?: return
+        if (state.dailyChestClaimedToday) {
+            _uiState.update { it.copy(errorMessage = "Today's Daily Supply Chest has already been claimed!") }
+            return
+        }
+        if (!state.isDailyChestReady) {
+            _uiState.update {
+                it.copy(errorMessage = "Complete all 3 Daily Challenges to unlock the Daily Supply Chest.")
+            }
+            return
+        }
+        val reward = DailyChallengeCatalog.supplyChestReward
+        runGuarded {
+            activeGameRepository.claimDailySupplyChest(
+                playerId = player.id,
+                tribeId = tribe.id,
+                challengeDate = state.currentChallengeDate.ifBlank { DailyChallengeCatalog.todayDateString() },
+                rewardItems = reward.items,
+                currentPersonalInventory = state.personalInventory,
+                scoutingPoints = reward.scoutingPoints,
+                currentTribeInventory = state.tribeInventory,
+            )
+            refreshSnapshot(preferredTribeId = tribe.id)
+            _uiState.update {
+                it.copy(statusMessage = "Opened Daily Supply Chest: ${reward.summary}!")
+            }
+        }
+    }
+
+    @OptIn(ExperimentalTime::class)
+    private suspend fun recordGameEvents(events: List<GameEvent>): String {
+        if (events.isEmpty()) return ""
+        events.forEach { gameEventBus.publish(it) }
+
+        val state = _uiState.value
+        val player = state.player ?: return ""
+        val tribeId = state.activeTribe?.id
+        val nowMillis = Clock.System.now().toEpochMilliseconds()
+        val currentOnboarding = state.onboardingProgress ?: PlayerOnboardingProgress(playerId = player.id)
+
+        val result = ProgressionTracker.processEvents(
+            playerId = player.id,
+            tribeId = tribeId,
+            currentOnboarding = currentOnboarding,
+            currentDailyChallenges = state.dailyChallenges,
+            currentUnlockedAchievements = state.unlockedAchievements,
+            currentCounters = state.progressionCounters,
+            events = events,
+            nowEpochMillis = nowMillis,
+        )
+
+        if (result.onboardingChanged) {
+            activeGameRepository.upsertOnboardingProgress(result.updatedOnboarding)
+        }
+        if (result.changedDailyChallenges.isNotEmpty()) {
+            activeGameRepository.upsertDailyChallenges(result.changedDailyChallenges)
+        }
+        if (result.newlyUnlockedAchievements.isNotEmpty()) {
+            activeGameRepository.recordUnlockedAchievements(
+                playerId = player.id,
+                achievements = result.newlyUnlockedAchievements,
+                achievementPointsAwarded = result.achievementPointsEarned,
+            )
+        }
+        if (result.grantedOnboardingRewards.isNotEmpty()) {
+            val aggregatedItems = mutableMapOf<String, Long>()
+            var totalScouting = 0L
+            result.grantedOnboardingRewards.forEach { reward ->
+                reward.items.forEach { (id, qty) ->
+                    aggregatedItems[id] = (aggregatedItems[id] ?: 0L) + qty
+                }
+                totalScouting += reward.scoutingPoints
+            }
+            activeGameRepository.grantPersonalRewards(
+                playerId = player.id,
+                tribeId = tribeId,
+                rewardItems = aggregatedItems,
+                currentPersonalInventory = state.personalInventory,
+                scoutingPoints = totalScouting,
+                currentTribeInventory = state.tribeInventory,
+            )
+        }
+
+        _uiState.update { current ->
+            current.copy(progressionCounters = result.updatedCounters)
+        }
+        if (
+            result.onboardingChanged ||
+            result.changedDailyChallenges.isNotEmpty() ||
+            result.newlyUnlockedAchievements.isNotEmpty() ||
+            result.grantedOnboardingRewards.isNotEmpty()
+        ) {
+            refreshSnapshot(preferredTribeId = tribeId)
+        }
+
+        val highlights = buildList {
+            result.completedOnboardingSteps.forEach { step ->
+                add("Trailblazer Step ${step.stepIndex}/10 complete (${step.reward.summary})")
+            }
+            result.achievementUnlockNotices.forEach { notice ->
+                add("Achievement Unlocked: ${notice.definition.title} ${notice.tier.displayName} (+1 AP)")
+            }
+        }
+        return if (highlights.isEmpty()) "" else " • ${highlights.joinToString(" • ")}"
     }
 
     fun sendTribeGift(
@@ -1528,6 +1785,19 @@ class KinhearthViewModel(
             ?: snapshot.exploredHexes.firstOrNull { !it.isCitadel }?.coordinate
             ?: HexCoordinate.STARTER_WOODS
 
+        val seededCounters = ProgressionTracker.seedCountersFromSnapshot(
+            memberships = snapshot.memberships,
+            playerSkills = snapshot.playerSkills,
+            tribePets = snapshot.tribePets,
+            exploredHexes = snapshot.exploredHexes,
+            fusionCodex = snapshot.fusionCodex,
+            lifetimeClaimedCrafts = snapshot.lifetimeClaimedCraftsCount,
+            lifetimeDefeatedBosses = snapshot.lifetimeDefeatedBossesCount,
+            existingCounters = _uiState.value.progressionCounters.takeIf {
+                _uiState.value.player?.id == snapshot.player.id
+            },
+        )
+
         _uiState.update { current ->
             current.copy(
                 stage = nextStage,
@@ -1553,6 +1823,12 @@ class KinhearthViewModel(
                 incomingGifts = snapshot.incomingGifts,
                 sentGifts = snapshot.sentGifts,
                 fusionCodex = snapshot.fusionCodex,
+                onboardingProgress = snapshot.onboardingProgress,
+                dailyChallenges = snapshot.dailyChallenges,
+                dailyChestClaimedToday = snapshot.dailyChestClaimedToday,
+                currentChallengeDate = snapshot.currentChallengeDate,
+                unlockedAchievements = snapshot.unlockedAchievements,
+                progressionCounters = seededCounters,
             )
         }
 

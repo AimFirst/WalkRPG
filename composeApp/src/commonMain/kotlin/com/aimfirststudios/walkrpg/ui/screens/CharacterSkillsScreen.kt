@@ -47,10 +47,12 @@ import com.aimfirststudios.walkrpg.domain.model.TribeMemberProfile
 import com.aimfirststudios.walkrpg.ui.components.CombatTacticsCard
 import com.aimfirststudios.walkrpg.ui.components.SendGiftBottomSheet
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
+import com.kinhearth.domain.catalog.AchievementStatBonuses
 import com.kinhearth.domain.catalog.EquipmentCatalog
 import com.kinhearth.domain.catalog.EquipmentItem
 import com.kinhearth.domain.catalog.EquipmentSlot
 import com.kinhearth.domain.catalog.EquipmentStats
+import com.kinhearth.domain.catalog.HomesteadPerkBonuses
 import com.kinhearth.domain.catalog.SkillCatalog
 import com.kinhearth.domain.catalog.SkillType
 import kotlin.math.roundToInt
@@ -65,6 +67,8 @@ fun CharacterSkillsScreen(
     exploredHexes: List<ExploredHex> = emptyList(),
     activePartnerPet: Pet? = null,
     tribeMembers: List<TribeMemberProfile> = emptyList(),
+    achievementBonuses: AchievementStatBonuses = AchievementStatBonuses.NONE,
+    homesteadPerks: HomesteadPerkBonuses = HomesteadPerkBonuses.NONE,
     isBusy: Boolean,
     onEquipItem: (String) -> Unit,
     onUnequipSlot: (EquipmentSlot) -> Unit,
@@ -80,6 +84,8 @@ fun CharacterSkillsScreen(
         skills = playerSkills,
         loadout = playerLoadout,
         tribeBuildings = tribeBuildings,
+        achievementBonuses = achievementBonuses,
+        homesteadPerks = homesteadPerks,
     )
 
     Column(

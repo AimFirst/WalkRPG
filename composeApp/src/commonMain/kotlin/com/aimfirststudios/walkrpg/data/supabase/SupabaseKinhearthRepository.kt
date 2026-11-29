@@ -1,5 +1,7 @@
 package com.aimfirststudios.walkrpg.data.supabase
 
+import com.aimfirststudios.walkrpg.data.dto.AchievementUnlockedDto
+import com.aimfirststudios.walkrpg.data.dto.AchievementUnlockedInsertDto
 import com.aimfirststudios.walkrpg.data.dto.ClaimBossRewardParamsDto
 import com.aimfirststudios.walkrpg.data.dto.ClaimTribeGiftParamsDto
 import com.aimfirststudios.walkrpg.data.dto.CraftingJobClaimUpdateDto
@@ -22,13 +24,20 @@ import com.aimfirststudios.walkrpg.data.dto.PetInsertDto
 import com.aimfirststudios.walkrpg.data.dto.PetProgressUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.PetRenameUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerCombatGambitUpdateDto
+import com.aimfirststudios.walkrpg.data.dto.PlayerDailyChallengeClaimUpdateDto
+import com.aimfirststudios.walkrpg.data.dto.PlayerDailyChallengeDto
+import com.aimfirststudios.walkrpg.data.dto.PlayerDailyChallengeUpsertDto
+import com.aimfirststudios.walkrpg.data.dto.PlayerDailyChestClaimDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerEquipmentDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerEquipmentUpsertDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerHomesteadDto
+import com.aimfirststudios.walkrpg.data.dto.PlayerHomesteadPointsUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerHomesteadUpsertDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerInsertDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerInventoryRowDto
+import com.aimfirststudios.walkrpg.data.dto.PlayerOnboardingProgressDto
+import com.aimfirststudios.walkrpg.data.dto.PlayerOnboardingProgressUpsertDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerSkillDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerStepSyncUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerXpUpdateDto
@@ -49,6 +58,7 @@ import com.aimfirststudios.walkrpg.data.dto.TribeMemberStepsUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.TribeWorldBossDto
 import com.aimfirststudios.walkrpg.data.dto.TribeWorldBossInsertDto
 import com.aimfirststudios.walkrpg.data.dto.UnlockTribeHexParamsDto
+import com.aimfirststudios.walkrpg.data.dto.UpgradeHomesteadFurnitureParamsDto
 import com.aimfirststudios.walkrpg.data.dto.UpgradeTribeBuildingParamsDto
 import com.aimfirststudios.walkrpg.data.dto.toPlayerInventoryMap
 import com.aimfirststudios.walkrpg.data.dto.toPlayerLoadout
@@ -72,7 +82,9 @@ import com.aimfirststudios.walkrpg.domain.model.PetCustodyRole
 import com.aimfirststudios.walkrpg.domain.model.PetExpedition
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.Player
+import com.aimfirststudios.walkrpg.domain.model.PlayerDailyChallenge
 import com.aimfirststudios.walkrpg.domain.model.PlayerHomestead
+import com.aimfirststudios.walkrpg.domain.model.PlayerOnboardingProgress
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkill
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.Tribe
@@ -83,10 +95,15 @@ import com.aimfirststudios.walkrpg.domain.model.TribeMemberProfile
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberRole
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
 import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
+import com.aimfirststudios.walkrpg.domain.model.UnlockedAchievement
 import com.aimfirststudios.walkrpg.domain.repository.KinhearthRepository
 import com.aimfirststudios.walkrpg.domain.repository.KinhearthSnapshot
+import com.kinhearth.domain.catalog.AchievementScope
 import com.kinhearth.domain.catalog.BuildingType
+import com.kinhearth.domain.catalog.DailyChallengeCatalog
 import com.kinhearth.domain.catalog.EquipmentSlot
+import com.kinhearth.domain.catalog.HomesteadCatalog
+import com.kinhearth.domain.catalog.HomesteadFurnitureType
 import com.kinhearth.domain.catalog.PetRarity
 import com.kinhearth.domain.catalog.PetSpeciesCatalog
 import com.kinhearth.domain.catalog.PetTraitCatalog
@@ -224,16 +241,33 @@ class SupabaseKinhearthRepository(
             .decodeList<PlayerEquipmentDto>()
             .toPlayerLoadout()
 
-        val activeCraftingJobs = supabase.from("crafting_queue")
+        val allCraftingRows = supabase.from("crafting_queue")
             .select {
                 filter {
                     eq("player_id", player.id)
-                    eq("claimed", false)
                 }
             }
             .decodeList<CraftingJobDto>()
+        val activeCraftingJobs = allCraftingRows
+            .filter { !it.claimed }
             .map { it.toDomain() }
             .sortedBy { it.finishesAtEpochMillis }
+        val lifetimeClaimedCrafts = allCraftingRows.count { it.claimed }.toLong()
+
+        val onboardingProgress = ensureAndLoadOnboardingProgress(player.id)
+        val todayDate = DailyChallengeCatalog.todayDateString()
+        val dailyChallenges = ensureAndLoadDailyChallenges(player.id, todayDate)
+        val dailyChestClaimedToday = runCatching {
+            supabase.from("player_daily_chest_claims")
+                .select {
+                    filter {
+                        eq("player_id", player.id)
+                        eq("challenge_date", todayDate)
+                    }
+                }
+                .decodeSingleOrNull<PlayerDailyChestClaimDto>() != null
+        }.getOrDefault(false)
+        val personalAchievements = loadUnlockedAchievements(AchievementScope.PLAYER, player.id)
 
         val memberships = supabase.from("tribe_members")
             .select {
@@ -266,6 +300,12 @@ class SupabaseKinhearthRepository(
                 tribeBuildings = TribeBuildingsMap(),
                 tribePets = emptyList(),
                 activeCraftingJobs = activeCraftingJobs,
+                onboardingProgress = onboardingProgress,
+                dailyChallenges = dailyChallenges,
+                dailyChestClaimedToday = dailyChestClaimedToday,
+                currentChallengeDate = todayDate,
+                unlockedAchievements = personalAchievements,
+                lifetimeClaimedCraftsCount = lifetimeClaimedCrafts,
             )
         }
 
@@ -298,6 +338,12 @@ class SupabaseKinhearthRepository(
                 tribeBuildings = TribeBuildingsMap(),
                 tribePets = emptyList(),
                 activeCraftingJobs = activeCraftingJobs,
+                onboardingProgress = onboardingProgress,
+                dailyChallenges = dailyChallenges,
+                dailyChestClaimedToday = dailyChestClaimedToday,
+                currentChallengeDate = todayDate,
+                unlockedAchievements = personalAchievements,
+                lifetimeClaimedCraftsCount = lifetimeClaimedCrafts,
             )
         }
 
@@ -448,6 +494,20 @@ class SupabaseKinhearthRepository(
                 .map { it.toDomain() }
         }.getOrDefault(emptyList())
 
+        val tribeAchievements = loadUnlockedAchievements(AchievementScope.TRIBE, activeTribe.id)
+        val lifetimeDefeatedBosses = runCatching {
+            supabase.from("tribe_world_bosses")
+                .select {
+                    filter {
+                        eq("tribe_id", activeTribe.id)
+                        eq("defeated", true)
+                    }
+                }
+                .decodeList<TribeWorldBossDto>()
+                .size
+                .toLong()
+        }.getOrDefault(0L)
+
         return KinhearthSnapshot(
             player = player,
             playerSkills = playerSkills,
@@ -470,8 +530,113 @@ class SupabaseKinhearthRepository(
             incomingGifts = incomingGifts,
             sentGifts = sentGifts,
             fusionCodex = fusionCodex,
+            onboardingProgress = onboardingProgress,
+            dailyChallenges = dailyChallenges,
+            dailyChestClaimedToday = dailyChestClaimedToday,
+            currentChallengeDate = todayDate,
+            unlockedAchievements = personalAchievements + tribeAchievements,
+            lifetimeClaimedCraftsCount = lifetimeClaimedCrafts,
+            lifetimeDefeatedBossesCount = lifetimeDefeatedBosses,
         )
     }
+
+    @OptIn(ExperimentalTime::class)
+    private suspend fun ensureAndLoadOnboardingProgress(playerId: String): PlayerOnboardingProgress =
+        runCatching {
+            val existing = supabase.from("player_onboarding_progress")
+                .select {
+                    filter { eq("player_id", playerId) }
+                }
+                .decodeSingleOrNull<PlayerOnboardingProgressDto>()
+            if (existing != null) {
+                return@runCatching existing.toDomain()
+            }
+            val nowIso = Clock.System.now().toString()
+            supabase.from("player_onboarding_progress")
+                .upsert(
+                    PlayerOnboardingProgressUpsertDto(
+                        playerId = playerId,
+                        currentStepIndex = 1,
+                        stepProgress = 0L,
+                        completed = false,
+                        updatedAt = nowIso,
+                    )
+                ) {
+                    onConflict = "player_id"
+                    ignoreDuplicates = true
+                }
+            supabase.from("player_onboarding_progress")
+                .select {
+                    filter { eq("player_id", playerId) }
+                }
+                .decodeSingleOrNull<PlayerOnboardingProgressDto>()
+                ?.toDomain()
+                ?: PlayerOnboardingProgress(playerId = playerId)
+        }.getOrDefault(PlayerOnboardingProgress(playerId = playerId))
+
+    private suspend fun ensureAndLoadDailyChallenges(
+        playerId: String,
+        challengeDate: String,
+    ): List<PlayerDailyChallenge> = runCatching {
+        val existing = supabase.from("player_daily_challenges")
+            .select {
+                filter {
+                    eq("player_id", playerId)
+                    eq("challenge_date", challengeDate)
+                }
+            }
+            .decodeList<PlayerDailyChallengeDto>()
+            .mapNotNull { it.toDomain() }
+
+        val existingSlots = existing.map { it.slot.slotNumber }.toSet()
+        val missing = DailyChallengeCatalog.generateDefinitionsForDate(playerId, challengeDate)
+            .filter { it.slot.slotNumber !in existingSlots }
+            .map { def ->
+                PlayerDailyChallengeUpsertDto(
+                    playerId = playerId,
+                    challengeDate = challengeDate,
+                    slot = def.slot.slotNumber,
+                    challengeKey = def.key,
+                    progress = 0L,
+                    target = def.target,
+                    claimed = false,
+                )
+            }
+
+        if (missing.isNotEmpty()) {
+            supabase.from("player_daily_challenges")
+                .upsert(missing) {
+                    onConflict = "player_id,challenge_date,slot"
+                    ignoreDuplicates = true
+                }
+            return@runCatching supabase.from("player_daily_challenges")
+                .select {
+                    filter {
+                        eq("player_id", playerId)
+                        eq("challenge_date", challengeDate)
+                    }
+                }
+                .decodeList<PlayerDailyChallengeDto>()
+                .mapNotNull { it.toDomain() }
+                .sortedBy { it.slot.slotNumber }
+        }
+        existing.sortedBy { it.slot.slotNumber }
+    }.getOrDefault(emptyList())
+
+    private suspend fun loadUnlockedAchievements(
+        scope: AchievementScope,
+        ownerId: String,
+    ): List<UnlockedAchievement> = runCatching {
+        supabase.from("achievements_unlocked")
+            .select {
+                filter {
+                    eq("scope", scope.dbKey)
+                    eq("owner_id", ownerId)
+                }
+            }
+            .decodeList<AchievementUnlockedDto>()
+            .mapNotNull { it.toDomain() }
+    }.getOrDefault(emptyList())
 
     @OptIn(ExperimentalTime::class)
     private suspend fun ensureAndLoadActiveWorldBoss(
@@ -1487,8 +1652,12 @@ class SupabaseKinhearthRepository(
             .upsert(
                 PlayerHomesteadUpsertDto(
                     playerId = homestead.playerId,
-                    cabinTier = homestead.cabinTier.coerceIn(1, 5),
-                    placedTrophies = homestead.placedTrophies.distinct(),
+                    cabinTier = homestead.cabinTier.coerceIn(1, HomesteadCatalog.MAX_CABIN_TIER),
+                    achievementPoints = homestead.achievementPoints.coerceAtLeast(0),
+                    cozyBedLevel = homestead.cozyBedLevel.coerceIn(1, HomesteadCatalog.MAX_FURNITURE_LEVEL),
+                    alchemistShelfLevel = homestead.alchemistShelfLevel.coerceIn(1, HomesteadCatalog.MAX_FURNITURE_LEVEL),
+                    explorersDeskLevel = homestead.explorersDeskLevel.coerceIn(1, HomesteadCatalog.MAX_FURNITURE_LEVEL),
+                    petCushionLevel = homestead.petCushionLevel.coerceIn(1, HomesteadCatalog.MAX_FURNITURE_LEVEL),
                     updatedAt = nowIso,
                 )
             ) {
@@ -1497,6 +1666,198 @@ class SupabaseKinhearthRepository(
             }
             .decodeSingle<PlayerHomesteadDto>()
             .toDomain()
+    }
+
+    override suspend fun upgradeHomesteadFurniture(
+        playerId: String,
+        furnitureType: HomesteadFurnitureType,
+        pointCost: Int,
+    ): Int = supabase.postgrest.rpc(
+        function = "upgrade_homestead_furniture",
+        parameters = UpgradeHomesteadFurnitureParamsDto(
+            furnitureKey = furnitureType.dbKey,
+            pointCost = pointCost,
+        ),
+    ).decodeAs<Int>()
+
+    @OptIn(ExperimentalTime::class)
+    override suspend fun upsertOnboardingProgress(progress: PlayerOnboardingProgress) {
+        val nowIso = Clock.System.now().toString()
+        supabase.from("player_onboarding_progress")
+            .upsert(
+                PlayerOnboardingProgressUpsertDto(
+                    playerId = progress.playerId,
+                    currentStepIndex = progress.currentStepIndex,
+                    stepProgress = progress.stepProgress,
+                    completed = progress.completed,
+                    updatedAt = nowIso,
+                )
+            ) {
+                onConflict = "player_id"
+            }
+    }
+
+    override suspend fun upsertDailyChallenges(challenges: List<PlayerDailyChallenge>) {
+        if (challenges.isEmpty()) return
+        val dtos = challenges.map { challenge ->
+            PlayerDailyChallengeUpsertDto(
+                playerId = challenge.playerId,
+                challengeDate = challenge.challengeDate,
+                slot = challenge.slot.slotNumber,
+                challengeKey = challenge.challengeKey,
+                progress = challenge.progress,
+                target = challenge.target,
+                claimed = challenge.claimed,
+            )
+        }
+        supabase.from("player_daily_challenges")
+            .upsert(dtos) {
+                onConflict = "player_id,challenge_date,slot"
+            }
+    }
+
+    override suspend fun claimDailyChallengeReward(
+        playerId: String,
+        challengeId: String,
+        rewardItemId: String,
+        updatedItemQuantity: Long,
+    ) {
+        supabase.from("player_daily_challenges")
+            .update(PlayerDailyChallengeClaimUpdateDto(claimed = true)) {
+                filter {
+                    eq("id", challengeId)
+                    eq("player_id", playerId)
+                }
+            }
+        supabase.from("player_inventory")
+            .upsert(
+                PlayerInventoryRowDto(
+                    playerId = playerId,
+                    itemKey = rewardItemId,
+                    quantity = updatedItemQuantity.coerceAtLeast(0L),
+                )
+            ) {
+                onConflict = "player_id,item_key"
+            }
+    }
+
+    @OptIn(ExperimentalTime::class)
+    override suspend fun claimDailySupplyChest(
+        playerId: String,
+        tribeId: String,
+        challengeDate: String,
+        rewardItems: Map<String, Long>,
+        currentPersonalInventory: InventoryMap,
+        scoutingPoints: Long,
+        currentTribeInventory: InventoryMap,
+    ) {
+        supabase.from("player_daily_chest_claims")
+            .insert(
+                PlayerDailyChestClaimDto(
+                    playerId = playerId,
+                    challengeDate = challengeDate,
+                    claimedAt = Clock.System.now().toString(),
+                )
+            )
+        grantPersonalRewards(
+            playerId = playerId,
+            tribeId = tribeId,
+            rewardItems = rewardItems,
+            currentPersonalInventory = currentPersonalInventory,
+            scoutingPoints = scoutingPoints,
+            currentTribeInventory = currentTribeInventory,
+        )
+    }
+
+    @OptIn(ExperimentalTime::class)
+    override suspend fun recordUnlockedAchievements(
+        playerId: String,
+        achievements: List<UnlockedAchievement>,
+        achievementPointsAwarded: Int,
+    ) {
+        if (achievements.isEmpty()) return
+        val dtos = achievements.map { entry ->
+            AchievementUnlockedInsertDto(
+                scope = entry.scope.dbKey,
+                ownerId = entry.ownerId,
+                achievementKey = entry.achievementKey,
+                tier = entry.tier.tierNumber,
+            )
+        }
+        supabase.from("achievements_unlocked")
+            .upsert(dtos) {
+                onConflict = "scope,owner_id,achievement_key,tier"
+                ignoreDuplicates = true
+            }
+
+        if (achievementPointsAwarded > 0) {
+            val existing = supabase.from("player_homesteads")
+                .select {
+                    filter { eq("player_id", playerId) }
+                }
+                .decodeSingleOrNull<PlayerHomesteadDto>()
+            val nowIso = Clock.System.now().toString()
+            if (existing == null) {
+                supabase.from("player_homesteads")
+                    .upsert(
+                        PlayerHomesteadUpsertDto(
+                            playerId = playerId,
+                            cabinTier = 1,
+                            achievementPoints = achievementPointsAwarded,
+                            updatedAt = nowIso,
+                        )
+                    ) {
+                        onConflict = "player_id"
+                    }
+            } else {
+                supabase.from("player_homesteads")
+                    .update(
+                        PlayerHomesteadPointsUpdateDto(
+                            achievementPoints = existing.achievementPoints + achievementPointsAwarded,
+                            updatedAt = nowIso,
+                        )
+                    ) {
+                        filter { eq("player_id", playerId) }
+                    }
+            }
+        }
+    }
+
+    override suspend fun grantPersonalRewards(
+        playerId: String,
+        tribeId: String?,
+        rewardItems: Map<String, Long>,
+        currentPersonalInventory: InventoryMap,
+        scoutingPoints: Long,
+        currentTribeInventory: InventoryMap,
+    ) {
+        val personalRows = rewardItems
+            .filter { (_, qty) -> qty > 0L }
+            .map { (itemId, qty) ->
+                PlayerInventoryRowDto(
+                    playerId = playerId,
+                    itemKey = itemId,
+                    quantity = currentPersonalInventory.quantityOf(itemId) + qty,
+                )
+            }
+        if (personalRows.isNotEmpty()) {
+            supabase.from("player_inventory")
+                .upsert(personalRows) {
+                    onConflict = "player_id,item_key"
+                }
+        }
+        if (tribeId != null && scoutingPoints > 0L) {
+            supabase.from("tribe_inventory")
+                .upsert(
+                    TribeInventoryRowDto(
+                        tribeId = tribeId,
+                        itemKey = ItemKey.SCOUTING_POINTS.dbKey,
+                        quantity = currentTribeInventory.quantityOf(ItemKey.SCOUTING_POINTS) + scoutingPoints,
+                    )
+                ) {
+                    onConflict = "tribe_id,item_key"
+                }
+        }
     }
 
     override suspend fun sendTribeGift(

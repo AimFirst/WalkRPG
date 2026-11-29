@@ -448,9 +448,6 @@ fun TribeVillageCanvas(
             }
             tribeMembers.forEach { member ->
                 add(HomesteadCatalog.tierInfo(member.homestead.cabinTier).sprite)
-                member.homestead.placedTrophies.take(6).forEach { trophyKey ->
-                    HomesteadCatalog.trophyByKey(trophyKey)?.let { add(it.sprite) }
-                }
             }
             sanctuaryPets.forEach { add(resolvePetSpriteSpec(it)) }
         }
@@ -1051,35 +1048,6 @@ private fun DrawScope.drawNorthRidgeHomesteads(
                 scale = scale * 0.60f,
                 puffCount = 3,
             )
-        }
-
-        // Render placed trophies via data-driven sprite frames
-        val trophies = member.homestead.placedTrophies.take(6)
-        if (trophies.isNotEmpty()) {
-            val spacing = 9.5f * scale
-            val trophyPx = (7.5f * scale).roundToInt().coerceAtLeast(4)
-            val startX = center.x - ((trophies.size - 1) * spacing) * 0.5f
-            trophies.forEachIndexed { tIdx, trophyKey ->
-                val trophy = HomesteadCatalog.trophyByKey(trophyKey) ?: return@forEachIndexed
-                val tx = startX + tIdx * spacing
-                val ty = center.y + 14f * scale
-                val badgeColor = when (trophyKey) {
-                    "world_boss_slayer_banner" -> KinhearthPalette.SunberryCoral
-                    "master_forager_wreath" -> KinhearthPalette.MossGreen
-                    "guardian_hatcher_statue" -> KinhearthPalette.QuarrySlate
-                    "frontier_trailblazer_compass" -> KinhearthPalette.HearthAmber
-                    "master_artisan_anvil" -> Color(0xFFD0A9F5)
-                    else -> Color(0xFFFFD166)
-                }
-                drawSpriteFrame(
-                    spec = trophy.sprite,
-                    imageBitmap = spriteBitmaps[trophy.sprite.resourceKey],
-                    frameIndex = 0,
-                    dstOffset = IntOffset((tx - trophyPx * 0.5f).roundToInt(), (ty - trophyPx * 0.5f).roundToInt()),
-                    dstSize = IntSize(trophyPx, trophyPx),
-                    fallbackTint = badgeColor,
-                )
-            }
         }
 
         // Compact status marker & member nameplate

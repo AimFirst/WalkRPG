@@ -6,9 +6,11 @@ import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.StarterZone
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
+import com.kinhearth.domain.catalog.AchievementStatBonuses
 import com.kinhearth.domain.catalog.BuildingCatalog
 import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.CraftingStation
+import com.kinhearth.domain.catalog.HomesteadPerkBonuses
 import com.kinhearth.domain.catalog.SkillCatalog
 import com.kinhearth.domain.catalog.SkillType
 import kotlin.math.max
@@ -30,6 +32,13 @@ data class EffectivePlayerStats(
     val blacksmithSpeedReductionPct: Double,
     val alchemySpeedReductionPct: Double,
     val alchemyTreatBonusPct: Double,
+    val rareEggChanceBonusPct: Double = 0.0,
+    val scoutingGainMultiplier: Double = 1.0,
+    val worldBossDamageBonusPct: Double = 0.0,
+    val potionPotencyBonusPct: Double = 0.0,
+    val passivePartnerBondXpPerSync: Long = 0L,
+    val maxCampfireStamina: Int = BASE_CAMPFIRE_STAMINA,
+    val campfireRestRegenBonusPct: Double = 0.0,
 ) {
     fun effectiveAttack(zone: StarterZone?): Int =
         if (zone?.hasBeasts == true) {
@@ -49,6 +58,10 @@ data class EffectivePlayerStats(
         CraftingStation.BLACKSMITH -> blacksmithSpeedReductionPct
         CraftingStation.ALCHEMY_LAB -> alchemySpeedReductionPct
     }
+
+    companion object {
+        const val BASE_CAMPFIRE_STAMINA: Int = 100
+    }
 }
 
 object PlayerStatsCalculator {
@@ -63,6 +76,8 @@ object PlayerStatsCalculator {
         skills: PlayerSkillsMap,
         loadout: PlayerLoadout,
         tribeBuildings: TribeBuildingsMap,
+        achievementBonuses: AchievementStatBonuses = AchievementStatBonuses.NONE,
+        homesteadPerks: HomesteadPerkBonuses = HomesteadPerkBonuses.NONE,
     ): EffectivePlayerStats {
         val equip = loadout.aggregatedStats()
 
@@ -84,7 +99,8 @@ object PlayerStatsCalculator {
             BASE_STEPS_PER_ACTION - equip.stepsPerActionReduction,
         )
 
-        val baseAttack = BASE_ATTACK + SkillCatalog.combatAttackBonus(combatLv) + equip.attack
+        val rawAttack = BASE_ATTACK + SkillCatalog.combatAttackBonus(combatLv) + equip.attack
+        val baseAttack = (rawAttack.toDouble() * (1.0 + achievementBonuses.combatAttackBonusPct)).roundToInt()
         val baseDefense = BASE_DEFENSE + SkillCatalog.combatDefenseBonus(combatLv) + equip.defense
         val effectiveMonsterDef = (baseDefense * (1.0 + equip.monsterZoneDefenseBonusPct)).roundToInt()
         val maxHp = BASE_MAX_HP + (player.level - 1).coerceAtLeast(0) * 10 + equip.maxHpBonus
@@ -95,28 +111,33 @@ object PlayerStatsCalculator {
             ).coerceIn(0.0, 0.75)
 
         val storehouseBonus = BuildingCatalog.storehouseYieldBonusPct(storehouseLv)
+        val achievementYieldBonus = achievementBonuses.resourceYieldBonusPct
         val woodYieldMultiplier = 1.0 +
             SkillCatalog.woodcuttingYieldBonusPct(woodcuttingLv) +
             equip.woodcuttingYieldBonusPct +
             equip.lootCapacityBonusPct +
-            storehouseBonus
+            storehouseBonus +
+            achievementYieldBonus
 
         val stoneYieldMultiplier = 1.0 +
             SkillCatalog.miningYieldBonusPct(miningLv) +
             equip.miningYieldBonusPct +
             equip.lootCapacityBonusPct +
-            storehouseBonus
+            storehouseBonus +
+            achievementYieldBonus
 
         val berryYieldMultiplier = 1.0 +
             SkillCatalog.herbalismYieldBonusPct(herbalismLv) +
             equip.foragingYieldBonusPct +
             equip.lootCapacityBonusPct +
-            storehouseBonus
+            storehouseBonus +
+            achievementYieldBonus
 
         val petBondMultiplier = 1.0 +
             SkillCatalog.beastTamingBondBonusPct(beastTamingLv) +
             equip.petXpBonusPct +
-            BuildingCatalog.petSanctuaryBondXpPct(sanctuaryLv)
+            BuildingCatalog.petSanctuaryBondXpPct(sanctuaryLv) +
+            achievementBonuses.petBondXpBonusPct
 
         val petHatchSpeedMultiplier = 1.0 +
             SkillCatalog.beastTamingHatchSpeedPct(beastTamingLv) +
@@ -124,11 +145,17 @@ object PlayerStatsCalculator {
             BuildingCatalog.petSanctuaryHatchSpeedPct(sanctuaryLv)
 
         val craftingSkillRed = SkillCatalog.craftingSpeedReductionPct(craftingLv)
+        val achievementCraftRed = achievementBonuses.craftDurationReductionPct
         val blacksmithSpeedRed = (
-            craftingSkillRed + BuildingCatalog.blacksmithCraftSpeedReductionPct(blacksmithLv)
+            craftingSkillRed +
+                BuildingCatalog.blacksmithCraftSpeedReductionPct(blacksmithLv) +
+                achievementCraftRed
             ).coerceAtMost(0.75)
         val alchemySpeedRed = (
-            craftingSkillRed + BuildingCatalog.alchemyCraftSpeedReductionPct(alchemyLv)
+            craftingSkillRed +
+                BuildingCatalog.alchemyCraftSpeedReductionPct(alchemyLv) +
+                achievementCraftRed +
+                homesteadPerks.alchemyCraftSpeedReductionPct
             ).coerceAtMost(0.75)
 
         return EffectivePlayerStats(
@@ -146,7 +173,17 @@ object PlayerStatsCalculator {
             beastDamageBonusPct = equip.beastDamageBonusPct,
             blacksmithSpeedReductionPct = blacksmithSpeedRed,
             alchemySpeedReductionPct = alchemySpeedRed,
-            alchemyTreatBonusPct = BuildingCatalog.alchemyTreatBonusPct(alchemyLv),
+            alchemyTreatBonusPct = BuildingCatalog.alchemyTreatBonusPct(alchemyLv) +
+                homesteadPerks.potionPotencyBonusPct,
+            rareEggChanceBonusPct = achievementBonuses.rareEggChanceBonusPct,
+            scoutingGainMultiplier = 1.0 +
+                achievementBonuses.scoutingGainBonusPct +
+                homesteadPerks.scoutingGainBonusPct,
+            worldBossDamageBonusPct = achievementBonuses.worldBossDamageBonusPct,
+            potionPotencyBonusPct = homesteadPerks.potionPotencyBonusPct,
+            passivePartnerBondXpPerSync = homesteadPerks.passivePartnerBondXpPerSync,
+            maxCampfireStamina = EffectivePlayerStats.BASE_CAMPFIRE_STAMINA + homesteadPerks.maxCampfireStaminaBonus,
+            campfireRestRegenBonusPct = homesteadPerks.campfireRestRegenBonusPct,
         )
     }
 }

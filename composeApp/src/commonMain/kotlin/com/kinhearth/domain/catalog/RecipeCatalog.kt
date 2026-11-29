@@ -306,13 +306,21 @@ object CraftingCalculator {
         recipe: CraftRecipe,
         craftingSkillLevel: Int,
         stationBuildingLevel: Int,
+        achievementCraftReductionPct: Double = 0.0,
+        homesteadAlchemyReductionPct: Double = 0.0,
     ): Long {
         val skillReduction = SkillCatalog.craftingSpeedReductionPct(craftingSkillLevel)
         val buildingReduction = when (recipe.station) {
             CraftingStation.BLACKSMITH -> BuildingCatalog.blacksmithCraftSpeedReductionPct(stationBuildingLevel)
             CraftingStation.ALCHEMY_LAB -> BuildingCatalog.alchemyCraftSpeedReductionPct(stationBuildingLevel)
         }
-        val multiplier = (1.0 - skillReduction - buildingReduction).coerceAtLeast(0.25)
+        val furnitureReduction = if (recipe.station == CraftingStation.ALCHEMY_LAB) {
+            homesteadAlchemyReductionPct.coerceAtLeast(0.0)
+        } else {
+            0.0
+        }
+        val multiplier = (1.0 - skillReduction - buildingReduction - achievementCraftReductionPct - furnitureReduction)
+            .coerceAtLeast(0.25)
         return max(5L, (recipe.baseDurationSeconds * multiplier).roundToLong())
     }
 

@@ -19,8 +19,10 @@ import com.aimfirststudios.walkrpg.domain.model.PetCustodyRole
 import com.aimfirststudios.walkrpg.domain.model.PetExpedition
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.Player
+import com.aimfirststudios.walkrpg.domain.model.PlayerDailyChallenge
 import com.aimfirststudios.walkrpg.domain.model.PlayerHomestead
 import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
+import com.aimfirststudios.walkrpg.domain.model.PlayerOnboardingProgress
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkill
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.Tribe
@@ -34,13 +36,18 @@ import com.aimfirststudios.walkrpg.domain.model.TribeMemberRole
 import com.aimfirststudios.walkrpg.domain.model.TribeMembership
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
 import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
+import com.aimfirststudios.walkrpg.domain.model.UnlockedAchievement
 import com.aimfirststudios.walkrpg.domain.repository.AuthRepository
 import com.aimfirststudios.walkrpg.domain.repository.AuthSessionState
 import com.aimfirststudios.walkrpg.domain.repository.KinhearthRepository
 import com.aimfirststudios.walkrpg.domain.repository.KinhearthSnapshot
 import com.aimfirststudios.walkrpg.domain.repository.SignUpOutcome
+import com.kinhearth.domain.catalog.AchievementScope
 import com.kinhearth.domain.catalog.BuildingType
+import com.kinhearth.domain.catalog.DailyChallengeCatalog
 import com.kinhearth.domain.catalog.EquipmentSlot
+import com.kinhearth.domain.catalog.HomesteadCatalog
+import com.kinhearth.domain.catalog.HomesteadFurnitureType
 import com.kinhearth.domain.catalog.PetRarity
 import com.kinhearth.domain.catalog.PetSpeciesCatalog
 import com.kinhearth.domain.catalog.PetTraitCatalog
@@ -79,6 +86,10 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
     private val homesteadsByPlayerId = mutableMapOf<String, PlayerHomestead>()
     private val giftsById = mutableMapOf<String, TribeGift>()
     private val fusionCodexByTribe = mutableMapOf<String, MutableMap<String, TribeFusionCodexEntry>>()
+    private val onboardingByPlayerId = mutableMapOf<String, PlayerOnboardingProgress>()
+    private val dailyChallengesByPlayerDate = mutableMapOf<Pair<String, String>, MutableList<PlayerDailyChallenge>>()
+    private val dailyChestClaimsByPlayerDate = mutableSetOf<Pair<String, String>>()
+    private val achievementsByCompositeKey = mutableMapOf<String, UnlockedAchievement>()
 
     private val activityStream = MutableSharedFlow<TribeActivityEvent>(extraBufferCapacity = 64)
     private val hexStream = MutableSharedFlow<ExploredHex>(extraBufferCapacity = 64)
@@ -155,6 +166,40 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         return hexMap.values.toList()
     }
 
+    @OptIn(ExperimentalTime::class)
+    private fun ensureOnboardingProgress(playerId: String): PlayerOnboardingProgress =
+        onboardingByPlayerId.getOrPut(playerId) {
+            PlayerOnboardingProgress(
+                playerId = playerId,
+                currentStepIndex = 1,
+                stepProgress = 0L,
+                completed = false,
+                updatedAtEpochMillis = Clock.System.now().toEpochMilliseconds(),
+            )
+        }
+
+    @OptIn(ExperimentalTime::class)
+    private fun ensureDailyChallengesForToday(playerId: String): Pair<String, List<PlayerDailyChallenge>> {
+        val today = DailyChallengeCatalog.todayDateString(Clock.System.now().toEpochMilliseconds())
+        val list = dailyChallengesByPlayerDate.getOrPut(playerId to today) {
+            DailyChallengeCatalog.generateDefinitionsForDate(playerId, today)
+                .map { def ->
+                    PlayerDailyChallenge(
+                        id = "daily-${nextIdCounter++}",
+                        playerId = playerId,
+                        challengeDate = today,
+                        slot = def.slot,
+                        challengeKey = def.key,
+                        progress = 0L,
+                        target = def.target,
+                        claimed = false,
+                    )
+                }
+                .toMutableList()
+        }
+        return today to list.sortedBy { it.slot.slotNumber }
+    }
+
     override suspend fun loadSnapshot(
         userId: String,
         fallbackDisplayName: String,
@@ -166,6 +211,12 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         val activeJobs = craftingJobsById.values
             .filter { it.playerId == player.id && !it.claimed }
             .sortedBy { it.finishesAtEpochMillis }
+        val lifetimeClaimedCrafts = craftingJobsById.values
+            .count { it.playerId == player.id && it.claimed }
+            .toLong()
+        val onboardingProgress = ensureOnboardingProgress(player.id)
+        val (todayDate, dailyChallenges) = ensureDailyChallengesForToday(player.id)
+        val dailyChestClaimedToday = (player.id to todayDate) in dailyChestClaimsByPlayerDate
 
         val playerMemberships = memberships.filter { it.playerId == player.id }
         val personalMap = InventoryMap(playerInventories[player.id]?.toMap().orEmpty())
@@ -175,6 +226,9 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         val activeMembership = activeTribe?.let { tribe ->
             playerMemberships.firstOrNull { it.tribeId == tribe.id }
         }
+
+        val personalUnlockedAchievements = achievementsByCompositeKey.values
+            .filter { it.scope == AchievementScope.PLAYER && it.ownerId == player.id }
 
         if (activeTribe == null) {
             return KinhearthSnapshot(
@@ -190,6 +244,12 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
                 tribeBuildings = TribeBuildingsMap(),
                 tribePets = emptyList(),
                 activeCraftingJobs = activeJobs,
+                onboardingProgress = onboardingProgress,
+                dailyChallenges = dailyChallenges,
+                dailyChestClaimedToday = dailyChestClaimedToday,
+                currentChallengeDate = todayDate,
+                unlockedAchievements = personalUnlockedAchievements,
+                lifetimeClaimedCraftsCount = lifetimeClaimedCrafts,
             )
         }
 
@@ -238,6 +298,11 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         val incomingGifts = tribeGifts.filter { it.recipientPlayerId == player.id && !it.claimed }
         val sentGifts = tribeGifts.filter { it.senderPlayerId == player.id }
         val fusionCodex = fusionCodexByTribe[activeTribe.id]?.values?.toList().orEmpty()
+        val tribeUnlockedAchievements = achievementsByCompositeKey.values
+            .filter { it.scope == AchievementScope.TRIBE && it.ownerId == activeTribe.id }
+        val lifetimeDefeatedBosses = worldBossesByTribe[activeTribe.id]
+            ?.count { it.defeated }
+            ?.toLong() ?: 0L
 
         return KinhearthSnapshot(
             player = player,
@@ -261,6 +326,13 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
             incomingGifts = incomingGifts,
             sentGifts = sentGifts,
             fusionCodex = fusionCodex,
+            onboardingProgress = onboardingProgress,
+            dailyChallenges = dailyChallenges,
+            dailyChestClaimedToday = dailyChestClaimedToday,
+            currentChallengeDate = todayDate,
+            unlockedAchievements = personalUnlockedAchievements + tribeUnlockedAchievements,
+            lifetimeClaimedCraftsCount = lifetimeClaimedCrafts,
+            lifetimeDefeatedBossesCount = lifetimeDefeatedBosses,
         )
     }
 
@@ -969,12 +1041,149 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
             }
         }
         val normalized = homestead.copy(
-            cabinTier = homestead.cabinTier.coerceIn(1, 5),
-            placedTrophies = homestead.placedTrophies.distinct(),
+            cabinTier = homestead.cabinTier.coerceIn(1, HomesteadCatalog.MAX_CABIN_TIER),
+            achievementPoints = homestead.achievementPoints.coerceAtLeast(0),
+            cozyBedLevel = homestead.cozyBedLevel.coerceIn(1, HomesteadCatalog.MAX_FURNITURE_LEVEL),
+            alchemistShelfLevel = homestead.alchemistShelfLevel.coerceIn(1, HomesteadCatalog.MAX_FURNITURE_LEVEL),
+            explorersDeskLevel = homestead.explorersDeskLevel.coerceIn(1, HomesteadCatalog.MAX_FURNITURE_LEVEL),
+            petCushionLevel = homestead.petCushionLevel.coerceIn(1, HomesteadCatalog.MAX_FURNITURE_LEVEL),
             updatedAtEpochMillis = Clock.System.now().toEpochMilliseconds(),
         )
         homesteadsByPlayerId[homestead.playerId] = normalized
         return normalized
+    }
+
+    @OptIn(ExperimentalTime::class)
+    override suspend fun upgradeHomesteadFurniture(
+        playerId: String,
+        furnitureType: HomesteadFurnitureType,
+        pointCost: Int,
+    ): Int {
+        require(pointCost > 0) { "Point cost must be positive." }
+        val existing = homesteadsByPlayerId[playerId] ?: PlayerHomestead(playerId = playerId)
+        val currentLevel = existing.furnitureLevel(furnitureType)
+        require(currentLevel < HomesteadCatalog.MAX_FURNITURE_LEVEL) {
+            "${furnitureType.displayName} is already at maximum level."
+        }
+        require(existing.achievementPoints >= pointCost) {
+            "Insufficient Achievement Points."
+        }
+        val nextLevel = currentLevel + 1
+        homesteadsByPlayerId[playerId] = existing
+            .copy(
+                achievementPoints = existing.achievementPoints - pointCost,
+                updatedAtEpochMillis = Clock.System.now().toEpochMilliseconds(),
+            )
+            .withFurnitureLevel(furnitureType, nextLevel)
+        return nextLevel
+    }
+
+    override suspend fun upsertOnboardingProgress(progress: PlayerOnboardingProgress) {
+        onboardingByPlayerId[progress.playerId] = progress
+    }
+
+    override suspend fun upsertDailyChallenges(challenges: List<PlayerDailyChallenge>) {
+        challenges.forEach { challenge ->
+            val list = dailyChallengesByPlayerDate.getOrPut(challenge.playerId to challenge.challengeDate) {
+                mutableListOf()
+            }
+            val idx = list.indexOfFirst { it.id == challenge.id || it.slot == challenge.slot }
+            if (idx >= 0) {
+                list[idx] = challenge
+            } else {
+                list.add(challenge)
+            }
+        }
+    }
+
+    override suspend fun claimDailyChallengeReward(
+        playerId: String,
+        challengeId: String,
+        rewardItemId: String,
+        updatedItemQuantity: Long,
+    ) {
+        val list = dailyChallengesByPlayerDate.values.firstOrNull { entries ->
+            entries.any { it.id == challengeId && it.playerId == playerId }
+        } ?: error("Daily challenge not found.")
+        val idx = list.indexOfFirst { it.id == challengeId }
+        val challenge = list[idx]
+        require(challenge.isCompleted) { "Complete this challenge before claiming." }
+        require(!challenge.claimed) { "Challenge reward already claimed." }
+        list[idx] = challenge.copy(claimed = true)
+
+        val personalMap = playerInventories.getOrPut(playerId) { mutableMapOf() }
+        personalMap[rewardItemId] = updatedItemQuantity.coerceAtLeast(0L)
+    }
+
+    override suspend fun claimDailySupplyChest(
+        playerId: String,
+        tribeId: String,
+        challengeDate: String,
+        rewardItems: Map<String, Long>,
+        currentPersonalInventory: InventoryMap,
+        scoutingPoints: Long,
+        currentTribeInventory: InventoryMap,
+    ) {
+        val list = dailyChallengesByPlayerDate[playerId to challengeDate] ?: emptyList()
+        require(list.size == 3 && list.all { it.isCompleted }) {
+            "Complete all 3 Daily Challenges before opening the Supply Chest."
+        }
+        require((playerId to challengeDate) !in dailyChestClaimsByPlayerDate) {
+            "Daily Supply Chest already claimed today."
+        }
+        dailyChestClaimsByPlayerDate.add(playerId to challengeDate)
+        grantPersonalRewards(
+            playerId = playerId,
+            tribeId = tribeId,
+            rewardItems = rewardItems,
+            currentPersonalInventory = currentPersonalInventory,
+            scoutingPoints = scoutingPoints,
+            currentTribeInventory = currentTribeInventory,
+        )
+    }
+
+    @OptIn(ExperimentalTime::class)
+    override suspend fun recordUnlockedAchievements(
+        playerId: String,
+        achievements: List<UnlockedAchievement>,
+        achievementPointsAwarded: Int,
+    ) {
+        var addedCount = 0
+        achievements.forEach { entry ->
+            val key = "${entry.scope.dbKey}:${entry.ownerId}:${entry.achievementKey}:${entry.tier.tierNumber}"
+            if (!achievementsByCompositeKey.containsKey(key)) {
+                achievementsByCompositeKey[key] = entry
+                addedCount += 1
+            }
+        }
+        if (addedCount > 0 && achievementPointsAwarded > 0) {
+            val existing = homesteadsByPlayerId[playerId] ?: PlayerHomestead(playerId = playerId)
+            homesteadsByPlayerId[playerId] = existing.copy(
+                achievementPoints = existing.achievementPoints + achievementPointsAwarded,
+                updatedAtEpochMillis = Clock.System.now().toEpochMilliseconds(),
+            )
+        }
+    }
+
+    override suspend fun grantPersonalRewards(
+        playerId: String,
+        tribeId: String?,
+        rewardItems: Map<String, Long>,
+        currentPersonalInventory: InventoryMap,
+        scoutingPoints: Long,
+        currentTribeInventory: InventoryMap,
+    ) {
+        val personalMap = playerInventories.getOrPut(playerId) { mutableMapOf() }
+        rewardItems.forEach { (itemId, qty) ->
+            if (qty > 0L) {
+                personalMap[itemId] = currentPersonalInventory.quantityOf(itemId) + qty
+            }
+        }
+        if (tribeId != null && scoutingPoints > 0L) {
+            val tribeMap = tribeInventories.getOrPut(tribeId) { mutableMapOf() }
+            tribeMap[ItemKey.SCOUTING_POINTS.dbKey] =
+                currentTribeInventory.quantityOf(ItemKey.SCOUTING_POINTS) + scoutingPoints
+        }
     }
 
     @OptIn(ExperimentalTime::class)
@@ -1092,7 +1301,9 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         val demoHomestead = PlayerHomestead(
             playerId = demoPlayer.id,
             cabinTier = 2,
-            placedTrophies = listOf("master_forager_wreath", "frontier_trailblazer_compass"),
+            achievementPoints = 2,
+            cozyBedLevel = 2,
+            explorersDeskLevel = 2,
             updatedAtEpochMillis = Clock.System.now().toEpochMilliseconds(),
         )
         homesteadsByPlayerId[demoPlayer.id] = demoHomestead
