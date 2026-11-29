@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -39,13 +40,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aimfirststudios.walkrpg.domain.model.InventoryMap
@@ -53,6 +51,7 @@ import com.aimfirststudios.walkrpg.domain.model.PlayerHomestead
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberProfile
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.catalog.HomesteadCatalog
+import com.kinhearth.ui.sprites.SpriteStripAnimator
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -443,6 +442,15 @@ private fun HomesteadCabinCanvas(
         ),
         label = "smokeAndStars",
     )
+    val tier = homestead.cabinTier.coerceIn(1, 5)
+    val tierInfo = HomesteadCatalog.tierInfo(tier)
+    val cabinTint = when {
+        tier >= 5 -> Color(0xFF7B5AC8)
+        tier >= 4 -> Color(0xFF3E8E68)
+        tier >= 3 -> Color(0xFF9C5E3B)
+        tier == 2 -> Color(0xFFB57845)
+        else -> Color(0xFFC98B4B)
+    }
 
     Box(
         modifier = modifier
@@ -458,7 +466,6 @@ private fun HomesteadCabinCanvas(
             ),
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val tier = homestead.cabinTier.coerceIn(1, 5)
             val cx = size.width / 2f
             val groundY = size.height * 0.78f
 
@@ -481,125 +488,62 @@ private fun HomesteadCabinCanvas(
                 size = Size(size.width * 0.80f, 44f),
             )
 
-            // Tier-based homestead architecture
-            if (tier == 1) {
-                drawTentHomestead(cx, groundY)
-            } else {
-                drawCabinHomestead(cx, groundY, tier, animPhase)
-            }
-
-            // Render placed trophy medallions along the front pedestals
-            val trophies = homestead.placedTrophies
-            val spacing = 36f
-            val startX = cx - ((trophies.size - 1).coerceAtLeast(0) * spacing) / 2f
-            trophies.forEachIndexed { idx, key ->
-                val px = startX + idx * spacing
-                val py = groundY + 12f
-                val badgeColor = when (key) {
-                    "world_boss_slayer_banner" -> KinhearthPalette.SunberryCoral
-                    "master_forager_wreath" -> KinhearthPalette.MossGreen
-                    "guardian_hatcher_statue" -> KinhearthPalette.QuarrySlate
-                    "frontier_trailblazer_compass" -> KinhearthPalette.HearthAmber
-                    "master_artisan_anvil" -> Color(0xFFD0A9F5)
-                    else -> Color(0xFFFFD166)
+            // Chimney smoke particles for Tier 3+
+            if (tier >= 3) {
+                val chimX = cx + 28f
+                for (i in 0 until 3) {
+                    val lift = ((animPhase / (2f * PI.toFloat())) + i * 0.33f) % 1f
+                    drawCircle(
+                        color = Color(0xFFD8E4EC).copy(alpha = (1f - lift) * 0.45f),
+                        radius = 4f + lift * 7f,
+                        center = Offset(chimX + sin(animPhase + i) * 6f, size.height * 0.34f - lift * 28f),
+                    )
                 }
-                drawCircle(color = Color(0xFF3E2B18), radius = 11f, center = Offset(px, py))
-                drawCircle(color = badgeColor, radius = 8f, center = Offset(px, py))
             }
         }
-    }
-}
 
-private fun DrawScope.drawTentHomestead(cx: Float, groundY: Float) {
-    val tentPath = Path().apply {
-        moveTo(cx, groundY - 78f)
-        lineTo(cx - 64f, groundY)
-        lineTo(cx + 64f, groundY)
-        close()
-    }
-    drawPath(tentPath, color = Color(0xFFC98B4B))
-    val flapPath = Path().apply {
-        moveTo(cx, groundY - 40f)
-        lineTo(cx - 18f, groundY)
-        lineTo(cx + 18f, groundY)
-        close()
-    }
-    drawPath(flapPath, color = Color(0xFF3A2414))
-}
-
-private fun DrawScope.drawCabinHomestead(
-    cx: Float,
-    groundY: Float,
-    tier: Int,
-    animPhase: Float,
-) {
-    val width = 112f + (tier - 2) * 16f
-    val height = 56f + (tier - 2) * 6f
-    val left = cx - width / 2f
-    val top = groundY - height
-
-    // Chimney + smoke for Tier 3+
-    if (tier >= 3) {
-        val chimX = cx + width * 0.28f
-        drawRoundRect(
-            color = Color(0xFF7B8E9B),
-            topLeft = Offset(chimX, top - 42f),
-            size = Size(18f, 36f),
-            cornerRadius = CornerRadius(3f, 3f),
+        // Data-driven cabin sprite (or safe fallback badge)
+        SpriteStripAnimator(
+            entity = tierInfo,
+            fallbackTint = cabinTint,
+            fallbackBadgeText = "T$tier",
+            contentDescription = tierInfo.title,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(bottom = 14.dp)
+                .size(92.dp),
         )
-        for (i in 0 until 3) {
-            val lift = ((animPhase / (2f * PI.toFloat())) + i * 0.33f) % 1f
-            drawCircle(
-                color = Color(0xFFD8E4EC).copy(alpha = (1f - lift) * 0.45f),
-                radius = 5f + lift * 8f,
-                center = Offset(chimX + 9f + sin(animPhase + i) * 6f, top - 48f - lift * 32f),
-            )
+
+        // Placed trophy sprites along the front pedestals
+        if (homestead.placedTrophies.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                homestead.placedTrophies.forEach { key ->
+                    val trophy = HomesteadCatalog.trophyByKey(key)
+                    if (trophy != null) {
+                        val badgeColor = when (key) {
+                            "world_boss_slayer_banner" -> KinhearthPalette.SunberryCoral
+                            "master_forager_wreath" -> KinhearthPalette.MossGreen
+                            "guardian_hatcher_statue" -> KinhearthPalette.QuarrySlate
+                            "frontier_trailblazer_compass" -> KinhearthPalette.HearthAmber
+                            "master_artisan_anvil" -> Color(0xFFD0A9F5)
+                            else -> Color(0xFFFFD166)
+                        }
+                        SpriteStripAnimator(
+                            entity = trophy,
+                            fallbackTint = badgeColor,
+                            fallbackBadgeText = trophy.icon,
+                            contentDescription = trophy.displayName,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                }
+            }
         }
-    }
-
-    // Cabin walls
-    val wallColor = if (tier >= 4) Color(0xFF6B4C32) else Color(0xFF7C5535)
-    drawRoundRect(
-        color = wallColor,
-        topLeft = Offset(left, top),
-        size = Size(width, height),
-        cornerRadius = CornerRadius(6f, 6f),
-    )
-
-    // Pitched roof
-    val roofColor = when {
-        tier >= 5 -> Color(0xFF56398A)
-        tier >= 4 -> Color(0xFF2D6A4F)
-        else -> Color(0xFF9C4B32)
-    }
-    val roofPath = Path().apply {
-        moveTo(cx, top - 46f)
-        lineTo(left - 14f, top + 4f)
-        lineTo(left + width + 14f, top + 4f)
-        close()
-    }
-    drawPath(roofPath, color = roofColor)
-
-    // Door & glowing hearth window
-    drawRoundRect(
-        color = Color(0xFF3E2614),
-        topLeft = Offset(cx - 12f, groundY - 34f),
-        size = Size(24f, 34f),
-        cornerRadius = CornerRadius(4f, 4f),
-    )
-    val glowAlpha = 0.78f + 0.20f * sin(animPhase * 2f)
-    drawRoundRect(
-        color = KinhearthPalette.HearthAmber.copy(alpha = glowAlpha),
-        topLeft = Offset(left + 16f, top + 18f),
-        size = Size(18f, 18f),
-        cornerRadius = CornerRadius(3f, 3f),
-    )
-    if (tier >= 4) {
-        drawRoundRect(
-            color = KinhearthPalette.HearthAmber.copy(alpha = glowAlpha),
-            topLeft = Offset(left + width - 34f, top + 18f),
-            size = Size(18f, 18f),
-            cornerRadius = CornerRadius(3f, 3f),
-        )
     }
 }

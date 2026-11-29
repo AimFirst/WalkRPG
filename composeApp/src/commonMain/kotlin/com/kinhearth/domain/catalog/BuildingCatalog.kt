@@ -1,6 +1,8 @@
 package com.kinhearth.domain.catalog
 
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
+import com.kinhearth.ui.sprites.HasSprite
+import com.kinhearth.ui.sprites.SpriteSpec
 import kotlin.math.roundToInt
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -75,7 +77,24 @@ data class BuildingUpgradeCost(
 
 sealed class BuildingDefinition(
     val type: BuildingType,
-) {
+) : HasSprite {
+    override val sprite: SpriteSpec
+        get() = SpriteSpec(
+            resourceKey = "building_${type.dbKey}",
+            frameCount = 4,
+            frameWidthPx = 48,
+            frameHeightPx = 48,
+            fps = 4,
+        )
+
+    fun spriteForTier(tierKey: String): SpriteSpec = SpriteSpec(
+        resourceKey = "building_${type.dbKey}_${tierKey.lowercase()}",
+        frameCount = 4,
+        frameWidthPx = 48,
+        frameHeightPx = 48,
+        fps = 4,
+    )
+
     abstract fun upgradeCost(currentLevel: Int): BuildingUpgradeCost
     abstract fun currentBuffSummary(level: Int): String
     abstract fun nextLevelPreview(currentLevel: Int): String
@@ -222,6 +241,9 @@ object BuildingCatalog {
     )
 
     private val byType: Map<BuildingType, BuildingDefinition> = definitions.associateBy { it.type }
+
+    fun definitionFor(building: BuildingType): BuildingDefinition =
+        byType.getValue(building)
 
     fun upgradeCost(building: BuildingType, currentLevel: Int): BuildingUpgradeCost =
         byType.getValue(building).upgradeCost(currentLevel)

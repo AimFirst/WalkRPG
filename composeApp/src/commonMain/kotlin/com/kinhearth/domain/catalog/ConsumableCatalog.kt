@@ -1,12 +1,22 @@
 package com.kinhearth.domain.catalog
 
+import com.kinhearth.ui.sprites.SpriteSpec
+
 sealed class PetTreatItem(
-    val id: String,
-    val displayName: String,
-    val description: String,
+    override val id: String,
+    override val displayName: String,
+    override val description: String,
     val baseBondXp: Long,
     val beastTamingXp: Long,
-) {
+) : ItemDefinition {
+    override val sprite: SpriteSpec
+        get() = SpriteSpec(
+            resourceKey = "item_$id",
+            frameCount = 1,
+            frameWidthPx = 32,
+            frameHeightPx = 32,
+            fps = 1,
+        )
     data object RawSunberry : PetTreatItem(
         id = "sunberry",
         displayName = "Sunberry",
@@ -33,12 +43,20 @@ sealed class PetTreatItem(
 }
 
 sealed class HealingPotionItem(
-    val id: String,
-    val displayName: String,
-    val description: String,
+    override val id: String,
+    override val displayName: String,
+    override val description: String,
     val healPercent: Int,
     val tier: Int,
-) {
+) : ItemDefinition {
+    override val sprite: SpriteSpec
+        get() = SpriteSpec(
+            resourceKey = "item_$id",
+            frameCount = 1,
+            frameWidthPx = 32,
+            frameHeightPx = 32,
+            fps = 1,
+        )
     data object HealingDraught : HealingPotionItem(
         id = "healing_draught",
         displayName = "Healing Draught",

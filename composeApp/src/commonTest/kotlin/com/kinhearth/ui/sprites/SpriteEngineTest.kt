@@ -1,0 +1,126 @@
+package com.kinhearth.ui.sprites
+
+import com.aimfirststudios.walkrpg.domain.model.ItemKey
+import com.aimfirststudios.walkrpg.domain.model.Pet
+import com.aimfirststudios.walkrpg.domain.model.PetStage
+import com.kinhearth.domain.catalog.BuildingCatalog
+import com.kinhearth.domain.catalog.ConsumableCatalog
+import com.kinhearth.domain.catalog.EquipmentCatalog
+import com.kinhearth.domain.catalog.HomesteadCatalog
+import com.kinhearth.domain.catalog.MonsterCatalog
+import com.kinhearth.domain.catalog.PetSpeciesCatalog
+import com.kinhearth.domain.catalog.WorldBossCatalog
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class SpriteEngineTest {
+
+    @Test
+    fun spriteSpecComputesDimensionsDurationsAndFrameWrapping() {
+        val spec = SpriteSpec(
+            resourceKey = "pet_ember_drake_hatchling",
+            frameCount = 4,
+            frameWidthPx = 32,
+            frameHeightPx = 32,
+            fps = 6,
+        )
+
+        assertEquals(128, spec.stripWidthPx)
+        assertEquals(166, spec.frameDurationMillis)
+        assertEquals(664, spec.totalCycleDurationMillis)
+
+        assertEquals(0, spec.frameIndexAt(0f))
+        assertEquals(1, spec.frameIndexAt(1f / 6f + 0.001f))
+        assertEquals(2, spec.frameIndexAt(2f / 6f + 0.001f))
+        assertEquals(3, spec.frameIndexAt(3f / 6f + 0.001f))
+        assertEquals(0, spec.frameIndexAt(4f / 6f + 0.001f))
+        assertEquals(3, spec.frameIndexAt(-0.01f))
+
+        val staticSpec = SpriteSpec("item_oak_wood", frameCount = 1, frameWidthPx = 32, frameHeightPx = 32, fps = 0)
+        assertEquals(0, staticSpec.frameDurationMillis)
+        assertEquals(0, staticSpec.totalCycleDurationMillis)
+        assertEquals(0, staticSpec.frameIndexAt(12.5f))
+
+        assertFailsWith<IllegalArgumentException> {
+            SpriteSpec("", frameCount = 4, frameWidthPx = 32, frameHeightPx = 32)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            SpriteSpec("bad_frames", frameCount = 0, frameWidthPx = 32, frameHeightPx = 32)
+        }
+    }
+
+    @Test
+    fun spriteRegistryResolvesStarterAssetsAndSafelyReturnsNullForPendingOnes() {
+        val starterKeys = listOf(
+            "pet_ember_drake_hatchling",
+            "pet_mosskit_hatchling",
+            "pet_mosskit_egg",
+            "village_campfire",
+        )
+        starterKeys.forEach { key ->
+            assertTrue(SpriteRegistry.hasAsset(key), "Expected starter asset $key to be registered")
+            assertNotNull(SpriteRegistry.drawableOrNull(key), "Expected DrawableResource for $key")
+        }
+
+        assertFalse(SpriteRegistry.hasAsset("nonexistent_sprite"))
+        assertNull(SpriteRegistry.drawableOrNull("nonexistent_sprite"))
+    }
+
+    @Test
+    fun allDomainCatalogsImplementHasSpriteWithValidSpecs() {
+        assertTrue(PetSpeciesCatalog.allSpecies.isNotEmpty())
+        PetSpeciesCatalog.allSpecies.forEach { species ->
+            assertTrue(species.sprite.resourceKey.startsWith("pet_"))
+            assertEquals(128, species.sprite.stripWidthPx)
+        }
+        assertEquals("pet_ember_drake_hatchling", PetSpeciesCatalog.MagmaDrake.sprite.resourceKey)
+
+        val pet = Pet(
+            id = "pet-1",
+            originTribeId = "tribe-1",
+            name = "Bramble",
+            species = "Mosskit",
+            stage = PetStage.EGG,
+            bondXp = 0L,
+            hatchStepsRemaining = 2000,
+        )
+        assertEquals("pet_mosskit_egg", pet.sprite.resourceKey)
+        assertEquals("pet_mosskit_hatchling", pet.copy(stage = PetStage.HATCHLING).sprite.resourceKey)
+        assertEquals("pet_mosskit_juvenile", pet.copy(stage = PetStage.JUVENILE).sprite.resourceKey)
+        assertEquals("pet_mosskit_guardian", pet.copy(stage = PetStage.GUARDIAN).sprite.resourceKey)
+
+        BuildingCatalog.definitions.forEach { building ->
+            assertTrue(building.sprite.resourceKey.startsWith("building_"))
+            assertTrue(building.sprite.stripWidthPx > 0)
+        }
+        MonsterCatalog.all.forEach { monster ->
+            assertTrue(monster.sprite.resourceKey.startsWith("monster_"))
+        }
+        WorldBossCatalog.allBosses.forEach { boss ->
+            assertTrue(boss.sprite.resourceKey.startsWith("boss_"))
+        }
+        HomesteadCatalog.cabinTiers.forEach { cabin ->
+            assertTrue(cabin.sprite.resourceKey.startsWith("homestead_cabin_tier_"))
+        }
+        HomesteadCatalog.allTrophies.forEach { trophy ->
+            assertTrue(trophy.sprite.resourceKey.startsWith("trophy_"))
+        }
+        EquipmentCatalog.all.forEach { item ->
+            assertEquals("item_${item.id}", item.sprite.resourceKey)
+        }
+        ConsumableCatalog.allTreats.forEach { treat ->
+            assertEquals("item_${treat.id}", treat.sprite.resourceKey)
+        }
+        ConsumableCatalog.allPotions.forEach { potion ->
+            assertEquals("item_${potion.id}", potion.sprite.resourceKey)
+        }
+        ItemKey.entries.forEach { key ->
+            assertEquals("item_${key.dbKey}", key.sprite.resourceKey)
+        }
+    }
+}

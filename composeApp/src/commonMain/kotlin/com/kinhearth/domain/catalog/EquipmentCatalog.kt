@@ -1,5 +1,6 @@
 package com.kinhearth.domain.catalog
 
+import com.kinhearth.ui.sprites.SpriteSpec
 import kotlin.math.roundToInt
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -58,14 +59,22 @@ data class EquipmentStats(
 }
 
 sealed class EquipmentItem(
-    val id: String,
-    val displayName: String,
+    override val id: String,
+    override val displayName: String,
     val slot: EquipmentSlot,
     val tier: Int,
-    val description: String,
+    override val description: String,
     val tradeoffSummary: String,
     val stats: EquipmentStats,
-) {
+) : ItemDefinition {
+    override val sprite: SpriteSpec
+        get() = SpriteSpec(
+            resourceKey = "item_$id",
+            frameCount = 1,
+            frameWidthPx = 32,
+            frameHeightPx = 32,
+            fps = 1,
+        )
     // Weapons
     data object OakClub : EquipmentItem(
         id = "oak_club",

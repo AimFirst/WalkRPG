@@ -4,6 +4,8 @@ import com.aimfirststudios.walkrpg.domain.model.ExploredHex
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.BossChestReward
 import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
+import com.kinhearth.ui.sprites.HasSprite
+import com.kinhearth.ui.sprites.SpriteSpec
 import kotlin.math.roundToLong
 
 data class WorldBossTemplate(
@@ -15,7 +17,16 @@ data class WorldBossTemplate(
     val baseHp: Long,
     val lore: String,
     val chestEggSpeciesKey: String,
-)
+) : HasSprite {
+    override val sprite: SpriteSpec
+        get() = SpriteSpec(
+            resourceKey = "boss_$bossKey",
+            frameCount = 4,
+            frameWidthPx = 64,
+            frameHeightPx = 64,
+            fps = 5,
+        )
+}
 
 object WorldBossCatalog {
     const val WEEK_DURATION_MILLIS: Long = 7L * 24L * 60L * 60L * 1_000L

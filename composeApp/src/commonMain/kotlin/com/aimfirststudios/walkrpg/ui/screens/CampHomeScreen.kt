@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -58,6 +59,7 @@ import com.aimfirststudios.walkrpg.presentation.WalkReport
 import com.aimfirststudios.walkrpg.ui.components.AnimatedWalkReportCard
 import com.aimfirststudios.walkrpg.ui.components.CompanionCanvasWidget
 import com.aimfirststudios.walkrpg.ui.components.MailboxBadgeButton
+import com.aimfirststudios.walkrpg.ui.components.PetAvatarCanvas
 import com.aimfirststudios.walkrpg.ui.components.SendGiftBottomSheet
 import com.aimfirststudios.walkrpg.ui.components.TribeActivityFeedCard
 import com.aimfirststudios.walkrpg.ui.components.TribeMailboxBottomSheet
@@ -547,9 +549,13 @@ fun CampHomeScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                PetAvatarCanvas(
+                                    pet = entry.pet,
+                                    modifier = Modifier.size(44.dp),
+                                )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "${entry.pet.name} (${entry.pet.species})",

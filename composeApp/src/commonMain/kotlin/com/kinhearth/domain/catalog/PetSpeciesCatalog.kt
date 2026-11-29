@@ -1,5 +1,8 @@
 package com.kinhearth.domain.catalog
 
+import com.aimfirststudios.walkrpg.domain.model.PetStage
+import com.kinhearth.ui.sprites.HasSprite
+import com.kinhearth.ui.sprites.SpriteSpec
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -30,6 +33,8 @@ enum class PetElement(
     }
 }
 
+typealias PetSpecies = PetSpeciesInfo
+
 data class PetSpeciesInfo(
     val speciesKey: String,
     val displayName: String,
@@ -38,9 +43,53 @@ data class PetSpeciesInfo(
     val description: String,
     val secondaryElement: PetElement? = null,
     val isHybrid: Boolean = false,
-) {
+    val spriteStem: String = speciesKey.toSpriteSnakeCase(),
+) : HasSprite {
     val elements: List<PetElement>
         get() = listOfNotNull(element, secondaryElement)
+
+    override val sprite: SpriteSpec
+        get() = SpriteSpec(
+            resourceKey = "pet_${spriteStem}_hatchling",
+            frameCount = 4,
+            frameWidthPx = 32,
+            frameHeightPx = 32,
+            fps = 6,
+        )
+
+    fun spriteForStage(stage: PetStage): SpriteSpec = when (stage) {
+        PetStage.EGG -> SpriteSpec(
+            resourceKey = "pet_${spriteStem}_egg",
+            frameCount = 4,
+            frameWidthPx = 32,
+            frameHeightPx = 32,
+            fps = 4,
+        )
+        PetStage.HATCHLING -> sprite
+        PetStage.JUVENILE -> SpriteSpec(
+            resourceKey = "pet_${spriteStem}_juvenile",
+            frameCount = 4,
+            frameWidthPx = 32,
+            frameHeightPx = 32,
+            fps = 6,
+        )
+        PetStage.GUARDIAN -> SpriteSpec(
+            resourceKey = "pet_${spriteStem}_guardian",
+            frameCount = 4,
+            frameWidthPx = 32,
+            frameHeightPx = 32,
+            fps = 6,
+        )
+    }
+}
+
+private fun String.toSpriteSnakeCase(): String = buildString {
+    this@toSpriteSnakeCase.forEachIndexed { index, ch ->
+        if (ch.isUpperCase() && index > 0 && this@toSpriteSnakeCase[index - 1] != '_') {
+            append('_')
+        }
+        append(ch.lowercaseChar())
+    }
 }
 
 object PetSpeciesCatalog {
@@ -92,6 +141,7 @@ object PetSpeciesCatalog {
         element = PetElement.FLAME,
         secondaryElement = PetElement.STONE,
         isHybrid = true,
+        spriteStem = "ember_drake",
         description = "A molten-scaled drake forged from Flame and Stone Guardians.",
     )
 

@@ -3,6 +3,8 @@ package com.aimfirststudios.walkrpg.domain.model
 import com.kinhearth.domain.catalog.PetElement
 import com.kinhearth.domain.catalog.PetSpeciesCatalog
 import com.kinhearth.domain.catalog.PetSpeciesInfo
+import com.kinhearth.ui.sprites.HasSprite
+import com.kinhearth.ui.sprites.SpriteSpec
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -41,7 +43,7 @@ data class Pet(
     val stage: PetStage,
     val bondXp: Long,
     val hatchStepsRemaining: Int,
-) {
+) : HasSprite {
     val isEgg: Boolean get() = stage == PetStage.EGG
 
     val speciesInfo: PetSpeciesInfo
@@ -49,6 +51,9 @@ data class Pet(
 
     val element: PetElement
         get() = speciesInfo.element
+
+    override val sprite: SpriteSpec
+        get() = speciesInfo.spriteForStage(stage)
 }
 
 data class PetCustody(

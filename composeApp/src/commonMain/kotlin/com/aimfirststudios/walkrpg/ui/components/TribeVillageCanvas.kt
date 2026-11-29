@@ -25,6 +25,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
@@ -52,12 +54,16 @@ import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.catalog.BuildingCatalog
 import com.kinhearth.domain.catalog.BuildingType
-import com.kinhearth.domain.catalog.PetElement
+import com.kinhearth.domain.catalog.HomesteadCatalog
+import com.kinhearth.ui.sprites.VillagePropSprites
+import com.kinhearth.ui.sprites.drawSpriteFrame
+import com.kinhearth.ui.sprites.rememberSpriteBitmaps
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
@@ -431,6 +437,24 @@ fun TribeVillageCanvas(
             .map { it.pet }
     }
 
+    val sceneSpecs = remember(tribeBuildings, tribeMembers, sanctuaryPets) {
+        buildList {
+            add(VillagePropSprites.Campfire)
+            BuildingType.entries.forEach { buildingType ->
+                val tier = buildingVisualTier(tribeBuildings.levelOf(buildingType))
+                add(BuildingCatalog.definitionFor(buildingType).spriteForTier(tier.name))
+            }
+            tribeMembers.forEach { member ->
+                add(HomesteadCatalog.tierInfo(member.homestead.cabinTier).sprite)
+                member.homestead.placedTrophies.take(6).forEach { trophyKey ->
+                    HomesteadCatalog.trophyByKey(trophyKey)?.let { add(it.sprite) }
+                }
+            }
+            sanctuaryPets.forEach { add(it.sprite) }
+        }
+    }
+    val spriteBitmaps = rememberSpriteBitmaps(sceneSpecs)
+
     val memberMarkers = remember(
         tribeMembers,
         currentPlayerId,
@@ -551,9 +575,9 @@ fun TribeVillageCanvas(
             layout = activeLayout,
             memberMarkers = memberMarkers,
             selectedMemberId = selectedMemberId,
-            timeOfDay = timeOfDay,
             ambientPhase = ambientPhase,
             elapsedSeconds = elapsedSeconds,
+            spriteBitmaps = spriteBitmaps,
             textMeasurer = textMeasurer,
         )
 
@@ -577,10 +601,10 @@ fun TribeVillageCanvas(
                 visualTier = visualTier,
                 isSelected = selectedBuilding == buildingType,
                 isUpgradeReady = upgradeReady,
-                timeOfDay = timeOfDay,
                 ambientPhase = ambientPhase,
                 elapsedSeconds = elapsedSeconds,
                 unit = u,
+                spriteBitmaps = spriteBitmaps,
                 textMeasurer = textMeasurer,
             )
         }
@@ -592,6 +616,7 @@ fun TribeVillageCanvas(
             ambientPhase = ambientPhase,
             elapsedSeconds = elapsedSeconds,
             unit = u,
+            spriteBitmaps = spriteBitmaps,
         )
 
         // 8. Path Lantern Posts
@@ -633,9 +658,9 @@ fun TribeVillageCanvas(
                 center = pos,
                 facingRight = facingRight,
                 reactionAge = reactionAge,
-                ambientPhase = ambientPhase,
                 elapsedSeconds = elapsedSeconds,
                 unit = u,
+                spriteBitmaps = spriteBitmaps,
                 textMeasurer = textMeasurer,
             )
         }
@@ -963,9 +988,9 @@ private fun DrawScope.drawNorthRidgeHomesteads(
     layout: VillageSceneLayout,
     memberMarkers: Map<String, HomesteadMemberMarker>,
     selectedMemberId: String?,
-    timeOfDay: VillageTimeOfDay,
     ambientPhase: Float,
     elapsedSeconds: Float,
+    spriteBitmaps: Map<String, ImageBitmap>,
     textMeasurer: TextMeasurer,
 ) {
     val u = layout.unit
@@ -976,6 +1001,8 @@ private fun DrawScope.drawNorthRidgeHomesteads(
         val isOwn = memberMarkers[member.playerId]?.isCurrentPlayer == true
         val isSelected = selectedMemberId == member.playerId
         val tier = member.homestead.cabinTier.coerceIn(1, 5)
+        val tierInfo = HomesteadCatalog.tierInfo(tier)
+        val cabinSpec = tierInfo.sprite
 
         // Selection ring / plot pad
         drawOval(
@@ -992,25 +1019,48 @@ private fun DrawScope.drawNorthRidgeHomesteads(
             )
         }
 
-        // Draw cabin architecture reflecting tier
-        drawMiniHomesteadCabin(
-            center = center,
-            tier = tier,
-            isOwn = isOwn,
-            timeOfDay = timeOfDay,
-            ambientPhase = ambientPhase,
-            elapsedSeconds = elapsedSeconds,
-            scale = scale,
+        // Data-driven cabin sprite (or safe fallback badge)
+        val cabinSizePx = ((36f + tier * 3f) * scale).roundToInt().coerceAtLeast(1)
+        val cabinDstOffset = IntOffset(
+            (center.x - cabinSizePx * 0.5f).roundToInt(),
+            (center.y + 12f * scale - cabinSizePx).roundToInt(),
+        )
+        val cabinTint = when {
+            tier >= 5 -> Color(0xFF7B5AC8)
+            tier >= 4 -> Color(0xFF3E8E68)
+            tier >= 3 -> Color(0xFF9C5E3B)
+            tier == 2 -> Color(0xFFB57845)
+            else -> Color(0xFFC98B4B)
+        }
+        drawSpriteFrame(
+            spec = cabinSpec,
+            imageBitmap = spriteBitmaps[cabinSpec.resourceKey],
+            frameIndex = cabinSpec.frameIndexAt(elapsedSeconds),
+            dstOffset = cabinDstOffset,
+            dstSize = IntSize(cabinSizePx, cabinSizePx),
+            fallbackTint = cabinTint,
         )
 
-        // Render placed trophies as tiny shining medallions along cabin front
+        if (tier >= 3) {
+            drawRisingSmokePuffs(
+                origin = Offset(center.x + cabinSizePx * 0.22f, cabinDstOffset.y.toFloat()),
+                elapsedSeconds = elapsedSeconds,
+                smokeColor = Color(0xFFDCE7EE),
+                scale = scale * 0.60f,
+                puffCount = 3,
+            )
+        }
+
+        // Render placed trophies via data-driven sprite frames
         val trophies = member.homestead.placedTrophies.take(6)
         if (trophies.isNotEmpty()) {
-            val spacing = 8.5f * scale
+            val spacing = 9.5f * scale
+            val trophyPx = (7.5f * scale).roundToInt().coerceAtLeast(4)
             val startX = center.x - ((trophies.size - 1) * spacing) * 0.5f
             trophies.forEachIndexed { tIdx, trophyKey ->
+                val trophy = HomesteadCatalog.trophyByKey(trophyKey) ?: return@forEachIndexed
                 val tx = startX + tIdx * spacing
-                val ty = center.y + 15f * scale
+                val ty = center.y + 14f * scale
                 val badgeColor = when (trophyKey) {
                     "world_boss_slayer_banner" -> KinhearthPalette.SunberryCoral
                     "master_forager_wreath" -> KinhearthPalette.MossGreen
@@ -1019,37 +1069,33 @@ private fun DrawScope.drawNorthRidgeHomesteads(
                     "master_artisan_anvil" -> Color(0xFFD0A9F5)
                     else -> Color(0xFFFFD166)
                 }
-                drawCircle(Color(0xFF2B1C10), radius = 3.6f * scale, center = Offset(tx, ty))
-                drawCircle(badgeColor, radius = 2.5f * scale, center = Offset(tx, ty))
+                drawSpriteFrame(
+                    spec = trophy.sprite,
+                    imageBitmap = spriteBitmaps[trophy.sprite.resourceKey],
+                    frameIndex = 0,
+                    dstOffset = IntOffset((tx - trophyPx * 0.5f).roundToInt(), (ty - trophyPx * 0.5f).roundToInt()),
+                    dstSize = IntSize(trophyPx, trophyPx),
+                    fallbackTint = badgeColor,
+                )
             }
         }
 
-        // Tiny character marker indicating active hex or status
+        // Compact status marker & member nameplate
         val marker = memberMarkers[member.playerId]
-        val avatarPos = Offset(center.x + 25f * scale, center.y + 6f * scale)
-        val avatarBob = sin(ambientPhase * 1.5f + idx) * 1.4f * scale
+        val markerPos = Offset(center.x + 25f * scale, center.y + 6f * scale)
+        val markerBob = sin(ambientPhase * 1.5f + idx) * 1.4f * scale
+        val markerColor = marker?.badgeColor ?: KinhearthPalette.MossGreen
         drawCircle(
             color = Color.Black.copy(alpha = 0.28f),
-            radius = 5.5f * scale,
-            center = Offset(avatarPos.x, avatarPos.y + 5f * scale),
+            radius = 4.5f * scale,
+            center = Offset(markerPos.x, markerPos.y + 4f * scale),
         )
-        val cloakColor = marker?.badgeColor ?: KinhearthPalette.MossGreen
-        // Cloak body
-        val cloakPath = Path().apply {
-            moveTo(avatarPos.x, avatarPos.y - 4f * scale + avatarBob)
-            lineTo(avatarPos.x - 5.5f * scale, avatarPos.y + 5f * scale + avatarBob)
-            lineTo(avatarPos.x + 5.5f * scale, avatarPos.y + 5f * scale + avatarBob)
-            close()
-        }
-        drawPath(cloakPath, color = cloakColor)
-        // Head
         drawCircle(
-            color = KinhearthPalette.Parchment,
-            radius = 3.6f * scale,
-            center = Offset(avatarPos.x, avatarPos.y - 6.5f * scale + avatarBob),
+            color = markerColor,
+            radius = 4.2f * scale,
+            center = Offset(markerPos.x, markerPos.y - 2f * scale + markerBob),
         )
 
-        // Member nameplate & status pill
         val nameLabel = if (isOwn) "${member.displayName.take(9)} (You)" else member.displayName.take(10)
         drawCompactPillLabel(
             text = nameLabel,
@@ -1066,8 +1112,8 @@ private fun DrawScope.drawNorthRidgeHomesteads(
         if (marker != null) {
             drawCompactPillLabel(
                 text = marker.statusLabel,
-                centerX = avatarPos.x + 2f * scale,
-                topY = avatarPos.y - 22f * scale,
+                centerX = markerPos.x + 2f * scale,
+                topY = markerPos.y - 22f * scale,
                 textColor = Color(0xFF0A140F),
                 bgColor = marker.badgeColor.copy(alpha = 0.92f),
                 borderColor = null,
@@ -1076,147 +1122,6 @@ private fun DrawScope.drawNorthRidgeHomesteads(
                 textMeasurer = textMeasurer,
             )
         }
-    }
-}
-
-private fun DrawScope.drawMiniHomesteadCabin(
-    center: Offset,
-    tier: Int,
-    isOwn: Boolean,
-    timeOfDay: VillageTimeOfDay,
-    ambientPhase: Float,
-    elapsedSeconds: Float,
-    scale: Float,
-) {
-    val windowAlpha = when (timeOfDay) {
-        VillageTimeOfDay.DAY -> 0.55f
-        VillageTimeOfDay.SUNSET -> 0.85f
-        VillageTimeOfDay.NIGHT -> 0.95f
-    }
-
-    if (tier == 1) {
-        // Cozy canvas tent
-        val tentPath = Path().apply {
-            moveTo(center.x, center.y - 24f * scale)
-            lineTo(center.x - 20f * scale, center.y + 10f * scale)
-            lineTo(center.x + 20f * scale, center.y + 10f * scale)
-            close()
-        }
-        drawPath(tentPath, color = Color(0xFFC98B4B))
-        val flapPath = Path().apply {
-            moveTo(center.x, center.y - 8f * scale)
-            lineTo(center.x - 7f * scale, center.y + 10f * scale)
-            lineTo(center.x + 7f * scale, center.y + 10f * scale)
-            close()
-        }
-        drawPath(flapPath, color = Color(0xFF3A2414))
-        // Warm tent lantern
-        drawCircle(
-            color = KinhearthPalette.HearthAmber.copy(alpha = windowAlpha),
-            radius = 3f * scale,
-            center = Offset(center.x - 11f * scale, center.y + 7f * scale),
-        )
-        return
-    }
-
-    val width = (34f + (tier - 2) * 5f) * scale
-    val height = (19f + (tier - 2) * 2.5f) * scale
-    val left = center.x - width * 0.5f
-    val top = center.y + 10f * scale - height
-
-    // Stone chimney + rising smoke for Tier 3+
-    if (tier >= 3) {
-        val chimX = center.x + width * 0.24f
-        drawRoundRect(
-            color = Color(0xFF7B8E9B),
-            topLeft = Offset(chimX, top - 16f * scale),
-            size = Size(7f * scale, 15f * scale),
-            cornerRadius = CornerRadius(1.5f * scale, 1.5f * scale),
-        )
-        drawRisingSmokePuffs(
-            origin = Offset(chimX + 3.5f * scale, top - 18f * scale),
-            elapsedSeconds = elapsedSeconds,
-            smokeColor = Color(0xFFDCE7EE),
-            scale = scale * 0.65f,
-            puffCount = 3,
-        )
-    }
-
-    // Walls
-    val wallColor = when {
-        tier >= 5 -> Color(0xFF75607A)
-        tier >= 4 -> Color(0xFF6B4C32)
-        else -> Color(0xFF7E5736)
-    }
-    drawRoundRect(
-        color = wallColor,
-        topLeft = Offset(left, top),
-        size = Size(width, height),
-        cornerRadius = CornerRadius(3f * scale, 3f * scale),
-    )
-
-    // Roof
-    val roofColor = when {
-        tier >= 5 -> Color(0xFF56398A)
-        tier >= 4 -> Color(0xFF2D6A4F)
-        else -> Color(0xFF9C4B32)
-    }
-    val roofPath = Path().apply {
-        moveTo(center.x, top - 18f * scale)
-        lineTo(left - 5f * scale, top + 2f * scale)
-        lineTo(left + width + 5f * scale, top + 2f * scale)
-        close()
-    }
-    drawPath(roofPath, color = roofColor)
-
-    if (tier >= 5) {
-        // Astral star peak & gold trim
-        drawSparkle(
-            center = Offset(center.x, top - 20f * scale),
-            radius = 5f * scale,
-            color = Color(0xFFFFE57F),
-        )
-    } else if (tier >= 4 || isOwn) {
-        // Tiny fluttering pennant banner
-        val wave = sin(ambientPhase * 2f) * 2f * scale
-        drawLine(
-            color = Color(0xFFD7CCC8),
-            start = Offset(center.x, top - 18f * scale),
-            end = Offset(center.x, top - 27f * scale),
-            strokeWidth = 1.6f * scale,
-        )
-        val bannerPath = Path().apply {
-            moveTo(center.x, top - 27f * scale)
-            lineTo(center.x + 9f * scale, top - 24f * scale + wave * 0.4f)
-            lineTo(center.x, top - 21f * scale)
-            close()
-        }
-        drawPath(bannerPath, color = if (isOwn) KinhearthPalette.HearthAmber else KinhearthPalette.MossGreen)
-    }
-
-    // Door & glowing hearth windows
-    drawRoundRect(
-        color = Color(0xFF3A2312),
-        topLeft = Offset(center.x - 4f * scale, center.y + 10f * scale - 11f * scale),
-        size = Size(8f * scale, 11f * scale),
-        cornerRadius = CornerRadius(2f * scale, 2f * scale),
-    )
-
-    val flicker = 0.85f + 0.15f * sin(ambientPhase * 2f)
-    val glowColor = KinhearthPalette.HearthAmber.copy(alpha = (windowAlpha * flicker).coerceIn(0f, 1f))
-    drawRoundRect(
-        color = glowColor,
-        topLeft = Offset(left + 5f * scale, top + 5f * scale),
-        size = Size(6.5f * scale, 6.5f * scale),
-        cornerRadius = CornerRadius(1.5f * scale, 1.5f * scale),
-    )
-    if (tier >= 3) {
-        drawRoundRect(
-            color = glowColor,
-            topLeft = Offset(left + width - 11.5f * scale, top + 5f * scale),
-            size = Size(6.5f * scale, 6.5f * scale),
-            cornerRadius = CornerRadius(1.5f * scale, 1.5f * scale),
-        )
     }
 }
 
@@ -1412,10 +1317,10 @@ private fun DrawScope.drawVillageBuildingPlot(
     visualTier: BuildingVisualTier,
     isSelected: Boolean,
     isUpgradeReady: Boolean,
-    timeOfDay: VillageTimeOfDay,
     ambientPhase: Float,
     elapsedSeconds: Float,
     unit: Float,
+    spriteBitmaps: Map<String, ImageBitmap>,
     textMeasurer: TextMeasurer,
 ) {
     // Plot shadow & selection ring
@@ -1439,17 +1344,51 @@ private fun DrawScope.drawVillageBuildingPlot(
         )
     }
 
-    val roofTopY: Float = when (type) {
-        BuildingType.BLACKSMITH -> drawBlacksmithBuilding(center, visualTier, timeOfDay, ambientPhase, elapsedSeconds, unit)
-        BuildingType.ALCHEMY_LAB -> drawAlchemyLabBuilding(center, visualTier, timeOfDay, ambientPhase, elapsedSeconds, unit)
-        BuildingType.PET_SANCTUARY -> drawSanctuaryBuilding(center, visualTier, timeOfDay, ambientPhase, unit)
-        BuildingType.WATCHTOWER -> drawWatchtowerBuilding(center, visualTier, timeOfDay, ambientPhase, unit)
-        BuildingType.STOREHOUSE -> drawStorehouseBuilding(center, visualTier, timeOfDay, ambientPhase, unit)
+    val buildingSpec = BuildingCatalog.definitionFor(type).spriteForTier(visualTier.name)
+    val spriteSidePx = when (visualTier) {
+        BuildingVisualTier.OUTPOST -> 54f * unit
+        BuildingVisualTier.GUILDHALL -> 62f * unit
+        BuildingVisualTier.CITADEL -> 70f * unit
+    }.roundToInt().coerceAtLeast(1)
+
+    val baseY = center.y + 18f * unit
+    val spriteTopY = baseY - spriteSidePx
+    val dstOffset = IntOffset(
+        (center.x - spriteSidePx * 0.5f).roundToInt(),
+        spriteTopY.roundToInt(),
+    )
+
+    drawSpriteFrame(
+        spec = buildingSpec,
+        imageBitmap = spriteBitmaps[buildingSpec.resourceKey],
+        frameIndex = buildingSpec.frameIndexAt(elapsedSeconds),
+        dstOffset = dstOffset,
+        dstSize = IntSize(spriteSidePx, spriteSidePx),
+        fallbackTint = buildingFallbackTint(type),
+    )
+
+    // Ambient smoke particles for Blacksmith & Alchemy Lab
+    when (type) {
+        BuildingType.BLACKSMITH -> drawRisingSmokePuffs(
+            origin = Offset(center.x + spriteSidePx * 0.20f, spriteTopY + 4f * unit),
+            elapsedSeconds = elapsedSeconds,
+            smokeColor = Color(0xFFD0D8DE),
+            scale = unit * 0.85f,
+            puffCount = 4,
+        )
+        BuildingType.ALCHEMY_LAB -> drawRisingSmokePuffs(
+            origin = Offset(center.x - spriteSidePx * 0.22f, spriteTopY + 6f * unit),
+            elapsedSeconds = elapsedSeconds + 1.2f,
+            smokeColor = Color(0xFFB39DFF),
+            scale = unit * 0.72f,
+            puffCount = 3,
+        )
+        else -> Unit
     }
 
     if (isUpgradeReady) {
         drawUpgradeReadyBadge(
-            center = Offset(center.x, roofTopY - 14f * unit),
+            center = Offset(center.x, spriteTopY - 12f * unit),
             ambientPhase = ambientPhase,
             unit = unit,
         )
@@ -1478,535 +1417,12 @@ private fun BuildingType.shortVillageName(): String = when (this) {
     BuildingType.STOREHOUSE -> "Storehouse"
 }
 
-private fun windowGlowAlpha(timeOfDay: VillageTimeOfDay, ambientPhase: Float): Float {
-    val base = when (timeOfDay) {
-        VillageTimeOfDay.DAY -> 0.55f
-        VillageTimeOfDay.SUNSET -> 0.85f
-        VillageTimeOfDay.NIGHT -> 0.96f
-    }
-    return (base * (0.88f + 0.12f * sin(ambientPhase * 2f))).coerceIn(0f, 1f)
-}
-
-private fun DrawScope.drawBlacksmithBuilding(
-    center: Offset,
-    tier: BuildingVisualTier,
-    timeOfDay: VillageTimeOfDay,
-    ambientPhase: Float,
-    elapsedSeconds: Float,
-    unit: Float,
-): Float {
-    val w = when (tier) {
-        BuildingVisualTier.OUTPOST -> 52f * unit
-        BuildingVisualTier.GUILDHALL -> 58f * unit
-        BuildingVisualTier.CITADEL -> 66f * unit
-    }
-    val h = when (tier) {
-        BuildingVisualTier.OUTPOST -> 28f * unit
-        BuildingVisualTier.GUILDHALL -> 33f * unit
-        BuildingVisualTier.CITADEL -> 38f * unit
-    }
-    val baseY = center.y + 16f * unit
-    val top = baseY - h
-    val left = center.x - w * 0.5f
-
-    // Forge chimney + rising smoke
-    val chimX = center.x + w * 0.20f
-    drawRoundRect(
-        color = if (tier == BuildingVisualTier.OUTPOST) Color(0xFF6B7780) else Color(0xFF535E68),
-        topLeft = Offset(chimX, top - 22f * unit),
-        size = Size(10f * unit, 22f * unit),
-        cornerRadius = CornerRadius(2f * unit, 2f * unit),
-    )
-    drawRisingSmokePuffs(
-        origin = Offset(chimX + 5f * unit, top - 24f * unit),
-        elapsedSeconds = elapsedSeconds,
-        smokeColor = Color(0xFFD0D8DE),
-        scale = unit * 0.85f,
-        puffCount = 4,
-    )
-
-    // Walls
-    val wallColor = when (tier) {
-        BuildingVisualTier.OUTPOST -> Color(0xFF7D5434)
-        BuildingVisualTier.GUILDHALL -> Color(0xFF616B73)
-        BuildingVisualTier.CITADEL -> Color(0xFF434C56)
-    }
-    drawRoundRect(
-        color = wallColor,
-        topLeft = Offset(left, top),
-        size = Size(w, h),
-        cornerRadius = CornerRadius(4f * unit, 4f * unit),
-    )
-    if (tier != BuildingVisualTier.OUTPOST) {
-        // Timber / stone crossbeam
-        drawRect(
-            color = Color(0xFF362417),
-            topLeft = Offset(left, top + h * 0.45f),
-            size = Size(w, 3.5f * unit),
-        )
-    }
-
-    // Roof
-    val roofPeakY = top - when (tier) {
-        BuildingVisualTier.OUTPOST -> 18f * unit
-        BuildingVisualTier.GUILDHALL -> 23f * unit
-        BuildingVisualTier.CITADEL -> 28f * unit
-    }
-    val roofColor = when (tier) {
-        BuildingVisualTier.OUTPOST -> Color(0xFFA86438)
-        BuildingVisualTier.GUILDHALL -> Color(0xFF7A3526)
-        BuildingVisualTier.CITADEL -> Color(0xFF5E231D)
-    }
-    val roofPath = Path().apply {
-        moveTo(center.x, roofPeakY)
-        lineTo(left - 6f * unit, top + 3f * unit)
-        lineTo(left + w + 6f * unit, top + 3f * unit)
-        close()
-    }
-    drawPath(roofPath, color = roofColor)
-
-    // Glowing forge hearth arch + tiny anvil outside
-    val forgePulse = 0.78f + 0.22f * sin(ambientPhase * 3f)
-    drawRoundRect(
-        color = Color(0xFF2B1810),
-        topLeft = Offset(center.x - 10f * unit, baseY - 17f * unit),
-        size = Size(20f * unit, 17f * unit),
-        cornerRadius = CornerRadius(8f * unit, 8f * unit),
-    )
-    drawOval(
-        color = Color(0xFFFF7A2F).copy(alpha = forgePulse),
-        topLeft = Offset(center.x - 7f * unit, baseY - 11f * unit),
-        size = Size(14f * unit, 9f * unit),
-    )
-    // Outdoor anvil
-    drawRoundRect(
-        color = Color(0xFF2B3137),
-        topLeft = Offset(left - 8f * unit, baseY - 6f * unit),
-        size = Size(10f * unit, 5f * unit),
-        cornerRadius = CornerRadius(1.5f * unit, 1.5f * unit),
-    )
-
-    if (tier == BuildingVisualTier.CITADEL) {
-        // Glowing forge rune & gilded banners
-        val runeAlpha = 0.65f + 0.35f * sin(ambientPhase * 2f)
-        drawSparkle(
-            center = Offset(center.x, roofPeakY + 13f * unit),
-            radius = 5.5f * unit,
-            color = KinhearthPalette.HearthAmber.copy(alpha = runeAlpha),
-        )
-        drawCitadelBanner(Offset(left + 3f * unit, top), KinhearthPalette.SunberryCoral, ambientPhase, unit)
-    }
-
-    return roofPeakY
-}
-
-private fun DrawScope.drawAlchemyLabBuilding(
-    center: Offset,
-    tier: BuildingVisualTier,
-    timeOfDay: VillageTimeOfDay,
-    ambientPhase: Float,
-    elapsedSeconds: Float,
-    unit: Float,
-): Float {
-    val w = when (tier) {
-        BuildingVisualTier.OUTPOST -> 48f * unit
-        BuildingVisualTier.GUILDHALL -> 56f * unit
-        BuildingVisualTier.CITADEL -> 64f * unit
-    }
-    val h = when (tier) {
-        BuildingVisualTier.OUTPOST -> 28f * unit
-        BuildingVisualTier.GUILDHALL -> 34f * unit
-        BuildingVisualTier.CITADEL -> 40f * unit
-    }
-    val baseY = center.y + 16f * unit
-    val top = baseY - h
-    val left = center.x - w * 0.5f
-
-    // Alchemical vent + violet/emerald rising wisps
-    val ventX = center.x - w * 0.24f
-    drawRoundRect(
-        color = Color(0xFF564B6B),
-        topLeft = Offset(ventX, top - 19f * unit),
-        size = Size(7f * unit, 19f * unit),
-        cornerRadius = CornerRadius(2f * unit, 2f * unit),
-    )
-    drawRisingSmokePuffs(
-        origin = Offset(ventX + 3.5f * unit, top - 21f * unit),
-        elapsedSeconds = elapsedSeconds + 1.2f,
-        smokeColor = Color(0xFFB39DFF),
-        scale = unit * 0.72f,
-        puffCount = 3,
-    )
-
-    // Walls
-    val wallColor = when (tier) {
-        BuildingVisualTier.OUTPOST -> Color(0xFF6B5A45)
-        BuildingVisualTier.GUILDHALL -> Color(0xFF4B4766)
-        BuildingVisualTier.CITADEL -> Color(0xFF393259)
-    }
-    drawRoundRect(
-        color = wallColor,
-        topLeft = Offset(left, top),
-        size = Size(w, h),
-        cornerRadius = CornerRadius(6f * unit, 6f * unit),
-    )
-
-    // Conical / domed roof
-    val roofPeakY = top - when (tier) {
-        BuildingVisualTier.OUTPOST -> 19f * unit
-        BuildingVisualTier.GUILDHALL -> 25f * unit
-        BuildingVisualTier.CITADEL -> 32f * unit
-    }
-    val roofColor = when (tier) {
-        BuildingVisualTier.OUTPOST -> Color(0xFF3C7860)
-        BuildingVisualTier.GUILDHALL -> Color(0xFF2F7A78)
-        BuildingVisualTier.CITADEL -> Color(0xFF5D3BA3)
-    }
-    val roofPath = Path().apply {
-        moveTo(center.x, roofPeakY)
-        lineTo(left - 5f * unit, top + 4f * unit)
-        lineTo(left + w + 5f * unit, top + 4f * unit)
-        close()
-    }
-    drawPath(roofPath, color = roofColor)
-
-    // Glowing potion window + doorway
-    val wAlpha = windowGlowAlpha(timeOfDay, ambientPhase)
-    drawCircle(
-        color = Color(0xFF7BFFB5).copy(alpha = wAlpha),
-        radius = 5.5f * unit,
-        center = Offset(center.x - 11f * unit, top + 14f * unit),
-    )
-    drawCircle(
-        color = Color(0xFFC59BFF).copy(alpha = wAlpha),
-        radius = 5.5f * unit,
-        center = Offset(center.x + 11f * unit, top + 14f * unit),
-    )
-    drawRoundRect(
-        color = Color(0xFF281F33),
-        topLeft = Offset(center.x - 5.5f * unit, baseY - 14f * unit),
-        size = Size(11f * unit, 14f * unit),
-        cornerRadius = CornerRadius(4f * unit, 4f * unit),
-    )
-
-    if (tier == BuildingVisualTier.CITADEL) {
-        // Floating astral crystal spire
-        val bob = sin(ambientPhase * 2f) * 2.5f * unit
-        drawSparkle(
-            center = Offset(center.x, roofPeakY - 6f * unit + bob),
-            radius = 7f * unit,
-            color = Color(0xFFE1B8FF),
-        )
-        drawCitadelBanner(Offset(left + w - 5f * unit, top), Color(0xFF9C72FF), ambientPhase, unit)
-    }
-
-    return roofPeakY
-}
-
-private fun DrawScope.drawSanctuaryBuilding(
-    center: Offset,
-    tier: BuildingVisualTier,
-    timeOfDay: VillageTimeOfDay,
-    ambientPhase: Float,
-    unit: Float,
-): Float {
-    val w = when (tier) {
-        BuildingVisualTier.OUTPOST -> 52f * unit
-        BuildingVisualTier.GUILDHALL -> 60f * unit
-        BuildingVisualTier.CITADEL -> 68f * unit
-    }
-    val h = when (tier) {
-        BuildingVisualTier.OUTPOST -> 24f * unit
-        BuildingVisualTier.GUILDHALL -> 30f * unit
-        BuildingVisualTier.CITADEL -> 35f * unit
-    }
-    val baseY = center.y + 16f * unit
-    val top = baseY - h
-    val left = center.x - w * 0.5f
-
-    // Cozy fenced paddock arc on the right side for eggs/pets
-    drawOval(
-        color = Color(0xFF473422).copy(alpha = 0.45f),
-        topLeft = Offset(center.x + w * 0.25f, baseY - 12f * unit),
-        size = Size(30f * unit, 16f * unit),
-        style = Stroke(width = 2.2f * unit),
-    )
-
-    // Pavilion / Barn walls
-    val wallColor = when (tier) {
-        BuildingVisualTier.OUTPOST -> Color(0xFF8C6239)
-        BuildingVisualTier.GUILDHALL -> Color(0xFF497D5B)
-        BuildingVisualTier.CITADEL -> Color(0xFF2D6A4F)
-    }
-    drawRoundRect(
-        color = wallColor,
-        topLeft = Offset(left, top),
-        size = Size(w, h),
-        cornerRadius = CornerRadius(6f * unit, 6f * unit),
-    )
-
-    // Curved sanctuary dome / timber roof
-    val roofPeakY = top - when (tier) {
-        BuildingVisualTier.OUTPOST -> 16f * unit
-        BuildingVisualTier.GUILDHALL -> 22f * unit
-        BuildingVisualTier.CITADEL -> 27f * unit
-    }
-    val roofColor = when (tier) {
-        BuildingVisualTier.OUTPOST -> Color(0xFF488A5E)
-        BuildingVisualTier.GUILDHALL -> Color(0xFF2F6946)
-        BuildingVisualTier.CITADEL -> Color(0xFF1F4E3B)
-    }
-    val roofPath = Path().apply {
-        moveTo(left - 6f * unit, top + 3f * unit)
-        quadraticTo(center.x, roofPeakY - 8f * unit, left + w + 6f * unit, top + 3f * unit)
-        close()
-    }
-    drawPath(roofPath, color = roofColor)
-
-    // Warm sanctuary windows + nest arch
-    val wAlpha = windowGlowAlpha(timeOfDay, ambientPhase)
-    drawCircle(
-        color = KinhearthPalette.HearthAmber.copy(alpha = wAlpha),
-        radius = 4.5f * unit,
-        center = Offset(left + 12f * unit, top + h * 0.45f),
-    )
-    drawCircle(
-        color = KinhearthPalette.HearthAmber.copy(alpha = wAlpha),
-        radius = 4.5f * unit,
-        center = Offset(left + w - 12f * unit, top + h * 0.45f),
-    )
-    drawRoundRect(
-        color = Color(0xFF2C1D11),
-        topLeft = Offset(center.x - 8f * unit, baseY - 14f * unit),
-        size = Size(16f * unit, 14f * unit),
-        cornerRadius = CornerRadius(7f * unit, 7f * unit),
-    )
-
-    if (tier == BuildingVisualTier.CITADEL) {
-        val runeAlpha = 0.65f + 0.35f * sin(ambientPhase * 1.8f)
-        drawSparkle(
-            center = Offset(center.x, roofPeakY + 4f * unit),
-            radius = 6f * unit,
-            color = KinhearthPalette.MossGreen.copy(alpha = runeAlpha),
-        )
-        drawCitadelBanner(Offset(left + 3f * unit, top), KinhearthPalette.MossGreen, ambientPhase, unit)
-    }
-
-    return roofPeakY
-}
-
-private fun DrawScope.drawWatchtowerBuilding(
-    center: Offset,
-    tier: BuildingVisualTier,
-    timeOfDay: VillageTimeOfDay,
-    ambientPhase: Float,
-    unit: Float,
-): Float {
-    val w = when (tier) {
-        BuildingVisualTier.OUTPOST -> 28f * unit
-        BuildingVisualTier.GUILDHALL -> 34f * unit
-        BuildingVisualTier.CITADEL -> 40f * unit
-    }
-    val h = when (tier) {
-        BuildingVisualTier.OUTPOST -> 46f * unit
-        BuildingVisualTier.GUILDHALL -> 56f * unit
-        BuildingVisualTier.CITADEL -> 66f * unit
-    }
-    val baseY = center.y + 16f * unit
-    val top = baseY - h
-    val left = center.x - w * 0.5f
-
-    // Tower shaft
-    val towerColor = when (tier) {
-        BuildingVisualTier.OUTPOST -> Color(0xFF7D5836)
-        BuildingVisualTier.GUILDHALL -> Color(0xFF6B7F8C)
-        BuildingVisualTier.CITADEL -> Color(0xFF4A5B6B)
-    }
-    drawRoundRect(
-        color = towerColor,
-        topLeft = Offset(left, top),
-        size = Size(w, h),
-        cornerRadius = CornerRadius(4f * unit, 4f * unit),
-    )
-
-    // Upper lookout deck
-    drawRoundRect(
-        color = if (tier == BuildingVisualTier.OUTPOST) Color(0xFF5D4025) else Color(0xFF394854),
-        topLeft = Offset(left - 5f * unit, top - 6f * unit),
-        size = Size(w + 10f * unit, 10f * unit),
-        cornerRadius = CornerRadius(2.5f * unit, 2.5f * unit),
-    )
-
-    val roofPeakY = top - when (tier) {
-        BuildingVisualTier.OUTPOST -> 18f * unit
-        BuildingVisualTier.GUILDHALL -> 24f * unit
-        BuildingVisualTier.CITADEL -> 30f * unit
-    }
-    val roofColor = when (tier) {
-        BuildingVisualTier.OUTPOST -> Color(0xFF8C5332)
-        BuildingVisualTier.GUILDHALL -> Color(0xFF365E7D)
-        BuildingVisualTier.CITADEL -> Color(0xFF284870)
-    }
-    val spirePath = Path().apply {
-        moveTo(center.x, roofPeakY)
-        lineTo(left - 7f * unit, top - 4f * unit)
-        lineTo(left + w + 7f * unit, top - 4f * unit)
-        close()
-    }
-    drawPath(spirePath, color = roofColor)
-
-    // Beacon / brazier light
-    val wAlpha = windowGlowAlpha(timeOfDay, ambientPhase)
-    drawCircle(
-        color = KinhearthPalette.HearthAmber.copy(alpha = wAlpha * 0.35f),
-        radius = 12f * unit,
-        center = Offset(center.x, top + 6f * unit),
-    )
-    drawRoundRect(
-        color = KinhearthPalette.HearthAmber.copy(alpha = wAlpha),
-        topLeft = Offset(center.x - 4f * unit, top + 3f * unit),
-        size = Size(8f * unit, 9f * unit),
-        cornerRadius = CornerRadius(3f * unit, 3f * unit),
-    )
-    drawRoundRect(
-        color = Color(0xFF2B1E12),
-        topLeft = Offset(center.x - 5f * unit, baseY - 14f * unit),
-        size = Size(10f * unit, 14f * unit),
-        cornerRadius = CornerRadius(4f * unit, 4f * unit),
-    )
-
-    if (tier == BuildingVisualTier.CITADEL) {
-        val beaconPulse = 0.7f + 0.3f * sin(ambientPhase * 2.5f)
-        drawSparkle(
-            center = Offset(center.x, roofPeakY - 4f * unit),
-            radius = 7f * unit,
-            color = Color(0xFF9BE7FF).copy(alpha = beaconPulse),
-        )
-        drawCitadelBanner(Offset(left - 2f * unit, top + 12f * unit), KinhearthPalette.QuarrySlate, ambientPhase, unit)
-    }
-
-    return roofPeakY
-}
-
-private fun DrawScope.drawStorehouseBuilding(
-    center: Offset,
-    tier: BuildingVisualTier,
-    timeOfDay: VillageTimeOfDay,
-    ambientPhase: Float,
-    unit: Float,
-): Float {
-    val w = when (tier) {
-        BuildingVisualTier.OUTPOST -> 60f * unit
-        BuildingVisualTier.GUILDHALL -> 70f * unit
-        BuildingVisualTier.CITADEL -> 80f * unit
-    }
-    val h = when (tier) {
-        BuildingVisualTier.OUTPOST -> 28f * unit
-        BuildingVisualTier.GUILDHALL -> 34f * unit
-        BuildingVisualTier.CITADEL -> 40f * unit
-    }
-    val baseY = center.y + 16f * unit
-    val top = baseY - h
-    val left = center.x - w * 0.5f
-
-    // Main Granary / Guildhall structure
-    val wallColor = when (tier) {
-        BuildingVisualTier.OUTPOST -> Color(0xFF8A613B)
-        BuildingVisualTier.GUILDHALL -> Color(0xFF72685B)
-        BuildingVisualTier.CITADEL -> Color(0xFF5D534A)
-    }
-    drawRoundRect(
-        color = wallColor,
-        topLeft = Offset(left, top),
-        size = Size(w, h),
-        cornerRadius = CornerRadius(5f * unit, 5f * unit),
-    )
-
-    val roofPeakY = top - when (tier) {
-        BuildingVisualTier.OUTPOST -> 19f * unit
-        BuildingVisualTier.GUILDHALL -> 24f * unit
-        BuildingVisualTier.CITADEL -> 30f * unit
-    }
-    val roofColor = when (tier) {
-        BuildingVisualTier.OUTPOST -> Color(0xFFB5723D)
-        BuildingVisualTier.GUILDHALL -> Color(0xFF9C4D30)
-        BuildingVisualTier.CITADEL -> Color(0xFF8C3923)
-    }
-    val roofPath = Path().apply {
-        moveTo(center.x, roofPeakY)
-        lineTo(left - 7f * unit, top + 3f * unit)
-        lineTo(left + w + 7f * unit, top + 3f * unit)
-        close()
-    }
-    drawPath(roofPath, color = roofColor)
-
-    // Wide double doors + supply crates on porch
-    drawRoundRect(
-        color = Color(0xFF3E2614),
-        topLeft = Offset(center.x - 10f * unit, baseY - 17f * unit),
-        size = Size(20f * unit, 17f * unit),
-        cornerRadius = CornerRadius(3f * unit, 3f * unit),
-    )
-    drawRoundRect(
-        color = Color(0xFFB07B43),
-        topLeft = Offset(left + 5f * unit, baseY - 8f * unit),
-        size = Size(8f * unit, 8f * unit),
-        cornerRadius = CornerRadius(1.5f * unit, 1.5f * unit),
-    )
-    drawCircle(
-        color = Color(0xFF8E5A2B),
-        radius = 4.2f * unit,
-        center = Offset(left + w - 9f * unit, baseY - 4f * unit),
-    )
-
-    val wAlpha = windowGlowAlpha(timeOfDay, ambientPhase)
-    drawRoundRect(
-        color = KinhearthPalette.HearthAmber.copy(alpha = wAlpha),
-        topLeft = Offset(left + 10f * unit, top + 7f * unit),
-        size = Size(7f * unit, 7f * unit),
-        cornerRadius = CornerRadius(2f * unit, 2f * unit),
-    )
-    drawRoundRect(
-        color = KinhearthPalette.HearthAmber.copy(alpha = wAlpha),
-        topLeft = Offset(left + w - 17f * unit, top + 7f * unit),
-        size = Size(7f * unit, 7f * unit),
-        cornerRadius = CornerRadius(2f * unit, 2f * unit),
-    )
-
-    if (tier == BuildingVisualTier.CITADEL) {
-        // Golden crest & flanking Tribe banners
-        drawSparkle(
-            center = Offset(center.x, roofPeakY + 12f * unit),
-            radius = 6f * unit,
-            color = KinhearthPalette.HearthAmber,
-        )
-        drawCitadelBanner(Offset(left + 3f * unit, top), KinhearthPalette.HearthAmber, ambientPhase, unit)
-        drawCitadelBanner(Offset(left + w - 4f * unit, top), KinhearthPalette.HearthAmber, ambientPhase + 1f, unit)
-    }
-
-    return roofPeakY
-}
-
-private fun DrawScope.drawCitadelBanner(
-    anchor: Offset,
-    color: Color,
-    ambientPhase: Float,
-    unit: Float,
-) {
-    val sway = sin(ambientPhase * 2.2f) * 2.5f * unit
-    drawLine(
-        color = Color(0xFFE0D5C1),
-        start = anchor,
-        end = Offset(anchor.x, anchor.y - 16f * unit),
-        strokeWidth = 1.6f * unit,
-    )
-    val flag = Path().apply {
-        moveTo(anchor.x, anchor.y - 16f * unit)
-        lineTo(anchor.x + 10f * unit, anchor.y - 13f * unit + sway * 0.4f)
-        lineTo(anchor.x, anchor.y - 10f * unit)
-        close()
-    }
-    drawPath(flag, color = color)
+private fun buildingFallbackTint(type: BuildingType): Color = when (type) {
+    BuildingType.BLACKSMITH -> Color(0xFFE07A5F)
+    BuildingType.ALCHEMY_LAB -> Color(0xFF9C72FF)
+    BuildingType.PET_SANCTUARY -> KinhearthPalette.MossGreen
+    BuildingType.WATCHTOWER -> KinhearthPalette.QuarrySlate
+    BuildingType.STOREHOUSE -> KinhearthPalette.HearthAmber
 }
 
 private fun DrawScope.drawUpgradeReadyBadge(
@@ -2071,6 +1487,7 @@ private fun DrawScope.drawCampfirePlaza(
     ambientPhase: Float,
     elapsedSeconds: Float,
     unit: Float,
+    spriteBitmaps: Map<String, ImageBitmap>,
 ) {
     val glowRadius = when (timeOfDay) {
         VillageTimeOfDay.DAY -> 50f * unit
@@ -2084,6 +1501,7 @@ private fun DrawScope.drawCampfirePlaza(
     }
     val pulse = 1f + sin(ambientPhase * 3f) * 0.06f
 
+    // Warm firelight lighting overlay
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
@@ -2098,53 +1516,20 @@ private fun DrawScope.drawCampfirePlaza(
         center = center,
     )
 
-    // Stone fire ring
-    for (i in 0 until 8) {
-        val angle = i * (2f * PI / 8f).toFloat()
-        val sx = center.x + cos(angle) * 14f * unit
-        val sy = center.y + sin(angle) * 9f * unit
-        drawCircle(
-            color = Color(0xFF7B8B94),
-            radius = 3.8f * unit,
-            center = Offset(sx, sy),
-        )
-    }
-
-    // Crossed oak logs
-    drawLine(
-        color = Color(0xFF4D2E18),
-        start = Offset(center.x - 10f * unit, center.y + 3f * unit),
-        end = Offset(center.x + 10f * unit, center.y - 3f * unit),
-        strokeWidth = 4.5f * unit,
-        cap = StrokeCap.Round,
+    // Data-driven 4-frame Campfire pixel-art sprite strip
+    val campfireSpec = VillagePropSprites.Campfire
+    val campfirePx = (44f * unit).roundToInt().coerceAtLeast(1)
+    drawSpriteFrame(
+        spec = campfireSpec,
+        imageBitmap = spriteBitmaps[campfireSpec.resourceKey],
+        frameIndex = campfireSpec.frameIndexAt(elapsedSeconds),
+        dstOffset = IntOffset(
+            (center.x - campfirePx * 0.5f).roundToInt(),
+            (center.y - campfirePx * 0.68f).roundToInt(),
+        ),
+        dstSize = IntSize(campfirePx, campfirePx),
+        fallbackTint = KinhearthPalette.HearthAmber,
     )
-    drawLine(
-        color = Color(0xFF5E391F),
-        start = Offset(center.x - 10f * unit, center.y - 3f * unit),
-        end = Offset(center.x + 10f * unit, center.y + 3f * unit),
-        strokeWidth = 4.5f * unit,
-        cap = StrokeCap.Round,
-    )
-
-    // Animated layered flames
-    val sway = sin(ambientPhase * 4f) * 2.5f * unit
-    val outerFlame = Path().apply {
-        moveTo(center.x + sway, center.y - 22f * unit)
-        quadraticTo(center.x + 11f * unit, center.y - 6f * unit, center.x + 7f * unit, center.y + 2f * unit)
-        lineTo(center.x - 7f * unit, center.y + 2f * unit)
-        quadraticTo(center.x - 11f * unit, center.y - 6f * unit, center.x + sway, center.y - 22f * unit)
-        close()
-    }
-    drawPath(outerFlame, color = Color(0xFFFF7A29))
-
-    val innerFlame = Path().apply {
-        moveTo(center.x - sway * 0.5f, center.y - 14f * unit)
-        quadraticTo(center.x + 6f * unit, center.y - 4f * unit, center.x + 4f * unit, center.y + 1f * unit)
-        lineTo(center.x - 4f * unit, center.y + 1f * unit)
-        quadraticTo(center.x - 6f * unit, center.y - 4f * unit, center.x - sway * 0.5f, center.y - 14f * unit)
-        close()
-    }
-    drawPath(innerFlame, color = Color(0xFFFFD859))
 
     // Rising embers & smoke puffs
     drawRisingSmokePuffs(
@@ -2233,9 +1618,9 @@ private fun DrawScope.drawWanderingSanctuaryPet(
     center: Offset,
     facingRight: Boolean,
     reactionAge: Float,
-    ambientPhase: Float,
     elapsedSeconds: Float,
     unit: Float,
+    spriteBitmaps: Map<String, ImageBitmap>,
     textMeasurer: TextMeasurer,
 ) {
     val isReacting = reactionAge in 0f..0.95f
@@ -2258,93 +1643,39 @@ private fun DrawScope.drawWanderingSanctuaryPet(
     )
 
     val primaryColor = pet.element.badgeColor()
-    val secondaryColor = pet.speciesInfo.secondaryElement?.badgeColor() ?: primaryColor
-
-    if (pet.isEgg) {
-        // Cozy spotted Sanctuary Egg
-        drawOval(
-            color = Color(0xFF5A4028),
-            topLeft = Offset(spriteCenter.x - 9f * unit, spriteCenter.y + 3f * unit),
-            size = Size(18f * unit, 6f * unit),
-        )
-        drawOval(
-            color = primaryColor,
-            topLeft = Offset(spriteCenter.x - 7f * unit, spriteCenter.y - 10f * unit),
-            size = Size(14f * unit, 17f * unit),
-        )
-        drawCircle(
-            color = Color(0xFFFFE7A3),
-            radius = 2f * unit,
-            center = Offset(spriteCenter.x - 2f * unit, spriteCenter.y - 3f * unit),
-        )
-    } else {
-        val bodyRadius = when (pet.stage) {
-            PetStage.HATCHLING -> 8.2f * unit
-            PetStage.JUVENILE -> 9.8f * unit
-            PetStage.GUARDIAN -> 11.4f * unit
-            PetStage.EGG -> 8f * unit
-        }
-        val squashX = if (isReacting) 1f - sin(bounceProgress * PI.toFloat()) * 0.10f else 1f
-        val squashY = if (isReacting) 1f + sin(bounceProgress * PI.toFloat()) * 0.12f else 1f
-        val rx = bodyRadius * squashX
-        val ry = bodyRadius * squashY
-        val dir = if (facingRight) 1f else -1f
-
-        // Guardian golden aura ring
-        if (pet.stage == PetStage.GUARDIAN) {
-            drawCircle(
-                color = KinhearthPalette.HearthAmber.copy(alpha = 0.35f),
-                radius = bodyRadius * 1.38f,
-                center = Offset(spriteCenter.x, spriteCenter.y - 2f * unit),
-            )
-        }
-
-        // Tail
-        val tailSwing = sin(elapsedSeconds * 6f + pet.id.hashCode()) * 3f * unit
-        drawOval(
-            color = secondaryColor,
-            topLeft = Offset(
-                spriteCenter.x - dir * rx * 1.15f - 4f * unit,
-                spriteCenter.y - 2f * unit + tailSwing * 0.4f,
-            ),
-            size = Size(9f * unit, 6f * unit),
-        )
-
-        // Ears / tufts
-        val leftEar = Path().apply {
-            moveTo(spriteCenter.x - rx * 0.65f, spriteCenter.y - ry * 0.4f)
-            lineTo(spriteCenter.x - rx * 0.9f, spriteCenter.y - ry * 1.35f)
-            lineTo(spriteCenter.x - rx * 0.15f, spriteCenter.y - ry * 0.8f)
-            close()
-        }
-        val rightEar = Path().apply {
-            moveTo(spriteCenter.x + rx * 0.65f, spriteCenter.y - ry * 0.4f)
-            lineTo(spriteCenter.x + rx * 0.9f, spriteCenter.y - ry * 1.35f)
-            lineTo(spriteCenter.x + rx * 0.15f, spriteCenter.y - ry * 0.8f)
-            close()
-        }
-        drawPath(leftEar, color = secondaryColor)
-        drawPath(rightEar, color = secondaryColor)
-
-        // Main body
-        drawOval(
-            color = primaryColor,
-            topLeft = Offset(spriteCenter.x - rx, spriteCenter.y - ry * 0.85f),
-            size = Size(rx * 2f, ry * 1.75f),
-        )
-        // Belly patch
-        drawOval(
-            color = Color(0xFFF6F4EC).copy(alpha = 0.82f),
-            topLeft = Offset(spriteCenter.x - rx * 0.48f, spriteCenter.y - ry * 0.05f),
-            size = Size(rx * 0.96f, ry * 0.78f),
-        )
-
-        // Eyes (shifted slightly toward walking direction)
-        val eyeCenterX = spriteCenter.x + dir * rx * 0.16f
-        val eyeY = spriteCenter.y - ry * 0.18f
-        drawCircle(Color(0xFF132219), radius = 1.6f * unit, center = Offset(eyeCenterX - 2.6f * unit, eyeY))
-        drawCircle(Color(0xFF132219), radius = 1.6f * unit, center = Offset(eyeCenterX + 2.6f * unit, eyeY))
+    val petSpec = pet.sprite
+    val baseSize = when (pet.stage) {
+        PetStage.EGG -> 26f * unit
+        PetStage.HATCHLING -> 28f * unit
+        PetStage.JUVENILE -> 32f * unit
+        PetStage.GUARDIAN -> 36f * unit
     }
+    val squashX = if (isReacting) 1f - sin(bounceProgress * PI.toFloat()) * 0.10f else 1f
+    val squashY = if (isReacting) 1f + sin(bounceProgress * PI.toFloat()) * 0.12f else 1f
+
+    // Guardian golden aura ring (lighting overlay)
+    if (pet.stage == PetStage.GUARDIAN) {
+        drawCircle(
+            color = KinhearthPalette.HearthAmber.copy(alpha = 0.32f),
+            radius = baseSize * 0.56f,
+            center = Offset(spriteCenter.x, spriteCenter.y - 2f * unit),
+        )
+    }
+
+    val dstW = (baseSize * squashX).roundToInt().coerceAtLeast(1)
+    val dstH = (baseSize * squashY).roundToInt().coerceAtLeast(1)
+    drawSpriteFrame(
+        spec = petSpec,
+        imageBitmap = spriteBitmaps[petSpec.resourceKey],
+        frameIndex = petSpec.frameIndexAt(elapsedSeconds),
+        dstOffset = IntOffset(
+            (spriteCenter.x - dstW * 0.5f).roundToInt(),
+            (center.y + 8f * unit - bounceHop - walkBob - dstH).roundToInt(),
+        ),
+        dstSize = IntSize(dstW, dstH),
+        flipHorizontal = !facingRight && !pet.isEgg,
+        fallbackTint = primaryColor,
+    )
 
     // Heart & sparkle particle burst + floating pet name on tap!
     if (isReacting) {

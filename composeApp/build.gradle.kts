@@ -149,6 +149,11 @@ kotlin {
     }
 }
 
+compose.resources {
+    publicResClass = true
+    packageOfResClass = "com.kinhearth.generated.resources"
+}
+
 compose.desktop {
     application {
         mainClass = "com.aimfirststudios.walkrpg.MainKt"

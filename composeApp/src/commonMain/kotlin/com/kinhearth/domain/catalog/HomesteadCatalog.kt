@@ -9,6 +9,9 @@ import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeMembership
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
 import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
+import com.kinhearth.ui.sprites.HasSprite
+import com.kinhearth.ui.sprites.SpriteSpec
+import com.kinhearth.ui.sprites.VillagePropSprites
 
 data class CabinTierInfo(
     val tier: Int,
@@ -16,14 +19,26 @@ data class CabinTierInfo(
     val maxTrophies: Int,
     val description: String,
     val upgradeCosts: Map<ItemKey, Long>,
-)
+) : HasSprite {
+    override val sprite: SpriteSpec
+        get() = VillagePropSprites.homesteadCabin(tier)
+}
 
 data class HomesteadTrophy(
     val key: String,
     val displayName: String,
     val icon: String,
     val unlockRequirement: String,
-)
+) : HasSprite {
+    override val sprite: SpriteSpec
+        get() = SpriteSpec(
+            resourceKey = "trophy_$key",
+            frameCount = 1,
+            frameWidthPx = 16,
+            frameHeightPx = 16,
+            fps = 1,
+        )
+}
 
 object HomesteadCatalog {
     const val MAX_CABIN_TIER: Int = 5

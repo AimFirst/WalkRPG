@@ -5,16 +5,18 @@ import com.kinhearth.domain.catalog.EquipmentCatalog
 import com.kinhearth.domain.catalog.EquipmentItem
 import com.kinhearth.domain.catalog.EquipmentSlot
 import com.kinhearth.domain.catalog.HealingPotionItem
+import com.kinhearth.domain.catalog.ItemDefinition
 import com.kinhearth.domain.catalog.PetTreatItem
+import com.kinhearth.ui.sprites.SpriteSpec
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
 enum class ItemKey(
     val dbKey: String,
-    val displayName: String,
-    val description: String,
-) {
+    override val displayName: String,
+    override val description: String,
+) : ItemDefinition {
     @SerialName("oak_wood")
     OAK_WOOD(
         dbKey = "oak_wood",
@@ -42,6 +44,18 @@ enum class ItemKey(
         displayName = "Scouting Points",
         description = "Shared trail knowledge used by the Tribe to chart new territory.",
     );
+
+    override val id: String
+        get() = dbKey
+
+    override val sprite: SpriteSpec
+        get() = SpriteSpec(
+            resourceKey = "item_$dbKey",
+            frameCount = 1,
+            frameWidthPx = 32,
+            frameHeightPx = 32,
+            fps = 1,
+        )
 
     companion object {
         val personalResources: List<ItemKey> = listOf(OAK_WOOD, RIVER_STONE, SUNBERRY)
