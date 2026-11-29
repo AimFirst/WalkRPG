@@ -4,9 +4,11 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -24,7 +26,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,15 +38,18 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import com.aimfirststudios.walkrpg.domain.engine.PetProgression
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.presentation.CompanionReaction
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.catalog.PetElement
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -132,7 +139,7 @@ fun CompanionCanvasWidget(
         initialValue = 0f,
         targetValue = (2f * PI).toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2800, easing = LinearEasing),
+            animation = tween(durationMillis = 2600, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "idleWave",
@@ -147,13 +154,27 @@ fun CompanionCanvasWidget(
         label = "blinkCycle",
     )
 
-    val reactionProgress = remember { Animatable(0f) }
+    // Spring-physics bounce (Animatable with Spring.DampingRatioMediumBouncy) + floating particle burst
+    val springBounce = remember { Animatable(0f) }
+    val particleProgress = remember { Animatable(1f) }
     LaunchedEffect(reactionCount) {
         if (reactionCount > 0) {
-            reactionProgress.snapTo(1f)
-            reactionProgress.animateTo(
+            springBounce.snapTo(1f)
+            springBounce.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            )
+        }
+    }
+    LaunchedEffect(reactionCount) {
+        if (reactionCount > 0) {
+            particleProgress.snapTo(0f)
+            particleProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 950, easing = FastOutSlowInEasing),
             )
         }
     }
@@ -161,17 +182,18 @@ fun CompanionCanvasWidget(
     val interactionSource = remember { MutableInteractionSource() }
     val palette = pet?.let { it.element.toPalette(it.speciesInfo.secondaryElement) }
         ?: PetElement.MOSS.toPalette()
+    val secondaryPalette = pet?.speciesInfo?.secondaryElement?.toPalette()
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(210.dp)
+            .height(216.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
                         Color(0xFF13281E),
-                        palette.dark.copy(alpha = 0.45f),
+                        palette.dark.copy(alpha = 0.48f),
                         Color(0xFF14241B),
                     )
                 )
@@ -184,17 +206,20 @@ fun CompanionCanvasWidget(
             ),
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            drawGladeBackdrop(idlePhase, palette)
-            val center = Offset(size.width / 2f, size.height * 0.63f)
+            drawGladeBackdrop(idlePhase, palette, secondaryPalette)
+            val center = Offset(size.width / 2f, size.height * 0.64f)
 
             if (pet == null) {
                 drawEmptyNest(center)
             } else {
-                val reactionVal = reactionProgress.value
-                val jumpOffset = sin(reactionVal * PI).toFloat() * 34f
+                val bounceVal = springBounce.value
+                val pProg = particleProgress.value
+                val jumpOffset = abs(bounceVal) * 38f
                 val idleBob = sin(idlePhase) * 6f
-                val squashX = 1f + sin(reactionVal * PI * 2f).toFloat() * 0.08f
-                val squashY = 1f - sin(reactionVal * PI * 2f).toFloat() * 0.06f
+                val idleBreathX = 1f + sin(idlePhase * 1.5f) * 0.025f
+                val idleBreathY = 1f - sin(idlePhase * 1.5f) * 0.025f
+                val squashX = idleBreathX - bounceVal * 0.12f
+                val squashY = idleBreathY + bounceVal * 0.14f
                 val isBlinking = blinkCycle > 0.94f
 
                 drawShadow(center, jumpOffset)
@@ -203,30 +228,41 @@ fun CompanionCanvasWidget(
                 drawPetByStage(
                     pet = pet,
                     palette = palette,
+                    secondaryPalette = secondaryPalette,
                     spriteOrigin = spriteOrigin,
                     scale = 1f,
                     squashX = squashX,
                     squashY = squashY,
                     idlePhase = idlePhase,
-                    reactionVal = reactionVal,
+                    reactionVal = abs(bounceVal),
                     isBlinking = isBlinking,
                 )
 
-                if (reactionVal > 0.02f) {
-                    drawReactionParticles(
-                        origin = Offset(center.x, center.y - 58f),
-                        progress = 1f - reactionVal,
+                if (pProg < 0.98f) {
+                    drawHeartAndSparkleParticles(
+                        origin = Offset(center.x, center.y - 60f),
+                        progress = pProg,
                         reaction = reaction,
+                        accentColor = palette.accent,
                     )
                 }
             }
         }
 
         if (pet != null) {
+            val hint = when {
+                pet.isEgg && eggCrackIntensity(pet) >= 0.6f -> "Almost ready to hatch!"
+                pet.isEgg -> "Tap egg to check warmth"
+                else -> "Tap ${pet.name} to pet"
+            }
             Text(
-                text = if (pet.isEgg) "Tap egg to check warmth" else "Tap ${pet.name} to pet",
+                text = hint,
                 style = MaterialTheme.typography.labelSmall,
-                color = KinhearthPalette.MutedSage,
+                color = if (pet.isEgg && eggCrackIntensity(pet) >= 0.6f) {
+                    KinhearthPalette.HearthAmber
+                } else {
+                    KinhearthPalette.MutedSage
+                },
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(12.dp),
@@ -241,42 +277,92 @@ fun PetAvatarCanvas(
     modifier: Modifier = Modifier,
 ) {
     val palette = pet.element.toPalette(pet.speciesInfo.secondaryElement)
+    val secondaryPalette = pet.speciesInfo.secondaryElement?.toPalette()
     val secondaryGlow = pet.speciesInfo.secondaryElement?.badgeColor()?.copy(alpha = 0.30f)
         ?: KinhearthPalette.CardPine
+
+    val infiniteTransition = rememberInfiniteTransition(label = "avatarIdle")
+    val idlePhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "avatarPhase",
+    )
+
+    var tapCount by remember { mutableIntStateOf(0) }
+    val tapBounce = remember { Animatable(0f) }
+    LaunchedEffect(tapCount) {
+        if (tapCount > 0) {
+            tapBounce.snapTo(1f)
+            tapBounce.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                ),
+            )
+        }
+    }
+
     Box(
         modifier = modifier
-            .size(62.dp)
+            .size(64.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(
                 Brush.radialGradient(
                     colors = listOf(
-                        palette.mid.copy(alpha = 0.28f),
+                        palette.mid.copy(alpha = 0.30f),
                         secondaryGlow,
                     )
                 )
-            ),
+            )
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {
+                tapCount += 1
+            },
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val scale = (size.minDimension / 145f).coerceAtLeast(0.28f)
-            val origin = Offset(size.width / 2f, size.height * 0.66f)
+            val scale = (size.minDimension / 148f).coerceAtLeast(0.28f)
+            val bounce = abs(tapBounce.value) * 8f
+            val breath = sin(idlePhase) * 2f
+            val origin = Offset(size.width / 2f, size.height * 0.68f - bounce + breath)
             drawPetByStage(
                 pet = pet,
                 palette = palette,
+                secondaryPalette = secondaryPalette,
                 spriteOrigin = origin,
                 scale = scale,
-                squashX = 1f,
-                squashY = 1f,
-                idlePhase = 0.5f,
-                reactionVal = 0f,
+                squashX = 1f - tapBounce.value * 0.08f,
+                squashY = 1f + tapBounce.value * 0.10f,
+                idlePhase = idlePhase,
+                reactionVal = abs(tapBounce.value),
                 isBlinking = false,
             )
         }
     }
 }
 
+private fun eggCrackIntensity(pet: Pet): Float {
+    if (!pet.isEgg) return 0f
+    val target = PetProgression.eggHatchTargetSteps(pet).coerceAtLeast(1)
+    val remainingFraction = (pet.hatchStepsRemaining.toFloat() / target.toFloat()).coerceIn(0f, 1f)
+    // Intensity rises sharply in the final 35% of hatching steps
+    return if (remainingFraction <= 0.35f) {
+        ((0.35f - remainingFraction) / 0.35f).coerceIn(0.15f, 1f)
+    } else {
+        0f
+    }
+}
+
 private fun DrawScope.drawPetByStage(
     pet: Pet,
     palette: ElementPalette,
+    secondaryPalette: ElementPalette?,
     spriteOrigin: Offset,
     scale: Float,
     squashX: Float,
@@ -287,6 +373,7 @@ private fun DrawScope.drawPetByStage(
 ) {
     when (pet.stage) {
         PetStage.EGG -> drawMysteryEgg(
+            pet = pet,
             center = spriteOrigin,
             palette = palette,
             scale = scale,
@@ -295,42 +382,45 @@ private fun DrawScope.drawPetByStage(
         )
 
         PetStage.HATCHLING -> drawElementalCreature(
+            element = pet.element,
+            stage = pet.stage,
             center = spriteOrigin,
-            bodyRadius = 42f * scale,
+            bodyRadius = 40f * scale,
             palette = palette,
+            secondaryPalette = secondaryPalette,
             scale = scale,
             scaleX = squashX,
             scaleY = squashY,
             idlePhase = idlePhase,
             isBlinking = isBlinking,
-            hasCrest = false,
-            hasGuardianHalo = false,
         )
 
         PetStage.JUVENILE -> drawElementalCreature(
+            element = pet.element,
+            stage = pet.stage,
             center = spriteOrigin,
-            bodyRadius = 50f * scale,
+            bodyRadius = 48f * scale,
             palette = palette,
+            secondaryPalette = secondaryPalette,
             scale = scale,
             scaleX = squashX,
             scaleY = squashY,
             idlePhase = idlePhase,
             isBlinking = isBlinking,
-            hasCrest = true,
-            hasGuardianHalo = false,
         )
 
         PetStage.GUARDIAN -> drawElementalCreature(
+            element = pet.element,
+            stage = pet.stage,
             center = spriteOrigin,
-            bodyRadius = 56f * scale,
+            bodyRadius = 54f * scale,
             palette = palette,
+            secondaryPalette = secondaryPalette,
             scale = scale,
             scaleX = squashX,
             scaleY = squashY,
             idlePhase = idlePhase,
             isBlinking = isBlinking,
-            hasCrest = true,
-            hasGuardianHalo = true,
         )
     }
 }
@@ -338,17 +428,19 @@ private fun DrawScope.drawPetByStage(
 private fun DrawScope.drawGladeBackdrop(
     phase: Float,
     palette: ElementPalette,
+    secondaryPalette: ElementPalette?,
 ) {
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                palette.accent.copy(alpha = 0.16f),
+                palette.accent.copy(alpha = 0.18f),
+                secondaryPalette?.mid?.copy(alpha = 0.08f) ?: Color.Transparent,
                 Color.Transparent,
             ),
             center = Offset(size.width * 0.5f, size.height * 0.55f),
-            radius = size.minDimension * 0.65f,
+            radius = size.minDimension * 0.68f,
         ),
-        radius = size.minDimension * 0.65f,
+        radius = size.minDimension * 0.68f,
         center = Offset(size.width * 0.5f, size.height * 0.55f),
     )
 
@@ -358,20 +450,21 @@ private fun DrawScope.drawGladeBackdrop(
         size = Size(size.width * 0.68f, size.height * 0.20f),
     )
 
-    for (i in 0 until 5) {
-        val angle = phase + i * 1.25f
-        val fx = size.width * (0.2f + 0.15f * i) + cos(angle) * 10f
-        val fy = size.height * 0.30f + sin(angle * 1.3f + i) * 18f
+    for (i in 0 until 6) {
+        val angle = phase + i * 1.05f
+        val fx = size.width * (0.16f + 0.135f * i) + cos(angle) * 11f
+        val fy = size.height * 0.28f + sin(angle * 1.3f + i) * 18f
+        val moteColor = if (secondaryPalette != null && i % 2 == 1) secondaryPalette.light else palette.accent
         drawCircle(
-            color = palette.accent.copy(alpha = 0.50f),
-            radius = 3.5f,
+            color = moteColor.copy(alpha = 0.52f),
+            radius = 3.2f,
             center = Offset(fx, fy),
         )
     }
 }
 
 private fun DrawScope.drawShadow(center: Offset, jumpOffset: Float) {
-    val shrink = (1f - (jumpOffset / 90f)).coerceIn(0.55f, 1f)
+    val shrink = (1f - (jumpOffset / 95f)).coerceIn(0.50f, 1f)
     drawOval(
         color = Color.Black.copy(alpha = 0.30f * shrink),
         topLeft = Offset(center.x - 46f * shrink, center.y + 34f),
@@ -393,13 +486,22 @@ private fun DrawScope.drawEmptyNest(center: Offset) {
 }
 
 private fun DrawScope.drawMysteryEgg(
+    pet: Pet,
     center: Offset,
     palette: ElementPalette,
     scale: Float,
     idlePhase: Float,
     reactionVal: Float,
 ) {
-    val wobble = (sin(idlePhase * 2f) * 3f + sin(reactionVal * PI * 6f).toFloat() * 8f) * scale
+    val crackLevel = eggCrackIntensity(pet)
+    // Intensified periodic shiver as hatch_steps_remaining nears zero
+    val shiverBurst = if (crackLevel > 0f) {
+        val pulse = sin(idlePhase * 4f)
+        if (pulse > 0.3f) sin(idlePhase * 22f) * (3f + crackLevel * 6f) else 0f
+    } else {
+        0f
+    }
+    val wobble = (sin(idlePhase * 2f) * 3f + shiverBurst + sin(reactionVal * PI * 6f).toFloat() * 8f) * scale
 
     drawOval(
         color = Color(0xFF6B4C2E),
@@ -410,6 +512,15 @@ private fun DrawScope.drawMysteryEgg(
     val eggWidth = 76f * scale
     val eggHeight = 96f * scale
     val eggTopLeft = Offset(center.x - eggWidth / 2f + wobble, center.y - eggHeight + 34f * scale)
+
+    if (crackLevel > 0f) {
+        drawCircle(
+            color = palette.accent.copy(alpha = 0.16f + 0.20f * crackLevel),
+            radius = 58f * scale,
+            center = Offset(eggTopLeft.x + eggWidth / 2f, eggTopLeft.y + eggHeight / 2f),
+        )
+    }
+
     drawOval(
         brush = Brush.verticalGradient(
             colors = listOf(
@@ -440,68 +551,83 @@ private fun DrawScope.drawMysteryEgg(
         radius = 4.5f * scale,
         center = Offset(eggCenter.x - 4f * scale, eggCenter.y + 16f * scale),
     )
+
+    // Progressive zigzag cracks when hatch_steps_remaining nears zero
+    if (crackLevel > 0f) {
+        val crackPath = Path().apply {
+            moveTo(eggCenter.x - 18f * scale, eggCenter.y - 16f * scale)
+            lineTo(eggCenter.x - 4f * scale, eggCenter.y - 4f * scale)
+            lineTo(eggCenter.x + 6f * scale, eggCenter.y - 12f * scale)
+            lineTo(eggCenter.x + 16f * scale, eggCenter.y + 2f * scale)
+            if (crackLevel > 0.5f) {
+                moveTo(eggCenter.x - 4f * scale, eggCenter.y - 4f * scale)
+                lineTo(eggCenter.x - 10f * scale, eggCenter.y + 12f * scale)
+                lineTo(eggCenter.x + 4f * scale, eggCenter.y + 22f * scale)
+            }
+        }
+        drawPath(
+            path = crackPath,
+            color = Color(0xFFFFF4C2),
+            style = Stroke(width = (2.2f + crackLevel * 1.4f) * scale, cap = StrokeCap.Round),
+        )
+    }
 }
 
 private fun DrawScope.drawElementalCreature(
+    element: PetElement,
+    stage: PetStage,
     center: Offset,
     bodyRadius: Float,
     palette: ElementPalette,
+    secondaryPalette: ElementPalette?,
     scale: Float,
     scaleX: Float,
     scaleY: Float,
     idlePhase: Float,
     isBlinking: Boolean,
-    hasCrest: Boolean,
-    hasGuardianHalo: Boolean,
 ) {
     val rx = bodyRadius * scaleX
     val ry = bodyRadius * scaleY
+    val hasCrest = stage == PetStage.JUVENILE || stage == PetStage.GUARDIAN
+    val isGuardian = stage == PetStage.GUARDIAN
 
-    if (hasGuardianHalo) {
-        drawCircle(
-            color = palette.accent.copy(alpha = 0.20f),
-            radius = bodyRadius * 1.24f,
-            center = Offset(center.x, center.y - ry * 0.25f),
-        )
-        drawCircle(
-            color = palette.accent.copy(alpha = 0.80f),
-            radius = bodyRadius * 1.18f,
-            center = Offset(center.x, center.y - ry * 0.35f),
-            style = Stroke(width = 3.5f * scale),
-        )
-    }
+    // Stage & Element Aura
+    drawElementalAura(
+        element = element,
+        isGuardian = isGuardian,
+        center = center,
+        bodyRadius = bodyRadius,
+        ry = ry,
+        palette = palette,
+        secondaryPalette = secondaryPalette,
+        scale = scale,
+        idlePhase = idlePhase,
+    )
 
-    // Wagging tail
-    val tailSwing = sin(idlePhase * 2f) * 12f * scale
-    val tailPath = Path().apply {
-        moveTo(center.x + rx * 0.55f, center.y + ry * 0.25f)
-        quadraticTo(
-            center.x + rx * 1.35f,
-            center.y - ry * 0.35f + tailSwing,
-            center.x + rx * 1.05f,
-            center.y + ry * 0.55f + tailSwing * 0.4f,
-        )
-        close()
-    }
-    drawPath(tailPath, color = palette.tail)
+    // Element-specific tail / wings silhouette
+    drawElementalTailAndWings(
+        element = element,
+        isGuardian = isGuardian,
+        center = center,
+        rx = rx,
+        ry = ry,
+        palette = palette,
+        scale = scale,
+        idlePhase = idlePhase,
+    )
 
-    // Left & right ears
-    val leftEar = Path().apply {
-        moveTo(center.x - rx * 0.65f, center.y - ry * 0.55f)
-        lineTo(center.x - rx * 0.98f, center.y - ry * 1.32f)
-        lineTo(center.x - rx * 0.18f, center.y - ry * 0.85f)
-        close()
-    }
-    val rightEar = Path().apply {
-        moveTo(center.x + rx * 0.65f, center.y - ry * 0.55f)
-        lineTo(center.x + rx * 0.98f, center.y - ry * 1.32f)
-        lineTo(center.x + rx * 0.18f, center.y - ry * 0.85f)
-        close()
-    }
-    drawPath(leftEar, color = palette.ear)
-    drawPath(rightEar, color = palette.ear)
+    // Element-specific ears / horns / tufts
+    drawElementalEars(
+        element = element,
+        hasCrest = hasCrest,
+        center = center,
+        rx = rx,
+        ry = ry,
+        palette = palette,
+        scale = scale,
+    )
 
-    // Main round body
+    // Main body
     drawOval(
         brush = Brush.verticalGradient(
             colors = listOf(
@@ -523,17 +649,17 @@ private fun DrawScope.drawElementalCreature(
         size = Size(rx * 1.12f, ry * 0.82f),
     )
 
-    // Forehead gem for Juvenile & Guardian stages
+    // Element-specific chest / forehead crest for Juvenile & Guardian
     if (hasCrest) {
-        val gemSize = 8f * scale
-        val gemPath = Path().apply {
-            moveTo(center.x, center.y - ry * 0.68f)
-            lineTo(center.x + gemSize, center.y - ry * 0.46f)
-            lineTo(center.x, center.y - ry * 0.28f)
-            lineTo(center.x - gemSize, center.y - ry * 0.46f)
-            close()
-        }
-        drawPath(gemPath, color = palette.accent)
+        drawElementalCrest(
+            element = element,
+            isGuardian = isGuardian,
+            center = center,
+            ry = ry,
+            palette = palette,
+            scale = scale,
+            idlePhase = idlePhase,
+        )
     }
 
     // Eyes
@@ -600,27 +726,325 @@ private fun DrawScope.drawElementalCreature(
     )
 }
 
-private fun DrawScope.drawReactionParticles(
+private fun DrawScope.drawElementalAura(
+    element: PetElement,
+    isGuardian: Boolean,
+    center: Offset,
+    bodyRadius: Float,
+    ry: Float,
+    palette: ElementPalette,
+    secondaryPalette: ElementPalette?,
+    scale: Float,
+    idlePhase: Float,
+) {
+    val auraCenter = Offset(center.x, center.y - ry * 0.25f)
+    val pulse = 1f + sin(idlePhase * 2f) * 0.05f
+
+    if (isGuardian) {
+        drawCircle(
+            color = palette.accent.copy(alpha = 0.20f),
+            radius = bodyRadius * 1.30f * pulse,
+            center = auraCenter,
+        )
+        drawCircle(
+            color = (secondaryPalette?.light ?: palette.accent).copy(alpha = 0.82f),
+            radius = bodyRadius * 1.22f * pulse,
+            center = Offset(center.x, center.y - ry * 0.32f),
+            style = Stroke(width = 3.5f * scale),
+        )
+    }
+
+    // Orbiting elemental motes around the silhouette
+    val orbCount = if (isGuardian) 4 else 2
+    for (i in 0 until orbCount) {
+        val angle = idlePhase + i * (2f * PI / orbCount).toFloat()
+        val ox = auraCenter.x + cos(angle) * bodyRadius * 1.32f
+        val oy = auraCenter.y + sin(angle) * bodyRadius * 0.92f
+        when (element) {
+            PetElement.ASTRAL -> drawSparkle(Offset(ox, oy), 6.5f * scale, palette.accent.copy(alpha = 0.85f))
+            PetElement.FROST -> drawCircle(palette.light.copy(alpha = 0.78f), 4.2f * scale, Offset(ox, oy))
+            PetElement.FLAME -> drawCircle(palette.accent.copy(alpha = 0.82f), 4.6f * scale, Offset(ox, oy))
+            PetElement.STONE -> drawRoundRect(
+                color = palette.accent.copy(alpha = 0.75f),
+                topLeft = Offset(ox - 4f * scale, oy - 4f * scale),
+                size = Size(8f * scale, 8f * scale),
+                cornerRadius = CornerRadius(2f * scale, 2f * scale),
+            )
+            PetElement.MOSS -> drawCircle(palette.light.copy(alpha = 0.72f), 4.0f * scale, Offset(ox, oy))
+        }
+    }
+}
+
+private fun DrawScope.drawElementalTailAndWings(
+    element: PetElement,
+    isGuardian: Boolean,
+    center: Offset,
+    rx: Float,
+    ry: Float,
+    palette: ElementPalette,
+    scale: Float,
+    idlePhase: Float,
+) {
+    val tailSwing = sin(idlePhase * 2f) * 12f * scale
+    when (element) {
+        PetElement.ASTRAL -> {
+            // Starlight wings on both sides
+            val wingSpan = if (isGuardian) 1.55f else 1.28f
+            val leftWing = Path().apply {
+                moveTo(center.x - rx * 0.65f, center.y - ry * 0.10f)
+                quadraticTo(
+                    center.x - rx * wingSpan,
+                    center.y - ry * 0.85f + tailSwing * 0.4f,
+                    center.x - rx * 1.10f,
+                    center.y + ry * 0.35f,
+                )
+                close()
+            }
+            val rightWing = Path().apply {
+                moveTo(center.x + rx * 0.65f, center.y - ry * 0.10f)
+                quadraticTo(
+                    center.x + rx * wingSpan,
+                    center.y - ry * 0.85f + tailSwing * 0.4f,
+                    center.x + rx * 1.10f,
+                    center.y + ry * 0.35f,
+                )
+                close()
+            }
+            drawPath(leftWing, color = palette.tail.copy(alpha = 0.88f))
+            drawPath(rightWing, color = palette.tail.copy(alpha = 0.88f))
+        }
+
+        PetElement.FLAME -> {
+            // Blazing multi-tipped flame plume tail
+            val flameTail = Path().apply {
+                moveTo(center.x + rx * 0.55f, center.y + ry * 0.25f)
+                lineTo(center.x + rx * 1.38f, center.y - ry * 0.50f + tailSwing)
+                lineTo(center.x + rx * 1.08f, center.y + ry * 0.05f + tailSwing * 0.5f)
+                lineTo(center.x + rx * 1.32f, center.y + ry * 0.45f + tailSwing * 0.3f)
+                close()
+            }
+            drawPath(flameTail, color = palette.tail)
+        }
+
+        PetElement.STONE -> {
+            // Chunky armored boulder tail
+            drawRoundRect(
+                color = palette.tail,
+                topLeft = Offset(center.x + rx * 0.62f, center.y + ry * 0.10f + tailSwing * 0.2f),
+                size = Size(rx * 0.58f, ry * 0.42f),
+                cornerRadius = CornerRadius(6f * scale, 6f * scale),
+            )
+        }
+
+        PetElement.FROST,
+        PetElement.MOSS -> {
+            // Bushy leaf/snow-plume tail
+            val tailPath = Path().apply {
+                moveTo(center.x + rx * 0.55f, center.y + ry * 0.25f)
+                quadraticTo(
+                    center.x + rx * 1.35f,
+                    center.y - ry * 0.35f + tailSwing,
+                    center.x + rx * 1.05f,
+                    center.y + ry * 0.55f + tailSwing * 0.4f,
+                )
+                close()
+            }
+            drawPath(tailPath, color = palette.tail)
+        }
+    }
+}
+
+private fun DrawScope.drawElementalEars(
+    element: PetElement,
+    hasCrest: Boolean,
+    center: Offset,
+    rx: Float,
+    ry: Float,
+    palette: ElementPalette,
+    scale: Float,
+) {
+    when (element) {
+        PetElement.STONE -> {
+            // Sturdy rounded badger ears + stone horns on evolved stages
+            drawCircle(
+                color = palette.ear,
+                radius = rx * 0.28f,
+                center = Offset(center.x - rx * 0.65f, center.y - ry * 0.72f),
+            )
+            drawCircle(
+                color = palette.ear,
+                radius = rx * 0.28f,
+                center = Offset(center.x + rx * 0.65f, center.y - ry * 0.72f),
+            )
+            if (hasCrest) {
+                val hornLeft = Path().apply {
+                    moveTo(center.x - rx * 0.42f, center.y - ry * 0.75f)
+                    lineTo(center.x - rx * 0.60f, center.y - ry * 1.25f)
+                    lineTo(center.x - rx * 0.18f, center.y - ry * 0.86f)
+                    close()
+                }
+                val hornRight = Path().apply {
+                    moveTo(center.x + rx * 0.42f, center.y - ry * 0.75f)
+                    lineTo(center.x + rx * 0.60f, center.y - ry * 1.25f)
+                    lineTo(center.x + rx * 0.18f, center.y - ry * 0.86f)
+                    close()
+                }
+                drawPath(hornLeft, color = palette.accent)
+                drawPath(hornRight, color = palette.accent)
+            }
+        }
+
+        PetElement.FROST -> {
+            // Tall owl-lynx ear tufts
+            val leftEar = Path().apply {
+                moveTo(center.x - rx * 0.62f, center.y - ry * 0.58f)
+                lineTo(center.x - rx * 0.88f, center.y - ry * 1.44f)
+                lineTo(center.x - rx * 0.20f, center.y - ry * 0.82f)
+                close()
+            }
+            val rightEar = Path().apply {
+                moveTo(center.x + rx * 0.62f, center.y - ry * 0.58f)
+                lineTo(center.x + rx * 0.88f, center.y - ry * 1.44f)
+                lineTo(center.x + rx * 0.20f, center.y - ry * 0.82f)
+                close()
+            }
+            drawPath(leftEar, color = palette.ear)
+            drawPath(rightEar, color = palette.ear)
+        }
+
+        else -> {
+            val leftEar = Path().apply {
+                moveTo(center.x - rx * 0.65f, center.y - ry * 0.55f)
+                lineTo(center.x - rx * 0.98f, center.y - ry * 1.32f)
+                lineTo(center.x - rx * 0.18f, center.y - ry * 0.85f)
+                close()
+            }
+            val rightEar = Path().apply {
+                moveTo(center.x + rx * 0.65f, center.y - ry * 0.55f)
+                lineTo(center.x + rx * 0.98f, center.y - ry * 1.32f)
+                lineTo(center.x + rx * 0.18f, center.y - ry * 0.85f)
+                close()
+            }
+            drawPath(leftEar, color = palette.ear)
+            drawPath(rightEar, color = palette.ear)
+        }
+    }
+}
+
+private fun DrawScope.drawElementalCrest(
+    element: PetElement,
+    isGuardian: Boolean,
+    center: Offset,
+    ry: Float,
+    palette: ElementPalette,
+    scale: Float,
+    idlePhase: Float,
+) {
+    val crestCenter = Offset(center.x, center.y - ry * 0.52f)
+    when (element) {
+        PetElement.ASTRAL -> drawSparkle(crestCenter, (if (isGuardian) 12f else 9f) * scale, palette.accent)
+        PetElement.MOSS -> {
+            // Sprout leaf crest
+            drawCircle(
+                color = palette.accent,
+                radius = 5.5f * scale,
+                center = Offset(crestCenter.x - 4f * scale, crestCenter.y),
+            )
+            drawCircle(
+                color = palette.light,
+                radius = 5.5f * scale,
+                center = Offset(crestCenter.x + 4f * scale, crestCenter.y - 3f * scale),
+            )
+        }
+        else -> {
+            val gemSize = (if (isGuardian) 10f else 8f) * scale
+            val gemPath = Path().apply {
+                moveTo(center.x, center.y - ry * 0.70f)
+                lineTo(center.x + gemSize, center.y - ry * 0.48f)
+                lineTo(center.x, center.y - ry * 0.28f)
+                lineTo(center.x - gemSize, center.y - ry * 0.48f)
+                close()
+            }
+            drawPath(gemPath, color = palette.accent)
+        }
+    }
+    if (isGuardian) {
+        val crownFloat = sin(idlePhase * 2f) * 2f * scale
+        drawSparkle(
+            center = Offset(center.x, center.y - ry * 1.06f + crownFloat),
+            radius = 7f * scale,
+            color = palette.accent,
+        )
+    }
+}
+
+private fun DrawScope.drawHeartAndSparkleParticles(
     origin: Offset,
     progress: Float,
     reaction: CompanionReaction,
+    accentColor: Color,
 ) {
     val alpha = (1f - progress).coerceIn(0f, 1f)
-    val particleColor = when (reaction) {
-        CompanionReaction.FED_SUNBERRY -> KinhearthPalette.SunberryCoral
-        CompanionReaction.HATCHED -> KinhearthPalette.HearthAmber
-        else -> KinhearthPalette.MossGreen
-    }
-    val count = if (reaction == CompanionReaction.HATCHED) 8 else 5
+    val count = if (reaction == CompanionReaction.HATCHED) 10 else 6
     for (i in 0 until count) {
         val angle = (i.toFloat() / count) * (2f * PI).toFloat() - (PI / 2f).toFloat()
-        val distance = 18f + progress * 64f
+        val distance = 18f + progress * 72f
         val px = origin.x + cos(angle) * distance
-        val py = origin.y + sin(angle) * distance - progress * 24f
-        drawCircle(
-            color = particleColor.copy(alpha = alpha),
-            radius = 6f * (1f - progress * 0.4f),
-            center = Offset(px, py),
-        )
+        val py = origin.y + sin(angle) * distance - progress * 28f
+        val size = 8f * (1f - progress * 0.35f)
+        if (i % 2 == 0) {
+            val heartColor = if (reaction == CompanionReaction.HATCHED) KinhearthPalette.HearthAmber else KinhearthPalette.SunberryCoral
+            drawHeart(Offset(px, py), size, heartColor.copy(alpha = alpha))
+        } else {
+            drawSparkle(Offset(px, py), size, accentColor.copy(alpha = alpha))
+        }
     }
+}
+
+private fun DrawScope.drawHeart(
+    center: Offset,
+    size: Float,
+    color: Color,
+) {
+    val path = Path().apply {
+        moveTo(center.x, center.y + size * 0.7f)
+        cubicTo(
+            center.x - size * 1.2f,
+            center.y - size * 0.1f,
+            center.x - size * 0.6f,
+            center.y - size * 1.0f,
+            center.x,
+            center.y - size * 0.35f,
+        )
+        cubicTo(
+            center.x + size * 0.6f,
+            center.y - size * 1.0f,
+            center.x + size * 1.2f,
+            center.y - size * 0.1f,
+            center.x,
+            center.y + size * 0.7f,
+        )
+        close()
+    }
+    drawPath(path, color = color)
+}
+
+fun DrawScope.drawSparkle(
+    center: Offset,
+    radius: Float,
+    color: Color,
+) {
+    val inner = radius * 0.34f
+    val path = Path().apply {
+        moveTo(center.x, center.y - radius)
+        lineTo(center.x + inner, center.y - inner)
+        lineTo(center.x + radius, center.y)
+        lineTo(center.x + inner, center.y + inner)
+        lineTo(center.x, center.y + radius)
+        lineTo(center.x - inner, center.y + inner)
+        lineTo(center.x - radius, center.y)
+        lineTo(center.x - inner, center.y - inner)
+        close()
+    }
+    drawPath(path, color = color)
 }

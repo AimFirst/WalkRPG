@@ -19,6 +19,7 @@ enum class RecipeCategory(val label: String) {
     BOOTS("Boots"),
     RELIC("Relics"),
     TREAT("Treats"),
+    POTION("Potions"),
 }
 
 sealed class CraftRecipe(
@@ -73,6 +74,27 @@ sealed class CraftRecipe(
         displayName = treat.displayName,
         description = treat.description,
         category = RecipeCategory.TREAT,
+        station = CraftingStation.ALCHEMY_LAB,
+        requiredBuildingLevel = requiredBuildingLevel,
+        materialCosts = materialCosts,
+        baseDurationSeconds = baseDurationSeconds,
+        craftingXpReward = craftingXpReward,
+    )
+
+    sealed class PotionRecipe(
+        val potion: HealingPotionItem,
+        outputQuantity: Long,
+        requiredBuildingLevel: Int,
+        materialCosts: Map<ItemKey, Long>,
+        baseDurationSeconds: Long,
+        craftingXpReward: Long,
+    ) : CraftRecipe(
+        id = potion.id,
+        outputItemId = potion.id,
+        outputQuantity = outputQuantity,
+        displayName = potion.displayName,
+        description = potion.description,
+        category = RecipeCategory.POTION,
         station = CraftingStation.ALCHEMY_LAB,
         requiredBuildingLevel = requiredBuildingLevel,
         materialCosts = materialCosts,
@@ -197,6 +219,25 @@ sealed class CraftRecipe(
         baseDurationSeconds = 60L,
         craftingXpReward = 70L,
     )
+
+    // Alchemy Lab Combat Potions
+    data object CraftHealingDraught : PotionRecipe(
+        potion = HealingPotionItem.HealingDraught,
+        outputQuantity = 2L,
+        requiredBuildingLevel = 1,
+        materialCosts = mapOf(ItemKey.SUNBERRY to 3L, ItemKey.OAK_WOOD to 2L),
+        baseDurationSeconds = 20L,
+        craftingXpReward = 30L,
+    )
+
+    data object CraftGreaterElixir : PotionRecipe(
+        potion = HealingPotionItem.GreaterElixir,
+        outputQuantity = 2L,
+        requiredBuildingLevel = 2,
+        materialCosts = mapOf(ItemKey.SUNBERRY to 6L, ItemKey.RIVER_STONE to 4L),
+        baseDurationSeconds = 50L,
+        craftingXpReward = 65L,
+    )
 }
 
 object RecipeCatalog {
@@ -215,6 +256,8 @@ object RecipeCatalog {
         CraftRecipe.CraftHearthstoneCharm,
         CraftRecipe.CraftSunberryTart,
         CraftRecipe.CraftAmberNectarTreat,
+        CraftRecipe.CraftHealingDraught,
+        CraftRecipe.CraftGreaterElixir,
     )
 
     private val byIdMap: Map<String, CraftRecipe> = all.associateBy { it.id }

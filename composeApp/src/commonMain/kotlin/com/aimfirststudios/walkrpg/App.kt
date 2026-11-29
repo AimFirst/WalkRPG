@@ -224,6 +224,9 @@ private fun KinhearthRootContent(
                                     tribePets = state.tribePets,
                                     activeWorldBoss = state.activeWorldBoss,
                                     tribeActivityFeed = state.tribeActivityFeed,
+                                    tribeMembers = state.tribeMembers,
+                                    incomingGifts = state.incomingGifts,
+                                    sentGifts = state.sentGifts,
                                     isRealtimeConnected = state.isRealtimeConnected,
                                     isLocalSandboxMode = state.isLocalSandboxMode,
                                     pendingDebugSteps = state.pendingDebugSteps,
@@ -245,6 +248,8 @@ private fun KinhearthRootContent(
                                     onEquipPet = viewModel::equipPartnerPet,
                                     onReturnPartnerPet = viewModel::returnActivePartnerToSanctuary,
                                     onClaimBossChest = viewModel::claimWorldBossChest,
+                                    onClaimGift = viewModel::claimTribeGift,
+                                    onSendGift = viewModel::sendTribeGift,
                                 )
                             }
 
@@ -311,9 +316,14 @@ private fun KinhearthRootContent(
                                                 playerLoadout = state.playerLoadout,
                                                 tribeBuildings = state.tribeBuildings,
                                                 personalInventory = state.personalInventory,
+                                                exploredHexes = state.exploredHexes,
+                                                activePartnerPet = state.activePartnerPet,
+                                                tribeMembers = state.tribeMembers,
                                                 isBusy = state.isBusy,
                                                 onEquipItem = viewModel::equipGearItem,
                                                 onUnequipSlot = viewModel::unequipGearSlot,
+                                                onUpdateCombatGambit = viewModel::updateCombatGambit,
+                                                onSendGift = viewModel::sendTribeGift,
                                             )
                                         }
 
@@ -335,19 +345,32 @@ private fun KinhearthRootContent(
                             MainDestination.VILLAGE -> {
                                 TribeVillageScreen(
                                     playerId = player.id,
+                                    player = player,
+                                    playerSkills = state.playerSkills,
+                                    playerLoadout = state.playerLoadout,
                                     tribe = tribe,
                                     membership = state.activeMembership,
                                     personalInventory = state.personalInventory,
                                     tribeInventory = state.tribeInventory,
                                     tribeBuildings = state.tribeBuildings,
+                                    tribePets = state.tribePets,
+                                    exploredHexes = state.exploredHexes,
                                     activeWorldBoss = state.activeWorldBoss,
                                     tribeActivityFeed = state.tribeActivityFeed,
+                                    tribeMembers = state.tribeMembers,
+                                    incomingGifts = state.incomingGifts,
+                                    sentGifts = state.sentGifts,
                                     isRealtimeConnected = state.isRealtimeConnected,
                                     isLocalSandboxMode = state.isLocalSandboxMode,
                                     isBusy = state.isBusy,
                                     onUpgradeBuilding = viewModel::upgradeTribeBuilding,
                                     onDonateResource = viewModel::donateResourceToTribe,
                                     onClaimBossChest = viewModel::claimWorldBossChest,
+                                    onUpgradeHomestead = viewModel::upgradePlayerHomestead,
+                                    onToggleHomesteadTrophy = viewModel::toggleHomesteadTrophy,
+                                    onSendGift = viewModel::sendTribeGift,
+                                    onClaimGift = viewModel::claimTribeGift,
+                                    onAddSandboxDemoNeighbor = { viewModel.addSandboxFamilyNeighbor() },
                                 )
                             }
                         }

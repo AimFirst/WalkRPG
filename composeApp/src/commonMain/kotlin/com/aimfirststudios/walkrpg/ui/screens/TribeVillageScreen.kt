@@ -30,40 +30,98 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.aimfirststudios.walkrpg.domain.model.ExploredHex
 import com.aimfirststudios.walkrpg.domain.model.InventoryMap
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
+import com.aimfirststudios.walkrpg.domain.model.Player
+import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
+import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.Tribe
 import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
+import com.aimfirststudios.walkrpg.domain.model.TribeGift
+import com.aimfirststudios.walkrpg.domain.model.TribeMemberProfile
 import com.aimfirststudios.walkrpg.domain.model.TribeMembership
+import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
 import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
+import com.aimfirststudios.walkrpg.ui.components.HomesteadCabinBottomSheet
+import com.aimfirststudios.walkrpg.ui.components.SendGiftBottomSheet
 import com.aimfirststudios.walkrpg.ui.components.TribeActivityFeedCard
+import com.aimfirststudios.walkrpg.ui.components.TribeHomesteadsCard
+import com.aimfirststudios.walkrpg.ui.components.TribeMailboxBottomSheet
 import com.aimfirststudios.walkrpg.ui.components.WorldBossCard
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.catalog.BuildingCatalog
 import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.BuildingUpgradeCost
+import com.kinhearth.domain.catalog.HomesteadCatalog
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TribeVillageScreen(
     playerId: String,
+    player: Player? = null,
+    playerSkills: PlayerSkillsMap = PlayerSkillsMap(),
+    playerLoadout: PlayerLoadout = PlayerLoadout.empty(),
     tribe: Tribe,
     membership: TribeMembership?,
     personalInventory: InventoryMap,
     tribeInventory: InventoryMap,
     tribeBuildings: TribeBuildingsMap,
+    tribePets: List<TribePetWithCustody> = emptyList(),
+    exploredHexes: List<ExploredHex> = emptyList(),
     activeWorldBoss: TribeWorldBoss?,
     tribeActivityFeed: List<TribeActivityEvent>,
+    tribeMembers: List<TribeMemberProfile> = emptyList(),
+    incomingGifts: List<TribeGift> = emptyList(),
+    sentGifts: List<TribeGift> = emptyList(),
     isRealtimeConnected: Boolean,
     isLocalSandboxMode: Boolean,
     isBusy: Boolean,
     onUpgradeBuilding: (BuildingType) -> Unit,
     onDonateResource: (ItemKey, Long) -> Unit,
     onClaimBossChest: () -> Unit,
+    onUpgradeHomestead: () -> Unit = {},
+    onToggleHomesteadTrophy: (String) -> Unit = {},
+    onSendGift: (String, String, Long, String) -> Unit = { _, _, _, _ -> },
+    onClaimGift: (String) -> Unit = {},
+    onAddSandboxDemoNeighbor: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showDonationDrawer by remember { mutableStateOf(false) }
+    var inspectedMemberId by remember { mutableStateOf<String?>(null) }
+    var showSendGiftDrawer by remember { mutableStateOf(false) }
+    var giftInitialRecipientId by remember { mutableStateOf<String?>(null) }
+    var showMailboxDrawer by remember { mutableStateOf(false) }
+
+    val inspectedMember = inspectedMemberId?.let { targetId ->
+        tribeMembers.firstOrNull { it.playerId == targetId }
+    }
+    val unlockedTrophyKeys = remember(
+        player,
+        playerSkills,
+        playerLoadout,
+        membership,
+        tribePets,
+        exploredHexes,
+        activeWorldBoss,
+        tribeActivityFeed,
+    ) {
+        if (player == null) {
+            emptySet()
+        } else {
+            HomesteadCatalog.unlockedTrophyKeys(
+                player = player,
+                skills = playerSkills,
+                loadout = playerLoadout,
+                membership = membership,
+                tribePets = tribePets,
+                exploredHexes = exploredHexes,
+                activeWorldBoss = activeWorldBoss,
+                activityFeed = tribeActivityFeed,
+            )
+        }
+    }
 
     Column(
         modifier = modifier
@@ -101,11 +159,20 @@ fun TribeVillageScreen(
                             color = KinhearthPalette.MutedSage,
                         )
                     }
-                    Button(
-                        onClick = { showDonationDrawer = true },
-                        enabled = !isBusy,
-                    ) {
-                        Text("Donate")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { showMailboxDrawer = true },
+                            enabled = !isBusy,
+                        ) {
+                            val badge = incomingGifts.count { !it.claimed }
+                            Text(if (badge > 0) "📬 ($badge)" else "📬 Mail")
+                        }
+                        Button(
+                            onClick = { showDonationDrawer = true },
+                            enabled = !isBusy,
+                        ) {
+                            Text("Donate")
+                        }
                     }
                 }
 
@@ -159,6 +226,20 @@ fun TribeVillageScreen(
                 }
             }
         }
+
+        // Personal Homesteads (View & Upgrade Own Cabin, Visit Family Cabins)
+        TribeHomesteadsCard(
+            currentPlayerId = playerId,
+            tribeMembers = tribeMembers,
+            isLocalSandboxMode = isLocalSandboxMode,
+            isBusy = isBusy,
+            onInspectHomestead = { member -> inspectedMemberId = member.playerId },
+            onOpenSendGift = { targetId ->
+                giftInitialRecipientId = targetId
+                showSendGiftDrawer = true
+            },
+            onAddSandboxDemoNeighbor = onAddSandboxDemoNeighbor,
+        )
 
         // Weekly Co-op Tribe World Boss
         if (activeWorldBoss != null) {
@@ -263,6 +344,50 @@ fun TribeVillageScreen(
                 Spacer(Modifier.height(16.dp))
             }
         }
+    }
+
+    if (inspectedMember != null) {
+        HomesteadCabinBottomSheet(
+            member = inspectedMember,
+            isOwnPlot = inspectedMember.playerId == playerId,
+            personalInventory = personalInventory,
+            unlockedTrophyKeys = unlockedTrophyKeys,
+            isBusy = isBusy,
+            onUpgradeCabin = onUpgradeHomestead,
+            onToggleTrophy = onToggleHomesteadTrophy,
+            onSendGiftToMember = { recipientId ->
+                giftInitialRecipientId = recipientId
+                showSendGiftDrawer = true
+            },
+            onDismiss = { inspectedMemberId = null },
+        )
+    }
+
+    if (showMailboxDrawer) {
+        TribeMailboxBottomSheet(
+            incomingGifts = incomingGifts,
+            sentGifts = sentGifts,
+            tribeMembers = tribeMembers,
+            isBusy = isBusy,
+            onClaimGift = onClaimGift,
+            onOpenSendGift = {
+                giftInitialRecipientId = null
+                showSendGiftDrawer = true
+            },
+            onDismiss = { showMailboxDrawer = false },
+        )
+    }
+
+    if (showSendGiftDrawer) {
+        SendGiftBottomSheet(
+            currentPlayerId = playerId,
+            tribeMembers = tribeMembers,
+            personalInventory = personalInventory,
+            initialRecipientId = giftInitialRecipientId,
+            isBusy = isBusy,
+            onSendGift = onSendGift,
+            onDismiss = { showSendGiftDrawer = false },
+        )
     }
 }
 

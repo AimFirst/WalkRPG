@@ -24,6 +24,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -44,13 +48,19 @@ import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.Tribe
 import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
+import com.aimfirststudios.walkrpg.domain.model.TribeGift
+import com.aimfirststudios.walkrpg.domain.model.TribeMemberProfile
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
 import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
 import com.aimfirststudios.walkrpg.domain.steps.HealthSensorState
 import com.aimfirststudios.walkrpg.presentation.CompanionReaction
 import com.aimfirststudios.walkrpg.presentation.WalkReport
+import com.aimfirststudios.walkrpg.ui.components.AnimatedWalkReportCard
 import com.aimfirststudios.walkrpg.ui.components.CompanionCanvasWidget
+import com.aimfirststudios.walkrpg.ui.components.MailboxBadgeButton
+import com.aimfirststudios.walkrpg.ui.components.SendGiftBottomSheet
 import com.aimfirststudios.walkrpg.ui.components.TribeActivityFeedCard
+import com.aimfirststudios.walkrpg.ui.components.TribeMailboxBottomSheet
 import com.aimfirststudios.walkrpg.ui.components.WorldBossCard
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.catalog.ConsumableCatalog
@@ -70,6 +80,9 @@ fun CampHomeScreen(
     tribePets: List<TribePetWithCustody>,
     activeWorldBoss: TribeWorldBoss?,
     tribeActivityFeed: List<TribeActivityEvent>,
+    tribeMembers: List<TribeMemberProfile> = emptyList(),
+    incomingGifts: List<TribeGift> = emptyList(),
+    sentGifts: List<TribeGift> = emptyList(),
     isRealtimeConnected: Boolean,
     isLocalSandboxMode: Boolean,
     pendingDebugSteps: Long,
@@ -91,8 +104,13 @@ fun CampHomeScreen(
     onEquipPet: (String) -> Unit,
     onReturnPartnerPet: () -> Unit,
     onClaimBossChest: () -> Unit,
+    onClaimGift: (String) -> Unit = {},
+    onSendGift: (String, String, Long, String) -> Unit = { _, _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
+    var showMailboxSheet by remember { mutableStateOf(false) }
+    var showSendGiftSheet by remember { mutableStateOf(false) }
+    val unclaimedGiftsCount = incomingGifts.count { !it.claimed }
     val levelSnapshot = LevelProgression.currentLevelProgress(player.xp)
     val effectiveStats = PlayerStatsCalculator.compute(
         player = player,
@@ -135,7 +153,7 @@ fun CampHomeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = player.displayName,
                             style = MaterialTheme.typography.titleLarge,
@@ -147,17 +165,26 @@ fun CampHomeScreen(
                             color = KinhearthPalette.HearthAmber,
                         )
                     }
-                    Surface(
-                        color = KinhearthPalette.HearthAmberDark,
-                        shape = RoundedCornerShape(12.dp),
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = "Lv. ${player.level}",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = KinhearthPalette.HearthAmber,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        MailboxBadgeButton(
+                            unclaimedCount = unclaimedGiftsCount,
+                            onClick = { showMailboxSheet = true },
                         )
+                        Surface(
+                            color = KinhearthPalette.HearthAmberDark,
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Text(
+                                text = "Lv. ${player.level}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = KinhearthPalette.HearthAmber,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
                     }
                 }
 
@@ -364,7 +391,7 @@ fun CampHomeScreen(
                 }
 
                 if (lastWalkReport != null) {
-                    WalkReportSummaryCard(report = lastWalkReport)
+                    AnimatedWalkReportCard(report = lastWalkReport)
                 }
             }
         }
@@ -582,6 +609,29 @@ fun CampHomeScreen(
 
         Spacer(Modifier.height(12.dp))
     }
+
+    if (showMailboxSheet) {
+        TribeMailboxBottomSheet(
+            incomingGifts = incomingGifts,
+            sentGifts = sentGifts,
+            tribeMembers = tribeMembers,
+            isBusy = isBusy,
+            onClaimGift = onClaimGift,
+            onOpenSendGift = { showSendGiftSheet = true },
+            onDismiss = { showMailboxSheet = false },
+        )
+    }
+
+    if (showSendGiftSheet) {
+        SendGiftBottomSheet(
+            currentPlayerId = player.id,
+            tribeMembers = tribeMembers,
+            personalInventory = personalInventory,
+            isBusy = isBusy,
+            onSendGift = onSendGift,
+            onDismiss = { showSendGiftSheet = false },
+        )
+    }
 }
 
 @Composable
@@ -621,88 +671,6 @@ private fun HealthSensorBadge(
                     style = MaterialTheme.typography.labelSmall,
                     color = KinhearthPalette.MutedSage,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun WalkReportSummaryCard(report: WalkReport) {
-    Surface(
-        color = KinhearthPalette.CardElevated,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, KinhearthPalette.HearthAmber.copy(alpha = 0.45f)),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = "Latest Walk • ${report.zoneName}",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = KinhearthPalette.HearthAmber,
-            )
-            val levelTag = report.leveledUpTo?.let { " • LEVEL UP -> Lv. $it!" } ?: ""
-            val monsterTag = if (report.monstersDefeated > 0) " • ${report.monstersDefeated} foes defeated" else ""
-            Text(
-                text = "${report.stepsWalked} steps -> ${report.actionsResolved} actions • +${report.xpGained} XP$monsterTag$levelTag",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            if (report.workoutMinutesSynced > 0 || report.overdriveStepsUsed > 0 || report.overdriveStepsRemaining > 0) {
-                val workoutPart = if (report.workoutMinutesSynced > 0) "${report.workoutMinutesSynced}m workout • " else ""
-                Text(
-                    text = "⚡ Overdrive: $workoutPart${report.overdriveStepsUsed} steps boosted (${report.overdriveStepsRemaining} left)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = KinhearthPalette.HearthAmber,
-                )
-            }
-            if (report.bonusEggDiscovered) {
-                Text(
-                    text = "🥚 Rare Sanctuary Egg discovered during this expedition!",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = KinhearthPalette.SunberryCoral,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            if (report.worldBossDamageDealt > 0L) {
-                val defeatTag = if (report.worldBossDefeated) " — BOSS DEFEATED!" else ""
-                Text(
-                    text = "🐉 World Boss Damage: -${report.worldBossDamageDealt} HP$defeatTag",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (report.worldBossDefeated) KinhearthPalette.MossGreen else KinhearthPalette.SunberryCoral,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            if (report.drops.isNotEmpty()) {
-                val lootSummary = report.drops.entries.joinToString(" • ") { (key, qty) ->
-                    "+$qty ${key.displayName}"
-                }
-                Text(
-                    text = "Loot: $lootSummary",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = KinhearthPalette.MossGreen,
-                )
-            }
-            if (report.skillXpGained.isNotEmpty()) {
-                val skillSummary = report.skillXpGained.entries.joinToString(" • ") { (skill, xp) ->
-                    val lvlUp = report.leveledUpSkills[skill]?.let { " (Lv.$it!)" } ?: ""
-                    "${skill.displayName} +${xp}$lvlUp"
-                }
-                Text(
-                    text = "Skills: $skillSummary",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = KinhearthPalette.HearthAmber,
-                )
-            }
-            if (report.petHeadline != null) {
-                Text(
-                    text = report.petHeadline,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = KinhearthPalette.SunberryCoral,
                 )
             }
         }

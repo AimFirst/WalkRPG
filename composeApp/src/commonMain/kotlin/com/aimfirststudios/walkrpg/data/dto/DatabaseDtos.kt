@@ -1,5 +1,6 @@
 package com.aimfirststudios.walkrpg.data.dto
 
+import com.aimfirststudios.walkrpg.domain.model.CombatGambit
 import com.aimfirststudios.walkrpg.domain.model.CraftingJob
 import com.aimfirststudios.walkrpg.domain.model.EquippedItem
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
@@ -12,6 +13,7 @@ import com.aimfirststudios.walkrpg.domain.model.PetCustodyRole
 import com.aimfirststudios.walkrpg.domain.model.PetExpedition
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.Player
+import com.aimfirststudios.walkrpg.domain.model.PlayerHomestead
 import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkill
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
@@ -19,6 +21,7 @@ import com.aimfirststudios.walkrpg.domain.model.Tribe
 import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuilding
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
+import com.aimfirststudios.walkrpg.domain.model.TribeGift
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberRole
 import com.aimfirststudios.walkrpg.domain.model.TribeMembership
 import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
@@ -39,6 +42,7 @@ data class PlayerDto(
     val xp: Long = 0L,
     @SerialName("last_step_sync_at") val lastStepSyncAt: String,
     @SerialName("overdrive_steps_remaining") val overdriveStepsRemaining: Int = 0,
+    @SerialName("combat_gambit") val combatGambit: CombatGambit = CombatGambit.DEFAULT,
     @SerialName("created_at") val createdAt: String? = null,
 ) {
     @OptIn(ExperimentalTime::class)
@@ -53,9 +57,15 @@ data class PlayerDto(
             xp = xp,
             lastStepSyncEpochMillis = syncMillis,
             overdriveStepsRemaining = overdriveStepsRemaining.coerceAtLeast(0),
+            combatGambit = combatGambit.sanitized(),
         )
     }
 }
+
+@Serializable
+data class PlayerCombatGambitUpdateDto(
+    @SerialName("combat_gambit") val combatGambit: CombatGambit,
+)
 
 @Serializable
 data class PlayerInsertDto(
@@ -540,6 +550,80 @@ data class FuseTribePetsParamsDto(
     @SerialName("p_pet_b_id") val petBId: String,
     @SerialName("p_new_name") val newName: String,
     @SerialName("p_new_species") val newSpecies: String,
+)
+
+@Serializable
+data class PlayerHomesteadDto(
+    @SerialName("player_id") val playerId: String,
+    @SerialName("cabin_tier") val cabinTier: Int = 1,
+    @SerialName("placed_trophies") val placedTrophies: List<String> = emptyList(),
+    @SerialName("updated_at") val updatedAt: String? = null,
+) {
+    @OptIn(ExperimentalTime::class)
+    fun toDomain(): PlayerHomestead {
+        val updatedMillis = updatedAt?.let { raw ->
+            runCatching { Instant.parse(raw).toEpochMilliseconds() }.getOrDefault(0L)
+        } ?: 0L
+        return PlayerHomestead(
+            playerId = playerId,
+            cabinTier = cabinTier.coerceIn(1, 5),
+            placedTrophies = placedTrophies.distinct(),
+            updatedAtEpochMillis = updatedMillis,
+        )
+    }
+}
+
+@Serializable
+data class PlayerHomesteadUpsertDto(
+    @SerialName("player_id") val playerId: String,
+    @SerialName("cabin_tier") val cabinTier: Int,
+    @SerialName("placed_trophies") val placedTrophies: List<String>,
+    @SerialName("updated_at") val updatedAt: String,
+)
+
+@Serializable
+data class TribeGiftDto(
+    val id: String,
+    @SerialName("tribe_id") val tribeId: String,
+    @SerialName("sender_player_id") val senderPlayerId: String,
+    @SerialName("recipient_player_id") val recipientPlayerId: String,
+    @SerialName("item_key") val itemKey: String,
+    val quantity: Long,
+    val message: String = "",
+    val claimed: Boolean = false,
+    @SerialName("created_at") val createdAt: String? = null,
+) {
+    @OptIn(ExperimentalTime::class)
+    fun toDomain(): TribeGift {
+        val createdMillis = createdAt?.let { raw ->
+            runCatching { Instant.parse(raw).toEpochMilliseconds() }.getOrDefault(0L)
+        } ?: 0L
+        return TribeGift(
+            id = id,
+            tribeId = tribeId,
+            senderPlayerId = senderPlayerId,
+            recipientPlayerId = recipientPlayerId,
+            itemKey = itemKey,
+            quantity = quantity,
+            message = message,
+            claimed = claimed,
+            createdAtEpochMillis = createdMillis,
+        )
+    }
+}
+
+@Serializable
+data class SendTribeGiftParamsDto(
+    @SerialName("p_tribe_id") val tribeId: String,
+    @SerialName("p_recipient_id") val recipientId: String,
+    @SerialName("p_item_key") val itemKey: String,
+    @SerialName("p_quantity") val quantity: Long,
+    @SerialName("p_message") val message: String,
+)
+
+@Serializable
+data class ClaimTribeGiftParamsDto(
+    @SerialName("p_gift_id") val giftId: String,
 )
 
 fun List<PlayerInventoryRowDto>.toPlayerInventoryMap(): InventoryMap {

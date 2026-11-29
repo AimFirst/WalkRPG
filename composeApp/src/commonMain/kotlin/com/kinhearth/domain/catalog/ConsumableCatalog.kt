@@ -32,6 +32,30 @@ sealed class PetTreatItem(
     )
 }
 
+sealed class HealingPotionItem(
+    val id: String,
+    val displayName: String,
+    val description: String,
+    val healPercent: Int,
+    val tier: Int,
+) {
+    data object HealingDraught : HealingPotionItem(
+        id = "healing_draught",
+        displayName = "Healing Draught",
+        description = "Restores 45% Max HP automatically during Tier II+ monster encounters.",
+        healPercent = 45,
+        tier = 1,
+    )
+
+    data object GreaterElixir : HealingPotionItem(
+        id = "greater_elixir",
+        displayName = "Greater Hearth Elixir",
+        description = "Potent amber-herbal tonic restoring 75% Max HP in perilous high-tier combat.",
+        healPercent = 75,
+        tier = 2,
+    )
+}
+
 object ConsumableCatalog {
     val allTreats: List<PetTreatItem> = listOf(
         PetTreatItem.RawSunberry,
@@ -44,7 +68,18 @@ object ConsumableCatalog {
         PetTreatItem.AmberNectarTreat,
     )
 
+    val allPotions: List<HealingPotionItem> = listOf(
+        HealingPotionItem.HealingDraught,
+        HealingPotionItem.GreaterElixir,
+    )
+
     private val treatsById: Map<String, PetTreatItem> = allTreats.associateBy { it.id }
+    private val potionsById: Map<String, HealingPotionItem> = allPotions.associateBy { it.id }
 
     fun byId(id: String): PetTreatItem? = treatsById[id]
+
+    fun potionById(id: String): HealingPotionItem? = potionsById[id]
+
+    fun nextAvailablePotion(quantities: Map<String, Long>): HealingPotionItem? =
+        allPotions.firstOrNull { (quantities[it.id] ?: 0L) > 0L }
 }

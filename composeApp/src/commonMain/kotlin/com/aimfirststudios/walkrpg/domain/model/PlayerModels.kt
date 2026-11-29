@@ -15,6 +15,7 @@ data class Player(
     val xp: Long,
     val lastStepSyncEpochMillis: Long,
     val overdriveStepsRemaining: Int = 0,
+    val combatGambit: CombatGambit = CombatGambit.DEFAULT,
 )
 
 data class PlayerSkill(

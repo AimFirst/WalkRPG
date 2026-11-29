@@ -422,6 +422,14 @@ private fun RecipeCard(
                         color = KinhearthPalette.SunberryCoral,
                     )
                 }
+
+                is CraftRecipe.PotionRecipe -> {
+                    Text(
+                        text = "Auto-heals +${recipe.potion.healPercent}% Max HP in Tier II+ Combat (Tier ${recipe.potion.tier})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = KinhearthPalette.MossGreen,
+                    )
+                }
             }
 
             val costText = recipe.materialCosts.entries.joinToString(" • ") { (key, qty) ->

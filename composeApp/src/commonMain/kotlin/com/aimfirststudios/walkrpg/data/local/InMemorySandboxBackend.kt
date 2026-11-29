@@ -5,6 +5,7 @@ import com.aimfirststudios.walkrpg.domain.engine.PetProgression
 import com.aimfirststudios.walkrpg.domain.engine.StepResolutionResult
 import com.aimfirststudios.walkrpg.domain.engine.WorldMapGenerator
 import com.aimfirststudios.walkrpg.domain.model.BossChestReward
+import com.aimfirststudios.walkrpg.domain.model.CombatGambit
 import com.aimfirststudios.walkrpg.domain.model.CraftingJob
 import com.aimfirststudios.walkrpg.domain.model.EquippedItem
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
@@ -18,6 +19,7 @@ import com.aimfirststudios.walkrpg.domain.model.PetCustodyRole
 import com.aimfirststudios.walkrpg.domain.model.PetExpedition
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.Player
+import com.aimfirststudios.walkrpg.domain.model.PlayerHomestead
 import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkill
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
@@ -25,6 +27,8 @@ import com.aimfirststudios.walkrpg.domain.model.Tribe
 import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuilding
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
+import com.aimfirststudios.walkrpg.domain.model.TribeGift
+import com.aimfirststudios.walkrpg.domain.model.TribeMemberProfile
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberRole
 import com.aimfirststudios.walkrpg.domain.model.TribeMembership
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
@@ -68,10 +72,13 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
     private val expeditionsById = mutableMapOf<String, PetExpedition>()
     private val activityLogByTribe = mutableMapOf<String, MutableList<TribeActivityEvent>>()
     private val worldBossesByTribe = mutableMapOf<String, MutableList<TribeWorldBoss>>()
+    private val homesteadsByPlayerId = mutableMapOf<String, PlayerHomestead>()
+    private val giftsById = mutableMapOf<String, TribeGift>()
 
     private val activityStream = MutableSharedFlow<TribeActivityEvent>(extraBufferCapacity = 64)
     private val hexStream = MutableSharedFlow<ExploredHex>(extraBufferCapacity = 64)
     private val worldBossStream = MutableSharedFlow<TribeWorldBoss>(extraBufferCapacity = 64)
+    private val giftStream = MutableSharedFlow<TribeGift>(extraBufferCapacity = 64)
 
     private var nextIdCounter = 1
 
@@ -203,6 +210,28 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
             ?.take(40)
             .orEmpty()
         val activeWorldBoss = ensureActiveWorldBoss(activeTribe.id, exploredHexes)
+        val tribeMemberRows = memberships.filter { it.tribeId == activeTribe.id }
+        val playersById = playersByUserId.values.associateBy { it.id }
+        val tribeMembers = tribeMemberRows.map { member ->
+            val memberPlayer = playersById[member.playerId]
+            val homestead = homesteadsByPlayerId[member.playerId]
+                ?: PlayerHomestead(playerId = member.playerId, cabinTier = 1)
+            TribeMemberProfile(
+                playerId = member.playerId,
+                displayName = memberPlayer?.displayName ?: "Trailblazer",
+                level = memberPlayer?.level ?: 1,
+                role = member.role,
+                contributedScoutingSteps = member.contributedScoutingSteps,
+                homestead = homestead,
+            )
+        }
+        val playerHomestead = homesteadsByPlayerId[player.id]
+            ?: PlayerHomestead(playerId = player.id, cabinTier = 1)
+        val tribeGifts = giftsById.values
+            .filter { it.tribeId == activeTribe.id }
+            .sortedByDescending { it.createdAtEpochMillis }
+        val incomingGifts = tribeGifts.filter { it.recipientPlayerId == player.id && !it.claimed }
+        val sentGifts = tribeGifts.filter { it.senderPlayerId == player.id }
 
         return KinhearthSnapshot(
             player = player,
@@ -221,6 +250,10 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
             activeExpeditions = activeExpeditions,
             tribeActivityFeed = activityFeed,
             activeWorldBoss = activeWorldBoss,
+            tribeMembers = tribeMembers,
+            playerHomestead = playerHomestead,
+            incomingGifts = incomingGifts,
+            sentGifts = sentGifts,
         )
     }
 
@@ -345,6 +378,9 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         val personalMap = playerInventories.getOrPut(player.id) { mutableMapOf() }
         result.resourceDrops.forEach { (key, delta) ->
             personalMap[key.dbKey] = (personalMap[key.dbKey] ?: 0L) + delta
+        }
+        result.potionsConsumed.forEach { (potionId, consumed) ->
+            personalMap[potionId] = ((personalMap[potionId] ?: 0L) - consumed).coerceAtLeast(0L)
         }
 
         val index = memberships.indexOfFirst { it.tribeId == tribeId && it.playerId == player.id }
@@ -863,6 +899,164 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         val existing = expeditionsById[expeditionId] ?: return
         expeditionsById[expeditionId] = existing.copy(
             finishesAtEpochMillis = minOf(existing.finishesAtEpochMillis, nowEpochMillis),
+        )
+    }
+
+    override suspend fun updateCombatGambit(
+        playerId: String,
+        gambit: CombatGambit,
+    ) {
+        val existing = playersByUserId.values.firstOrNull { it.id == playerId } ?: return
+        playersByUserId[existing.userId] = existing.copy(combatGambit = gambit.sanitized())
+    }
+
+    @OptIn(ExperimentalTime::class)
+    override suspend fun upsertPlayerHomestead(
+        homestead: PlayerHomestead,
+        updatedPersonalInventory: InventoryMap?,
+        spentItemKeys: Set<ItemKey>,
+    ): PlayerHomestead {
+        if (updatedPersonalInventory != null && spentItemKeys.isNotEmpty()) {
+            val personalMap = playerInventories.getOrPut(homestead.playerId) { mutableMapOf() }
+            spentItemKeys.forEach { key ->
+                personalMap[key.dbKey] = updatedPersonalInventory.quantityOf(key)
+            }
+        }
+        val normalized = homestead.copy(
+            cabinTier = homestead.cabinTier.coerceIn(1, 5),
+            placedTrophies = homestead.placedTrophies.distinct(),
+            updatedAtEpochMillis = Clock.System.now().toEpochMilliseconds(),
+        )
+        homesteadsByPlayerId[homestead.playerId] = normalized
+        return normalized
+    }
+
+    @OptIn(ExperimentalTime::class)
+    override suspend fun sendTribeGift(
+        tribeId: String,
+        recipientPlayerId: String,
+        itemKey: String,
+        quantity: Long,
+        message: String,
+    ): TribeGift {
+        val activeUser = _sessionState.value as? AuthSessionState.Authenticated
+            ?: error("Not authenticated")
+        val sender = playersByUserId[activeUser.userId] ?: error("Player profile missing")
+        val cleanItemKey = itemKey.trim()
+        require(quantity > 0L) { "Gift quantity must be positive." }
+        require(cleanItemKey.isNotBlank() && cleanItemKey != ItemKey.SCOUTING_POINTS.dbKey) {
+            "Invalid item for gifting."
+        }
+        require(recipientPlayerId.isNotBlank() && recipientPlayerId != sender.id) {
+            "Select another tribe member as the gift recipient."
+        }
+        require(memberships.any { it.tribeId == tribeId && it.playerId == sender.id }) {
+            "Not a member of this tribe."
+        }
+        require(memberships.any { it.tribeId == tribeId && it.playerId == recipientPlayerId }) {
+            "Recipient is not a member of this tribe."
+        }
+
+        val personalMap = playerInventories.getOrPut(sender.id) { mutableMapOf() }
+        val haveQty = personalMap[cleanItemKey] ?: 0L
+        require(haveQty >= quantity) { "Insufficient personal inventory for $cleanItemKey." }
+        val remaining = haveQty - quantity
+        personalMap[cleanItemKey] = remaining
+        if (remaining == 0L) {
+            val equippedSlot = playerEquipmentByPlayerId[sender.id]
+                ?.entries
+                ?.firstOrNull { it.value.itemKey == cleanItemKey }
+                ?.key
+            if (equippedSlot != null) {
+                playerEquipmentByPlayerId[sender.id]?.remove(equippedSlot)
+            }
+        }
+
+        val gift = TribeGift(
+            id = "gift-${nextIdCounter++}",
+            tribeId = tribeId,
+            senderPlayerId = sender.id,
+            recipientPlayerId = recipientPlayerId,
+            itemKey = cleanItemKey,
+            quantity = quantity,
+            message = message.trim().take(160),
+            claimed = false,
+            createdAtEpochMillis = Clock.System.now().toEpochMilliseconds(),
+        )
+        giftsById[gift.id] = gift
+        giftStream.tryEmit(gift)
+
+        val recipientName = playersByUserId.values.firstOrNull { it.id == recipientPlayerId }?.displayName ?: "a tribe mate"
+        val cleanLabel = cleanItemKey.replace('_', ' ')
+        logTribeActivity(
+            tribeId = tribeId,
+            actorPlayerId = sender.id,
+            eventType = "gift_sent",
+            summary = "${sender.displayName} sent a wrapped gift (${quantity}x $cleanLabel) to $recipientName!",
+        )
+        return gift
+    }
+
+    override suspend fun claimTribeGift(giftId: String): TribeGift {
+        val activeUser = _sessionState.value as? AuthSessionState.Authenticated
+            ?: error("Not authenticated")
+        val recipient = playersByUserId[activeUser.userId] ?: error("Player profile missing")
+        val existing = giftsById[giftId] ?: error("Gift not found.")
+        require(existing.recipientPlayerId == recipient.id) { "Only the recipient can claim this gift." }
+        require(!existing.claimed) { "Gift has already been claimed." }
+        require(memberships.any { it.tribeId == existing.tribeId && it.playerId == recipient.id }) {
+            "Not a member of this tribe."
+        }
+
+        val claimed = existing.copy(claimed = true)
+        giftsById[giftId] = claimed
+        val recipientInv = playerInventories.getOrPut(recipient.id) { mutableMapOf() }
+        recipientInv[claimed.itemKey] = (recipientInv[claimed.itemKey] ?: 0L) + claimed.quantity
+        return claimed
+    }
+
+    override fun observeTribeGifts(tribeId: String, recipientPlayerId: String): Flow<TribeGift> =
+        giftStream.filter { it.tribeId == tribeId && it.recipientPlayerId == recipientPlayerId && !it.claimed }
+
+    @OptIn(ExperimentalTime::class)
+    override suspend fun addSandboxTribeMember(
+        tribeId: String,
+        displayName: String,
+    ): TribeMemberProfile {
+        val cleanName = displayName.trim().ifBlank { "Willow" }
+        val userId = "sandbox-demo-${cleanName.lowercase().replace(" ", "-")}-${nextIdCounter}"
+        val demoPlayer = Player(
+            id = "player-${nextIdCounter++}",
+            userId = userId,
+            displayName = cleanName,
+            level = 3,
+            xp = 420L,
+            lastStepSyncEpochMillis = Clock.System.now().toEpochMilliseconds(),
+        )
+        playersByUserId[userId] = demoPlayer
+        ensureDefaultSkills(demoPlayer.id)
+        memberships.add(
+            TribeMembership(
+                tribeId = tribeId,
+                playerId = demoPlayer.id,
+                role = TribeMemberRole.MEMBER,
+                contributedScoutingSteps = 1_250L,
+            )
+        )
+        val demoHomestead = PlayerHomestead(
+            playerId = demoPlayer.id,
+            cabinTier = 2,
+            placedTrophies = listOf("master_forager_wreath", "frontier_trailblazer_compass"),
+            updatedAtEpochMillis = Clock.System.now().toEpochMilliseconds(),
+        )
+        homesteadsByPlayerId[demoPlayer.id] = demoHomestead
+        return TribeMemberProfile(
+            playerId = demoPlayer.id,
+            displayName = demoPlayer.displayName,
+            level = demoPlayer.level,
+            role = TribeMemberRole.MEMBER,
+            contributedScoutingSteps = 1_250L,
+            homestead = demoHomestead,
         )
     }
 }

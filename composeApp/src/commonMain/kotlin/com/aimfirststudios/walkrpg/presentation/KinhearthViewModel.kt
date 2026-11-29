@@ -12,14 +12,17 @@ import com.aimfirststudios.walkrpg.domain.engine.LevelProgression
 import com.aimfirststudios.walkrpg.domain.engine.PetProgression
 import com.aimfirststudios.walkrpg.domain.engine.PlayerStatsCalculator
 import com.aimfirststudios.walkrpg.domain.engine.StepResolver
+import com.aimfirststudios.walkrpg.domain.model.CombatGambit
 import com.aimfirststudios.walkrpg.domain.model.ExpeditionDuration
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
 import com.aimfirststudios.walkrpg.domain.model.FrontierHexPreview
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
 import com.aimfirststudios.walkrpg.domain.model.HexCoordinate
+import com.aimfirststudios.walkrpg.domain.model.ItemDisplayResolver
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.PetCustodyRole
 import com.aimfirststudios.walkrpg.domain.model.PetStage
+import com.aimfirststudios.walkrpg.domain.model.PlayerHomestead
 import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.StarterZone
@@ -43,6 +46,7 @@ import com.kinhearth.domain.catalog.ConsumableCatalog
 import com.kinhearth.domain.catalog.CraftingCalculator
 import com.kinhearth.domain.catalog.EquipmentCatalog
 import com.kinhearth.domain.catalog.EquipmentSlot
+import com.kinhearth.domain.catalog.HomesteadCatalog
 import com.kinhearth.domain.catalog.PetFusionCatalog
 import com.kinhearth.domain.catalog.PetFusionValidation
 import com.kinhearth.domain.catalog.PetSpeciesCatalog
@@ -112,8 +116,10 @@ class KinhearthViewModel(
     private var realtimeActivityJob: Job? = null
     private var realtimeHexJob: Job? = null
     private var realtimeWorldBossJob: Job? = null
+    private var realtimeGiftJob: Job? = null
     private var observedTribeId: String? = null
     private var pendingDisplayName: String = ""
+    private var walkReportSequence: Long = 0L
 
     init {
         observeDebugSteps()
@@ -209,6 +215,10 @@ class KinhearthViewModel(
                                 activeExpeditions = emptyList(),
                                 tribeActivityFeed = emptyList(),
                                 activeWorldBoss = null,
+                                tribeMembers = emptyList(),
+                                playerHomestead = null,
+                                incomingGifts = emptyList(),
+                                sentGifts = emptyList(),
                                 isRealtimeConnected = false,
                             )
                         }
@@ -473,6 +483,7 @@ class KinhearthViewModel(
                 tribeBuildings = state.tribeBuildings,
                 activePartnerPet = state.activePartnerPet,
                 workoutMinutes = workoutMinutes,
+                personalInventory = state.personalInventory,
             )
 
             try {
@@ -619,9 +630,12 @@ class KinhearthViewModel(
                     "Logged ${workoutMinutes}m workout: +${resolution.overdriveStepsGranted} Overdrive Steps (2x XP & +25% Rare)!"
             }
 
+            val potionsConsumedTotal = resolution.potionsConsumed.values.sum().toInt()
+            walkReportSequence += 1L
             _uiState.update { current ->
                 current.copy(
                     lastWalkReport = WalkReport(
+                        reportId = walkReportSequence,
                         zoneName = targetHex.displayTitle,
                         stepsWalked = resolution.stepsProcessed,
                         actionsResolved = resolution.actionsResolved,
@@ -638,6 +652,10 @@ class KinhearthViewModel(
                         bonusEggDiscovered = discoveredEggSpeciesName != null,
                         worldBossDamageDealt = bossDamageDealt,
                         worldBossDefeated = bossDefeatedNow,
+                        potionsConsumedCount = potionsConsumedTotal,
+                        defeatPenaltiesTriggered = resolution.defeatPenaltiesTriggered,
+                        defeatPenaltiesAvoided = resolution.defeatPenaltiesAvoided,
+                        elementalRuneActivations = resolution.elementalRuneActivations,
                     ),
                     companionReaction = reaction,
                     companionReactionCount = current.companionReactionCount + 1,
@@ -1248,6 +1266,194 @@ class KinhearthViewModel(
         }
     }
 
+    fun updateCombatGambit(gambit: CombatGambit) {
+        val state = _uiState.value
+        val player = state.player ?: return
+        val sanitized = gambit.sanitized()
+        runGuarded {
+            activeGameRepository.updateCombatGambit(playerId = player.id, gambit = sanitized)
+            refreshSnapshot(preferredTribeId = state.activeTribe?.id)
+            _uiState.update {
+                it.copy(
+                    statusMessage = "Saved Combat Tactics (Heal <= ${sanitized.healThresholdPercent}%, Auto-Potion: ${if (sanitized.autoDrinkPotion) "On" else "Off"}).",
+                )
+            }
+        }
+    }
+
+    fun upgradePlayerHomestead() {
+        val state = _uiState.value
+        val player = state.player ?: return
+        val tribe = state.activeTribe ?: return
+        val current = state.playerHomestead ?: PlayerHomestead(playerId = player.id, cabinTier = 1)
+        val upgradeCosts = HomesteadCatalog.upgradeCost(current.cabinTier)
+        if (upgradeCosts == null) {
+            _uiState.update {
+                it.copy(errorMessage = "Your Homestead is already at maximum tier (${HomesteadCatalog.MAX_CABIN_TIER}).")
+            }
+            return
+        }
+        if (!state.personalInventory.canAfford(upgradeCosts)) {
+            val needed = upgradeCosts.entries.joinToString(", ") { (k, qty) -> "$qty ${k.displayName}" }
+            _uiState.update {
+                it.copy(errorMessage = "Need $needed in your personal pack to upgrade your cabin.")
+            }
+            return
+        }
+
+        val updatedInventory = upgradeCosts.entries.fold(state.personalInventory) { inv, (key, cost) ->
+            inv.withDelta(key, -cost)
+        }
+        val nextTier = current.cabinTier + 1
+        val nextTierInfo = HomesteadCatalog.tierInfo(nextTier)
+
+        runGuarded {
+            activeGameRepository.upsertPlayerHomestead(
+                homestead = current.copy(cabinTier = nextTier),
+                updatedPersonalInventory = updatedInventory,
+                spentItemKeys = upgradeCosts.keys,
+            )
+            runCatching {
+                activeGameRepository.logTribeActivity(
+                    tribeId = tribe.id,
+                    actorPlayerId = player.id,
+                    eventType = "homestead_upgraded",
+                    summary = "${player.displayName} upgraded their Homestead to Tier $nextTier (${nextTierInfo.title})!",
+                )
+            }
+            refreshSnapshot(preferredTribeId = tribe.id)
+            _uiState.update {
+                it.copy(statusMessage = "Upgraded Homestead to ${nextTierInfo.title} (Tier $nextTier)!")
+            }
+        }
+    }
+
+    fun toggleHomesteadTrophy(trophyKey: String) {
+        val state = _uiState.value
+        val player = state.player ?: return
+        val tribe = state.activeTribe ?: return
+        val trophy = HomesteadCatalog.trophyByKey(trophyKey) ?: return
+        val current = state.playerHomestead ?: PlayerHomestead(playerId = player.id, cabinTier = 1)
+        val unlockedKeys = HomesteadCatalog.unlockedTrophyKeys(
+            player = player,
+            skills = state.playerSkills,
+            loadout = state.playerLoadout,
+            membership = state.activeMembership,
+            tribePets = state.tribePets,
+            exploredHexes = state.exploredHexes,
+            activeWorldBoss = state.activeWorldBoss,
+            activityFeed = state.tribeActivityFeed,
+        )
+        if (trophyKey !in unlockedKeys) {
+            _uiState.update {
+                it.copy(errorMessage = "Unlock '${trophy.displayName}' first: ${trophy.unlockRequirement}")
+            }
+            return
+        }
+
+        val maxSlots = HomesteadCatalog.maxTrophiesForTier(current.cabinTier)
+        val alreadyPlaced = trophyKey in current.placedTrophies
+        if (!alreadyPlaced && current.placedTrophies.size >= maxSlots) {
+            _uiState.update {
+                it.copy(errorMessage = "All $maxSlots trophy pedestals are full. Upgrade your cabin or remove a trophy first.")
+            }
+            return
+        }
+
+        val updatedTrophies = if (alreadyPlaced) {
+            current.placedTrophies - trophyKey
+        } else {
+            current.placedTrophies + trophyKey
+        }
+
+        runGuarded {
+            activeGameRepository.upsertPlayerHomestead(
+                homestead = current.copy(placedTrophies = updatedTrophies),
+            )
+            refreshSnapshot(preferredTribeId = tribe.id)
+            _uiState.update {
+                it.copy(
+                    statusMessage = if (alreadyPlaced) {
+                        "Stored ${trophy.displayName} away."
+                    } else {
+                        "Placed ${trophy.displayName} in your Homestead!"
+                    },
+                )
+            }
+        }
+    }
+
+    fun sendTribeGift(
+        recipientPlayerId: String,
+        itemKey: String,
+        quantity: Long,
+        message: String,
+    ) {
+        val state = _uiState.value
+        val player = state.player ?: return
+        val tribe = state.activeTribe ?: return
+        if (recipientPlayerId.isBlank() || recipientPlayerId == player.id) {
+            _uiState.update { it.copy(errorMessage = "Choose a fellow Tribe member to receive your gift.") }
+            return
+        }
+        if (quantity <= 0L) {
+            _uiState.update { it.copy(errorMessage = "Gift quantity must be at least 1.") }
+            return
+        }
+        val owned = state.personalInventory.quantityOf(itemKey)
+        if (owned < quantity) {
+            val info = ItemDisplayResolver.resolve(itemKey)
+            _uiState.update {
+                it.copy(errorMessage = "You only have $owned ${info.displayName} in your pack.")
+            }
+            return
+        }
+
+        runGuarded {
+            activeGameRepository.sendTribeGift(
+                tribeId = tribe.id,
+                recipientPlayerId = recipientPlayerId,
+                itemKey = itemKey,
+                quantity = quantity,
+                message = message,
+            )
+            refreshSnapshot(preferredTribeId = tribe.id)
+            val info = ItemDisplayResolver.resolve(itemKey)
+            val recipientName = state.tribeMembers.firstOrNull { it.playerId == recipientPlayerId }?.displayName ?: "Tribe mate"
+            _uiState.update {
+                it.copy(statusMessage = "Wrapped and mailed ${quantity}x ${info.displayName} to $recipientName!")
+            }
+        }
+    }
+
+    fun claimTribeGift(giftId: String) {
+        val state = _uiState.value
+        val tribe = state.activeTribe ?: return
+        runGuarded {
+            val claimed = activeGameRepository.claimTribeGift(giftId)
+            refreshSnapshot(preferredTribeId = tribe.id)
+            val info = ItemDisplayResolver.resolve(claimed.itemKey)
+            _uiState.update {
+                it.copy(statusMessage = "Claimed ${claimed.quantity}x ${info.displayName} from your Tribe Mailbox!")
+            }
+        }
+    }
+
+    fun addSandboxFamilyNeighbor(name: String = "Willow") {
+        val state = _uiState.value
+        if (!state.isLocalSandboxMode) return
+        val tribe = state.activeTribe ?: return
+        runGuarded {
+            val created = activeGameRepository.addSandboxTribeMember(tribe.id, name)
+            refreshSnapshot(preferredTribeId = tribe.id)
+            if (created != null) {
+                _uiState.update {
+                    it.copy(statusMessage = "Added sandbox family neighbor '${created.displayName}' to ${tribe.name}!")
+                }
+            }
+        }
+    }
+
     fun dismissMessages() {
         _uiState.update { it.copy(statusMessage = null, errorMessage = null) }
     }
@@ -1321,12 +1527,16 @@ class KinhearthViewModel(
                 activeExpeditions = snapshot.activeExpeditions,
                 tribeActivityFeed = snapshot.tribeActivityFeed,
                 activeWorldBoss = snapshot.activeWorldBoss,
+                tribeMembers = snapshot.tribeMembers,
+                playerHomestead = snapshot.playerHomestead,
+                incomingGifts = snapshot.incomingGifts,
+                sentGifts = snapshot.sentGifts,
             )
         }
 
         val activeTribeId = snapshot.activeTribe?.id
         if (activeTribeId != null) {
-            ensureRealtimeSubscriptions(activeTribeId)
+            ensureRealtimeSubscriptions(activeTribeId, snapshot.player.id)
         } else {
             stopRealtimeSubscriptions()
         }
@@ -1352,7 +1562,7 @@ class KinhearthViewModel(
         )
     }
 
-    private fun ensureRealtimeSubscriptions(tribeId: String) {
+    private fun ensureRealtimeSubscriptions(tribeId: String, playerId: String) {
         if (observedTribeId == tribeId && realtimeActivityJob?.isActive == true) {
             return
         }
@@ -1404,15 +1614,33 @@ class KinhearthViewModel(
                     }
                 }
         }
+
+        realtimeGiftJob = viewModelScope.launch {
+            activeGameRepository.observeTribeGifts(tribeId, playerId)
+                .catch { /* Keep snapshot mailbox if stream closes */ }
+                .collect { newGift ->
+                    _uiState.update { current ->
+                        if (current.incomingGifts.any { it.id == newGift.id }) {
+                            current
+                        } else {
+                            current.copy(
+                                incomingGifts = listOf(newGift) + current.incomingGifts,
+                            )
+                        }
+                    }
+                }
+        }
     }
 
     private fun stopRealtimeSubscriptions() {
         realtimeActivityJob?.cancel()
         realtimeHexJob?.cancel()
         realtimeWorldBossJob?.cancel()
+        realtimeGiftJob?.cancel()
         realtimeActivityJob = null
         realtimeHexJob = null
         realtimeWorldBossJob = null
+        realtimeGiftJob = null
         observedTribeId = null
     }
 

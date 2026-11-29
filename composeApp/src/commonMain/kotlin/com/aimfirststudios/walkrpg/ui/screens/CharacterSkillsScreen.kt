@@ -35,11 +35,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aimfirststudios.walkrpg.domain.engine.PlayerStatsCalculator
+import com.aimfirststudios.walkrpg.domain.model.CombatGambit
+import com.aimfirststudios.walkrpg.domain.model.ExploredHex
 import com.aimfirststudios.walkrpg.domain.model.InventoryMap
+import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.Player
 import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
+import com.aimfirststudios.walkrpg.domain.model.TribeMemberProfile
+import com.aimfirststudios.walkrpg.ui.components.CombatTacticsCard
+import com.aimfirststudios.walkrpg.ui.components.SendGiftBottomSheet
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.catalog.EquipmentCatalog
 import com.kinhearth.domain.catalog.EquipmentItem
@@ -56,12 +62,18 @@ fun CharacterSkillsScreen(
     playerLoadout: PlayerLoadout,
     tribeBuildings: TribeBuildingsMap,
     personalInventory: InventoryMap,
+    exploredHexes: List<ExploredHex> = emptyList(),
+    activePartnerPet: Pet? = null,
+    tribeMembers: List<TribeMemberProfile> = emptyList(),
     isBusy: Boolean,
     onEquipItem: (String) -> Unit,
     onUnequipSlot: (EquipmentSlot) -> Unit,
+    onUpdateCombatGambit: (CombatGambit) -> Unit = {},
+    onSendGift: (String, String, Long, String) -> Unit = { _, _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     var selectedSlotForSwap by remember { mutableStateOf<EquipmentSlot?>(null) }
+    var showSendGiftSheet by remember { mutableStateOf(false) }
 
     val stats = PlayerStatsCalculator.compute(
         player = player,
@@ -162,16 +174,32 @@ fun CharacterSkillsScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = "Equipment Loadout",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = "Tap any slot to compare stat trade-offs and swap gear crafted in the Forge.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = KinhearthPalette.MutedSage,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Equipment Loadout",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "Tap any slot to compare stat trade-offs and swap gear crafted in the Forge.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = KinhearthPalette.MutedSage,
+                        )
+                    }
+                    if (tribeMembers.any { it.playerId != player.id }) {
+                        OutlinedButton(
+                            onClick = { showSendGiftSheet = true },
+                            enabled = !isBusy,
+                        ) {
+                            Text("🎁 Send Gift")
+                        }
+                    }
+                }
 
                 EquipmentSlot.entries.forEach { slot ->
                     val equippedItem = playerLoadout.itemIn(slot)
@@ -185,6 +213,17 @@ fun CharacterSkillsScreen(
                 }
             }
         }
+
+        // Tactical Combat Gambits & Win-Rate Simulator
+        CombatTacticsCard(
+            savedGambit = player.combatGambit,
+            effectiveStats = stats,
+            personalInventory = personalInventory,
+            activePartnerPet = activePartnerPet,
+            exploredHexes = exploredHexes,
+            isBusy = isBusy,
+            onSaveGambit = onUpdateCombatGambit,
+        )
 
         // 6 Usage-Based Skills
         Card(
@@ -244,6 +283,17 @@ fun CharacterSkillsScreen(
                 selectedSlotForSwap = null
             },
             onDismiss = { selectedSlotForSwap = null },
+        )
+    }
+
+    if (showSendGiftSheet) {
+        SendGiftBottomSheet(
+            currentPlayerId = player.id,
+            tribeMembers = tribeMembers,
+            personalInventory = personalInventory,
+            isBusy = isBusy,
+            onSendGift = onSendGift,
+            onDismiss = { showSendGiftSheet = false },
         )
     }
 }

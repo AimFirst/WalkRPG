@@ -1,6 +1,7 @@
 package com.aimfirststudios.walkrpg.data.supabase
 
 import com.aimfirststudios.walkrpg.data.dto.ClaimBossRewardParamsDto
+import com.aimfirststudios.walkrpg.data.dto.ClaimTribeGiftParamsDto
 import com.aimfirststudios.walkrpg.data.dto.CraftingJobClaimUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.CraftingJobDto
 import com.aimfirststudios.walkrpg.data.dto.CraftingJobInsertDto
@@ -20,20 +21,25 @@ import com.aimfirststudios.walkrpg.data.dto.PetExpeditionInsertDto
 import com.aimfirststudios.walkrpg.data.dto.PetInsertDto
 import com.aimfirststudios.walkrpg.data.dto.PetProgressUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.PetRenameUpdateDto
+import com.aimfirststudios.walkrpg.data.dto.PlayerCombatGambitUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerEquipmentDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerEquipmentUpsertDto
+import com.aimfirststudios.walkrpg.data.dto.PlayerHomesteadDto
+import com.aimfirststudios.walkrpg.data.dto.PlayerHomesteadUpsertDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerInsertDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerInventoryRowDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerSkillDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerStepSyncUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerXpUpdateDto
+import com.aimfirststudios.walkrpg.data.dto.SendTribeGiftParamsDto
 import com.aimfirststudios.walkrpg.data.dto.SetActivePartnerPetParamsDto
 import com.aimfirststudios.walkrpg.data.dto.TribeActivityLogDto
 import com.aimfirststudios.walkrpg.data.dto.TribeActivityLogInsertDto
 import com.aimfirststudios.walkrpg.data.dto.TribeBuildingDto
 import com.aimfirststudios.walkrpg.data.dto.TribeBuildingUpsertDto
 import com.aimfirststudios.walkrpg.data.dto.TribeDto
+import com.aimfirststudios.walkrpg.data.dto.TribeGiftDto
 import com.aimfirststudios.walkrpg.data.dto.TribeInsertDto
 import com.aimfirststudios.walkrpg.data.dto.TribeInventoryRowDto
 import com.aimfirststudios.walkrpg.data.dto.TribeMemberDto
@@ -52,6 +58,7 @@ import com.aimfirststudios.walkrpg.domain.engine.PetProgression
 import com.aimfirststudios.walkrpg.domain.engine.StepResolutionResult
 import com.aimfirststudios.walkrpg.domain.engine.WorldMapGenerator
 import com.aimfirststudios.walkrpg.domain.model.BossChestReward
+import com.aimfirststudios.walkrpg.domain.model.CombatGambit
 import com.aimfirststudios.walkrpg.domain.model.CraftingJob
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
@@ -64,11 +71,14 @@ import com.aimfirststudios.walkrpg.domain.model.PetCustodyRole
 import com.aimfirststudios.walkrpg.domain.model.PetExpedition
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.Player
+import com.aimfirststudios.walkrpg.domain.model.PlayerHomestead
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkill
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.Tribe
 import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
+import com.aimfirststudios.walkrpg.domain.model.TribeGift
+import com.aimfirststudios.walkrpg.domain.model.TribeMemberProfile
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberRole
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
 import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
@@ -355,6 +365,74 @@ class SupabaseKinhearthRepository(
             exploredHexes = exploredHexes,
         )
 
+        val tribeMemberRows = supabase.from("tribe_members")
+            .select {
+                filter {
+                    eq("tribe_id", activeTribe.id)
+                }
+            }
+            .decodeList<TribeMemberDto>()
+            .map { it.toDomain() }
+
+        val memberIds = tribeMemberRows.map { it.playerId }.distinct()
+        val memberPlayersById = if (memberIds.isEmpty()) {
+            emptyMap()
+        } else {
+            supabase.from("players")
+                .select {
+                    filter {
+                        isIn("id", memberIds)
+                    }
+                }
+                .decodeList<PlayerDto>()
+                .map { it.toDomain() }
+                .associateBy { it.id }
+        }
+
+        val homesteadsByPlayerId = if (memberIds.isEmpty()) {
+            emptyMap()
+        } else {
+            supabase.from("player_homesteads")
+                .select {
+                    filter {
+                        isIn("player_id", memberIds)
+                    }
+                }
+                .decodeList<PlayerHomesteadDto>()
+                .map { it.toDomain() }
+                .associateBy { it.playerId }
+        }
+
+        val tribeMembers = tribeMemberRows.map { member ->
+            val memberPlayer = memberPlayersById[member.playerId]
+            val homestead = homesteadsByPlayerId[member.playerId]
+                ?: PlayerHomestead(playerId = member.playerId, cabinTier = 1)
+            TribeMemberProfile(
+                playerId = member.playerId,
+                displayName = memberPlayer?.displayName ?: "Trailblazer",
+                level = memberPlayer?.level ?: 1,
+                role = member.role,
+                contributedScoutingSteps = member.contributedScoutingSteps,
+                homestead = homestead,
+            )
+        }
+        val playerHomestead = homesteadsByPlayerId[player.id]
+            ?: PlayerHomestead(playerId = player.id, cabinTier = 1)
+
+        val tribeGifts = supabase.from("tribe_gifts")
+            .select {
+                filter {
+                    eq("tribe_id", activeTribe.id)
+                }
+                order("created_at", Order.DESCENDING)
+                limit(50)
+            }
+            .decodeList<TribeGiftDto>()
+            .map { it.toDomain() }
+
+        val incomingGifts = tribeGifts.filter { it.recipientPlayerId == player.id && !it.claimed }
+        val sentGifts = tribeGifts.filter { it.senderPlayerId == player.id }
+
         return KinhearthSnapshot(
             player = player,
             playerSkills = playerSkills,
@@ -372,6 +450,10 @@ class SupabaseKinhearthRepository(
             activeExpeditions = activeExpeditions,
             tribeActivityFeed = tribeActivityFeed,
             activeWorldBoss = activeWorldBoss,
+            tribeMembers = tribeMembers,
+            playerHomestead = playerHomestead,
+            incomingGifts = incomingGifts,
+            sentGifts = sentGifts,
         )
     }
 
@@ -633,12 +715,19 @@ class SupabaseKinhearthRepository(
                 }
         }
 
-        if (result.resourceDrops.isNotEmpty()) {
-            val rowsToUpsert = result.resourceDrops.map { (itemKey, delta) ->
+        if (result.resourceDrops.isNotEmpty() || result.potionsConsumed.isNotEmpty()) {
+            val inventoryAfterDrops = result.resourceDrops.entries.fold(currentPersonalInventory) { inv, (itemKey, delta) ->
+                inv.withDelta(itemKey, delta)
+            }
+            val inventoryAfterPotions = result.potionsConsumed.entries.fold(inventoryAfterDrops) { inv, (potionId, consumed) ->
+                inv.withDelta(potionId, -consumed)
+            }
+            val changedKeys = result.resourceDrops.keys.map { it.dbKey } + result.potionsConsumed.keys
+            val rowsToUpsert = changedKeys.distinct().map { itemKey ->
                 PlayerInventoryRowDto(
                     playerId = player.id,
-                    itemKey = itemKey.dbKey,
-                    quantity = currentPersonalInventory.quantityOf(itemKey) + delta,
+                    itemKey = itemKey,
+                    quantity = inventoryAfterPotions.quantityOf(itemKey),
                 )
             }
             supabase.from("player_inventory")
@@ -1303,6 +1392,108 @@ class SupabaseKinhearthRepository(
                 if (decoded != null) {
                     trySend(decoded)
                 }
+            }
+            .launchIn(this)
+
+        launch {
+            runCatching { channel.subscribe() }
+        }
+
+        awaitClose {
+            collectorJob.cancel()
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+                runCatching {
+                    channel.unsubscribe()
+                    supabase.realtime.removeChannel(channel)
+                }
+            }
+        }
+    }
+
+    override suspend fun updateCombatGambit(
+        playerId: String,
+        gambit: CombatGambit,
+    ) {
+        supabase.from("players")
+            .update(PlayerCombatGambitUpdateDto(combatGambit = gambit.sanitized())) {
+                filter {
+                    eq("id", playerId)
+                }
+            }
+    }
+
+    @OptIn(ExperimentalTime::class)
+    override suspend fun upsertPlayerHomestead(
+        homestead: PlayerHomestead,
+        updatedPersonalInventory: InventoryMap?,
+        spentItemKeys: Set<ItemKey>,
+    ): PlayerHomestead {
+        if (updatedPersonalInventory != null && spentItemKeys.isNotEmpty()) {
+            val spentRows = spentItemKeys.map { key ->
+                PlayerInventoryRowDto(
+                    playerId = homestead.playerId,
+                    itemKey = key.dbKey,
+                    quantity = updatedPersonalInventory.quantityOf(key),
+                )
+            }
+            supabase.from("player_inventory")
+                .upsert(spentRows) {
+                    onConflict = "player_id,item_key"
+                }
+        }
+
+        val nowIso = Clock.System.now().toString()
+        return supabase.from("player_homesteads")
+            .upsert(
+                PlayerHomesteadUpsertDto(
+                    playerId = homestead.playerId,
+                    cabinTier = homestead.cabinTier.coerceIn(1, 5),
+                    placedTrophies = homestead.placedTrophies.distinct(),
+                    updatedAt = nowIso,
+                )
+            ) {
+                onConflict = "player_id"
+                select()
+            }
+            .decodeSingle<PlayerHomesteadDto>()
+            .toDomain()
+    }
+
+    override suspend fun sendTribeGift(
+        tribeId: String,
+        recipientPlayerId: String,
+        itemKey: String,
+        quantity: Long,
+        message: String,
+    ): TribeGift = supabase.postgrest.rpc(
+        function = "send_tribe_gift",
+        parameters = SendTribeGiftParamsDto(
+            tribeId = tribeId,
+            recipientId = recipientPlayerId,
+            itemKey = itemKey,
+            quantity = quantity,
+            message = message,
+        ),
+    ).decodeAs<TribeGiftDto>().toDomain()
+
+    override suspend fun claimTribeGift(giftId: String): TribeGift =
+        supabase.postgrest.rpc(
+            function = "claim_tribe_gift",
+            parameters = ClaimTribeGiftParamsDto(giftId = giftId),
+        ).decodeAs<TribeGiftDto>().toDomain()
+
+    override fun observeTribeGifts(tribeId: String, recipientPlayerId: String): Flow<TribeGift> = callbackFlow {
+        val channel = supabase.channel("tribe-gifts-$tribeId-$recipientPlayerId")
+        val insertFlow = channel.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
+            table = "tribe_gifts"
+            filter("tribe_id", FilterOperator.EQ, tribeId)
+        }
+        val collectorJob = insertFlow
+            .onEach { action ->
+                runCatching { action.decodeRecord<TribeGiftDto>().toDomain() }
+                    .getOrNull()
+                    ?.takeIf { it.recipientPlayerId == recipientPlayerId && !it.claimed }
+                    ?.let { trySend(it) }
             }
             .launchIn(this)
 

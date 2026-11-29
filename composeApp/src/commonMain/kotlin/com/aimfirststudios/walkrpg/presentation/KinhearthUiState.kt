@@ -10,12 +10,15 @@ import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetExpedition
 import com.aimfirststudios.walkrpg.domain.model.Player
+import com.aimfirststudios.walkrpg.domain.model.PlayerHomestead
 import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.StarterZone
 import com.aimfirststudios.walkrpg.domain.model.Tribe
 import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
+import com.aimfirststudios.walkrpg.domain.model.TribeGift
+import com.aimfirststudios.walkrpg.domain.model.TribeMemberProfile
 import com.aimfirststudios.walkrpg.domain.model.TribeMembership
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
 import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
@@ -45,6 +48,7 @@ enum class CompanionReaction {
 }
 
 data class WalkReport(
+    val reportId: Long = 0L,
     val zoneName: String,
     val stepsWalked: Long,
     val actionsResolved: Int,
@@ -61,6 +65,10 @@ data class WalkReport(
     val bonusEggDiscovered: Boolean = false,
     val worldBossDamageDealt: Long = 0L,
     val worldBossDefeated: Boolean = false,
+    val potionsConsumedCount: Int = 0,
+    val defeatPenaltiesTriggered: Int = 0,
+    val defeatPenaltiesAvoided: Int = 0,
+    val elementalRuneActivations: Int = 0,
 )
 
 data class KinhearthUiState(
@@ -75,6 +83,10 @@ data class KinhearthUiState(
     val activeExpeditions: List<PetExpedition> = emptyList(),
     val tribeActivityFeed: List<TribeActivityEvent> = emptyList(),
     val activeWorldBoss: TribeWorldBoss? = null,
+    val tribeMembers: List<TribeMemberProfile> = emptyList(),
+    val playerHomestead: PlayerHomestead? = null,
+    val incomingGifts: List<TribeGift> = emptyList(),
+    val sentGifts: List<TribeGift> = emptyList(),
     val isRealtimeConnected: Boolean = false,
     val userEmail: String? = null,
     val player: Player? = null,
@@ -114,4 +126,7 @@ data class KinhearthUiState(
             if (exploredHexes.isEmpty()) return emptyList()
             return WorldMapGenerator.frontierHexes(tribeId, exploredHexes)
         }
+
+    val unclaimedGiftCount: Int
+        get() = incomingGifts.count { !it.claimed }
 }

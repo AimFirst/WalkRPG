@@ -2,6 +2,7 @@ package com.aimfirststudios.walkrpg.domain.repository
 
 import com.aimfirststudios.walkrpg.domain.engine.StepResolutionResult
 import com.aimfirststudios.walkrpg.domain.model.BossChestReward
+import com.aimfirststudios.walkrpg.domain.model.CombatGambit
 import com.aimfirststudios.walkrpg.domain.model.CraftingJob
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
@@ -11,12 +12,15 @@ import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetExpedition
 import com.aimfirststudios.walkrpg.domain.model.Player
+import com.aimfirststudios.walkrpg.domain.model.PlayerHomestead
 import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkill
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.Tribe
 import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
+import com.aimfirststudios.walkrpg.domain.model.TribeGift
+import com.aimfirststudios.walkrpg.domain.model.TribeMemberProfile
 import com.aimfirststudios.walkrpg.domain.model.TribeMembership
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
 import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
@@ -41,6 +45,10 @@ data class KinhearthSnapshot(
     val activeExpeditions: List<PetExpedition> = emptyList(),
     val tribeActivityFeed: List<TribeActivityEvent> = emptyList(),
     val activeWorldBoss: TribeWorldBoss? = null,
+    val tribeMembers: List<TribeMemberProfile> = emptyList(),
+    val playerHomestead: PlayerHomestead? = null,
+    val incomingGifts: List<TribeGift> = emptyList(),
+    val sentGifts: List<TribeGift> = emptyList(),
 ) {
     val activePartnerEntry: TribePetWithCustody?
         get() = tribePets.firstOrNull { it.isEquippedBy(player.id) }
@@ -197,6 +205,34 @@ interface KinhearthRepository {
     ): Pet
 
     fun observeWorldBoss(tribeId: String): Flow<TribeWorldBoss>
+
+    suspend fun updateCombatGambit(
+        playerId: String,
+        gambit: CombatGambit,
+    )
+
+    suspend fun upsertPlayerHomestead(
+        homestead: PlayerHomestead,
+        updatedPersonalInventory: InventoryMap? = null,
+        spentItemKeys: Set<ItemKey> = emptySet(),
+    ): PlayerHomestead
+
+    suspend fun sendTribeGift(
+        tribeId: String,
+        recipientPlayerId: String,
+        itemKey: String,
+        quantity: Long,
+        message: String,
+    ): TribeGift
+
+    suspend fun claimTribeGift(giftId: String): TribeGift
+
+    fun observeTribeGifts(tribeId: String, recipientPlayerId: String): Flow<TribeGift>
+
+    suspend fun addSandboxTribeMember(
+        tribeId: String,
+        displayName: String,
+    ): TribeMemberProfile? = null
 
     suspend fun fastForwardExpeditionForSandbox(
         expeditionId: String,

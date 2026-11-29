@@ -1,0 +1,83 @@
+package com.aimfirststudios.walkrpg.domain.model
+
+import com.kinhearth.domain.catalog.ConsumableCatalog
+import com.kinhearth.domain.catalog.EquipmentCatalog
+
+data class TribeGift(
+    val id: String,
+    val tribeId: String,
+    val senderPlayerId: String,
+    val recipientPlayerId: String,
+    val itemKey: String,
+    val quantity: Long,
+    val message: String,
+    val claimed: Boolean,
+    val createdAtEpochMillis: Long,
+)
+
+data class ItemDisplayInfo(
+    val itemKey: String,
+    val displayName: String,
+    val categoryLabel: String,
+    val icon: String,
+)
+
+object ItemDisplayResolver {
+    fun resolve(itemKey: String): ItemDisplayInfo {
+        ItemKey.fromDbKey(itemKey)?.let { resource ->
+            val icon = when (resource) {
+                ItemKey.OAK_WOOD -> "🪵"
+                ItemKey.RIVER_STONE -> "🪨"
+                ItemKey.SUNBERRY -> "🍓"
+                ItemKey.SCOUTING_POINTS -> "🧭"
+            }
+            return ItemDisplayInfo(
+                itemKey = itemKey,
+                displayName = resource.displayName,
+                categoryLabel = "Material",
+                icon = icon,
+            )
+        }
+
+        EquipmentCatalog.byId(itemKey)?.let { gear ->
+            return ItemDisplayInfo(
+                itemKey = itemKey,
+                displayName = gear.displayName,
+                categoryLabel = "Tier ${gear.tier} ${gear.slot.displayName}",
+                icon = gear.slot.icon,
+            )
+        }
+
+        ConsumableCatalog.byId(itemKey)?.let { treat ->
+            return ItemDisplayInfo(
+                itemKey = itemKey,
+                displayName = treat.displayName,
+                categoryLabel = "Pet Treat",
+                icon = "🍪",
+            )
+        }
+
+        ConsumableCatalog.potionById(itemKey)?.let { potion ->
+            return ItemDisplayInfo(
+                itemKey = itemKey,
+                displayName = potion.displayName,
+                categoryLabel = "Combat Potion",
+                icon = "🧪",
+            )
+        }
+
+        val fallbackName = itemKey.split('_')
+            .filter { it.isNotBlank() }
+            .joinToString(" ") { part ->
+                part.replaceFirstChar { ch -> ch.uppercaseChar() }
+            }
+            .ifBlank { itemKey }
+
+        return ItemDisplayInfo(
+            itemKey = itemKey,
+            displayName = fallbackName,
+            categoryLabel = "Item",
+            icon = "🎁",
+        )
+    }
+}
