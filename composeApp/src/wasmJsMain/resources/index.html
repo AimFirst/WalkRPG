@@ -12,10 +12,56 @@
             height: 100%;
             overflow: hidden;
             background-color: #121512;
+            color: #F3ECE0;
+            font-family: system-ui, -apple-system, sans-serif;
+        }
+        #kinhearth-root {
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .webgl-fallback {
+            max-width: 480px;
+            padding: 24px;
+            border-radius: 16px;
+            background: #1E241E;
+            border: 1px solid #E8A444;
+            text-align: center;
+            line-height: 1.5;
+        }
+        .webgl-fallback h2 {
+            color: #E8A444;
+            margin-top: 0;
         }
     </style>
 </head>
 <body>
-    <script type="application/javascript" src="composeApp.js"></script>
+    <div id="kinhearth-root"></div>
+    <script>
+        (function () {
+            var testCanvas = document.createElement("canvas");
+            var hasWebGl = !!(
+                testCanvas.getContext("webgl2") ||
+                testCanvas.getContext("webgl") ||
+                testCanvas.getContext("experimental-webgl")
+            );
+            if (!hasWebGl) {
+                var root = document.getElementById("kinhearth-root");
+                root.innerHTML =
+                    '<div class="webgl-fallback">' +
+                    '<h2>WebGL Required</h2>' +
+                    '<p>Kinhearth Web (Compose Wasm) requires WebGL/WebGL2, which is unavailable or blocked in this browser view.</p>' +
+                    '<p>Open <strong>http://localhost:8080</strong> in Chrome, Safari, or Firefox with hardware acceleration enabled.</p>' +
+                    '</div>';
+                return;
+            }
+            var script = document.createElement("script");
+            script.type = "application/javascript";
+            script.src = "composeApp.js";
+            document.body.appendChild(script);
+        })();
+    </script>
 </body>
 </html>

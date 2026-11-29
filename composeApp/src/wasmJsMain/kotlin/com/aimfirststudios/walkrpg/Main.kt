@@ -7,8 +7,8 @@ import kotlinx.browser.document
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
-    val body = document.body ?: return
-    ComposeViewport(body) {
+    val container = document.getElementById("kinhearth-root") ?: document.body ?: return
+    ComposeViewport(container) {
         App(platformStepSource = createDefaultStepSource())
     }
 }

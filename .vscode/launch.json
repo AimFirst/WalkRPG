@@ -16,6 +16,20 @@
       "command": "./gradlew :composeApp:assembleDebug"
     },
     {
+      "name": "Desktop: Launch Kinhearth (JVM)",
+      "type": "node-terminal",
+      "request": "launch",
+      "cwd": "${workspaceFolder}",
+      "command": "./gradlew :composeApp:desktopRun"
+    },
+    {
+      "name": "Web: Launch Kinhearth (Wasm)",
+      "type": "node-terminal",
+      "request": "launch",
+      "cwd": "${workspaceFolder}",
+      "command": "./gradlew :composeApp:wasmJsBrowserDevelopmentRun"
+    },
+    {
       "name": "Tests: Run Unit Tests",
       "type": "node-terminal",
       "request": "launch",

@@ -19,6 +19,20 @@
       "problemMatcher": []
     },
     {
+      "label": "Desktop: Launch Kinhearth (JVM)",
+      "type": "shell",
+      "command": "./gradlew :composeApp:desktopRun",
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
+      "label": "Web: Launch Kinhearth (Wasm)",
+      "type": "shell",
+      "command": "./gradlew :composeApp:wasmJsBrowserDevelopmentRun",
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
       "label": "Tests: Run Debug Unit Tests",
       "type": "shell",
       "command": "./gradlew :composeApp:testDebugUnitTest",
