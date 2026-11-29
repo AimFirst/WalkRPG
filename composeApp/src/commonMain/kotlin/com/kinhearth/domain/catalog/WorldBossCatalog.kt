@@ -22,8 +22,8 @@ data class WorldBossTemplate(
         get() = SpriteSpec(
             resourceKey = "boss_$bossKey",
             frameCount = 4,
-            frameWidthPx = 64,
-            frameHeightPx = 64,
+            frameWidthPx = 48,
+            frameHeightPx = 48,
             fps = 5,
         )
 }

@@ -8,11 +8,13 @@ import com.kinhearth.domain.catalog.AchievementCatalog
 import com.kinhearth.domain.catalog.BuildingCatalog
 import com.kinhearth.domain.catalog.ConsumableCatalog
 import com.kinhearth.domain.catalog.DailyChallengeCatalog
+import com.kinhearth.domain.catalog.EnemyCatalog
 import com.kinhearth.domain.catalog.EquipmentCatalog
 import com.kinhearth.domain.catalog.HomesteadCatalog
 import com.kinhearth.domain.catalog.MonsterCatalog
 import com.kinhearth.domain.catalog.OnboardingCatalog
 import com.kinhearth.domain.catalog.PetSpeciesCatalog
+import com.kinhearth.domain.catalog.ResourceNodeCatalog
 import com.kinhearth.domain.catalog.WorldBossCatalog
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -83,14 +85,32 @@ class SpriteEngineTest {
             "homestead_cabin_tier_4",
             "homestead_cabin_tier_5",
             "village_campfire",
+            "hero_idle",
+            "hero_walk",
+            "hero_act",
+            "node_oak_tree",
+            "node_river_boulder",
+            "node_sunberry_bush",
+            "enemy_thorn_slime",
+            "enemy_stone_golem",
+            "enemy_bog_wisp",
+            "boss_blightbark_treant",
         )
         starterKeys.forEach { key ->
             assertTrue(SpriteRegistry.hasAsset(key), "Expected starter asset $key to be registered")
             assertNotNull(SpriteRegistry.drawableOrNull(key), "Expected DrawableResource for $key")
         }
 
-        assertFalse(SpriteRegistry.hasAsset("nonexistent_sprite"))
-        assertNull(SpriteRegistry.drawableOrNull("nonexistent_sprite"))
+        listOf(
+            "node_crystal_vein",
+            "node_frost_herb",
+            "enemy_prism_golem",
+            "enemy_frostfang_stalker",
+            "nonexistent_sprite",
+        ).forEach { pendingKey ->
+            assertFalse(SpriteRegistry.hasAsset(pendingKey), "Expected $pendingKey to remain unregistered")
+            assertNull(SpriteRegistry.drawableOrNull(pendingKey), "Expected null DrawableResource for $pendingKey")
+        }
     }
 
     @Test
@@ -121,11 +141,22 @@ class SpriteEngineTest {
             assertTrue(building.sprite.stripWidthPx > 0)
         }
         MonsterCatalog.all.forEach { monster ->
-            assertTrue(monster.sprite.resourceKey.startsWith("monster_"))
+            assertTrue(monster.sprite.resourceKey.startsWith("enemy_"))
+            assertEquals(4, monster.sprite.frameCount)
+            assertEquals(32, monster.sprite.frameWidthPx)
+            assertEquals(32, monster.sprite.frameHeightPx)
+            assertEquals(128, monster.sprite.stripWidthPx)
         }
         WorldBossCatalog.allBosses.forEach { boss ->
             assertTrue(boss.sprite.resourceKey.startsWith("boss_"))
+            assertEquals(4, boss.sprite.frameCount)
+            assertEquals(48, boss.sprite.frameWidthPx)
+            assertEquals(48, boss.sprite.frameHeightPx)
+            assertEquals(192, boss.sprite.stripWidthPx)
         }
+        assertEquals(MonsterCatalog.all.size, EnemyCatalog.monsters.size)
+        assertEquals(WorldBossCatalog.allBosses.size, EnemyCatalog.worldBosses.size)
+        assertEquals(MonsterCatalog.all.size + WorldBossCatalog.allBosses.size, EnemyCatalog.all.size)
         HomesteadCatalog.cabinTiers.forEach { cabin ->
             assertTrue(cabin.sprite.resourceKey.startsWith("homestead_cabin_tier_"))
         }
@@ -157,8 +188,36 @@ class SpriteEngineTest {
         ItemKey.entries.forEach { key ->
             assertEquals("item_${key.dbKey}", key.sprite.resourceKey)
         }
-        assertEquals("hero_trailblazer_walk", AdventureSprites.HeroTrailblazerWalk.resourceKey)
-        assertEquals("hero_trailblazer_idle", AdventureSprites.HeroTrailblazerIdle.resourceKey)
+        assertEquals("hero_idle", AdventureSprites.HeroTrailblazer.idle.resourceKey)
+        assertEquals("hero_walk", AdventureSprites.HeroTrailblazer.walk.resourceKey)
+        assertEquals("hero_act", AdventureSprites.HeroTrailblazer.act.resourceKey)
+        assertEquals(AdventureSprites.HeroTrailblazer.idle, AdventureSprites.HeroTrailblazer.spriteFor(HeroAnimationState.IDLE))
+        assertEquals(AdventureSprites.HeroTrailblazer.walk, AdventureSprites.HeroTrailblazer.spriteFor(HeroAnimationState.WALK))
+        assertEquals(AdventureSprites.HeroTrailblazer.act, AdventureSprites.HeroTrailblazer.spriteFor(HeroAnimationState.ACT))
+        HeroAnimationState.entries.forEach { state ->
+            val spec = AdventureSprites.HeroTrailblazer.spriteFor(state)
+            assertEquals(4, spec.frameCount)
+            assertEquals(32, spec.frameWidthPx)
+            assertEquals(32, spec.frameHeightPx)
+            assertEquals(128, spec.stripWidthPx)
+        }
+        assertEquals(5, ResourceNodeCatalog.all.size)
+        assertEquals(
+            setOf(
+                "node_oak_tree",
+                "node_river_boulder",
+                "node_sunberry_bush",
+                "node_crystal_vein",
+                "node_frost_herb",
+            ),
+            ResourceNodeCatalog.all.map { it.sprite.resourceKey }.toSet(),
+        )
+        ResourceNodeCatalog.all.forEach { node ->
+            assertEquals(2, node.sprite.frameCount)
+            assertEquals(32, node.sprite.frameWidthPx)
+            assertEquals(32, node.sprite.frameHeightPx)
+            assertEquals(64, node.sprite.stripWidthPx)
+        }
         HexBiome.entries.forEach { biome ->
             assertTrue(AdventureSprites.resourceNodeFor(biome).stripWidthPx > 0)
         }

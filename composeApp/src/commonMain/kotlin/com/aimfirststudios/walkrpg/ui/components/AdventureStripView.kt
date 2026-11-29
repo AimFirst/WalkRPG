@@ -11,7 +11,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -35,11 +33,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aimfirststudios.walkrpg.domain.engine.CampfireStaminaEngine
@@ -67,12 +68,15 @@ import com.aimfirststudios.walkrpg.domain.steps.HealthSensorState
 import com.aimfirststudios.walkrpg.presentation.AdventureStripFeedback
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.catalog.CraftingCalculator
-import com.kinhearth.domain.catalog.MonsterCatalog
+import com.kinhearth.domain.catalog.EnemyCatalog
+import com.kinhearth.domain.catalog.ResourceNodeCatalog
 import com.kinhearth.ui.sprites.AdventureSprites
+import com.kinhearth.ui.sprites.HeroAnimationState
 import com.kinhearth.ui.sprites.SpriteRegistry
 import com.kinhearth.ui.sprites.SpriteSpec
-import com.kinhearth.ui.sprites.SpriteStripAnimator
 import com.kinhearth.ui.sprites.VillagePropSprites
+import com.kinhearth.ui.sprites.drawSpriteFrame
+import com.kinhearth.ui.sprites.rememberSpriteBitmaps
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -96,6 +100,11 @@ private data class BiomeDioramaPalette(
     val trail: Color,
     val particle: Color,
 )
+
+private const val ENCOUNTER_CYCLE_MILLIS = 5_200f
+private const val HERO_ACT_START_FRACTION = 0.56f
+private const val HERO_ACT_DURATION_FRACTION = 600f / ENCOUNTER_CYCLE_MILLIS
+private const val HERO_ACT_END_FRACTION = HERO_ACT_START_FRACTION + HERO_ACT_DURATION_FRACTION
 
 @OptIn(ExperimentalTime::class)
 @Composable
@@ -121,6 +130,16 @@ fun AdventureStripView(
         while (true) {
             nowEpochMillis = Clock.System.now().toEpochMilliseconds()
             delay(1_000L)
+        }
+    }
+
+    var elapsedSeconds by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        val startNanos = withFrameNanos { it }
+        while (true) {
+            withFrameNanos { nowNanos ->
+                elapsedSeconds = ((nowNanos - startNanos) / 1_000_000_000.0).toFloat()
+            }
         }
     }
 
@@ -166,7 +185,7 @@ fun AdventureStripView(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 5_200, easing = LinearEasing),
+            animation = tween(durationMillis = ENCOUNTER_CYCLE_MILLIS.toInt(), easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "encounterCycle",
@@ -182,37 +201,58 @@ fun AdventureStripView(
         prevCycle = encounterCycle
     }
 
-    val biomeMonsters = remember(activeHex.biome) { MonsterCatalog.byBiome(activeHex.biome) }
+    val biomeMonsters = remember(activeHex.biome) {
+        val allForBiome = EnemyCatalog.monstersForBiome(activeHex.biome)
+        val registered = allForBiome.filter { SpriteRegistry.hasAsset(it.sprite.resourceKey) }
+        registered.ifEmpty { allForBiome }
+    }
+    val resourceNode = remember(activeHex.biome) { ResourceNodeCatalog.byBiome(activeHex.biome) }
     val isMonsterEncounter = encounterIndex % 2 == 1 && biomeMonsters.isNotEmpty()
     val currentMonster = if (isMonsterEncounter) {
         biomeMonsters[(encounterIndex / 2) % biomeMonsters.size]
     } else {
         null
     }
-    val encounterSpec: SpriteSpec = currentMonster?.sprite ?: AdventureSprites.resourceNodeFor(activeHex.biome)
-    val encounterBadge = currentMonster?.displayName?.take(3)?.uppercase() ?: activeHex.biome.shortNodeBadge()
+    val encounterSpec: SpriteSpec = currentMonster?.sprite
+        ?: resourceNode?.sprite
+        ?: AdventureSprites.resourceNodeFor(activeHex.biome)
 
-    // Contact window when the hero meets the approaching node/monster
-    val inContactWindow = isMoving && encounterCycle in 0.56f..0.76f
-    val lungePx = if (inContactWindow) {
-        sin(((encounterCycle - 0.56f) / 0.20f) * PI).toFloat() * 14f
-    } else {
-        0f
+    val partnerSpec = activePartnerPet?.resolvedStripSprite()
+    val sceneSpecs = remember(activeHex.biome, partnerSpec, biomeMonsters, resourceNode) {
+        buildList {
+            add(AdventureSprites.HeroTrailblazer.idle)
+            add(AdventureSprites.HeroTrailblazer.walk)
+            add(AdventureSprites.HeroTrailblazer.act)
+            add(VillagePropSprites.Campfire)
+            partnerSpec?.let { add(it) }
+            add(resourceNode?.sprite ?: AdventureSprites.resourceNodeFor(activeHex.biome))
+            biomeMonsters.forEach { add(it.sprite) }
+        }
     }
+    val sceneBitmaps = rememberSpriteBitmaps(sceneSpecs)
+
+    val isActing = isMoving && encounterCycle in HERO_ACT_START_FRACTION..HERO_ACT_END_FRACTION
+    val heroState = when {
+        !isMoving -> HeroAnimationState.IDLE
+        isActing -> HeroAnimationState.ACT
+        else -> HeroAnimationState.WALK
+    }
+    val heroSpec = AdventureSprites.HeroTrailblazer.spriteFor(heroState)
+
     val popupPhase = if (isMoving && encounterCycle >= 0.62f) {
         ((encounterCycle - 0.62f) / 0.34f).coerceIn(0f, 1f)
     } else {
         1f
     }
 
-    val fallbackPopup = remember(activeHex.biome, encounterIndex, currentMonster) {
+    val fallbackPopup = remember(activeHex.biome, encounterIndex, currentMonster, resourceNode) {
         if (currentMonster != null) {
             "-${(currentMonster.basePower * activeHex.tier) + 12} HP"
         } else {
-            "+${activeHex.biome.primaryDropLabel()}"
+            "+${resourceNode?.dropLabel ?: "Warmth"}"
         }
     }
-    val activePopups = remember(lastStripEvent?.sequenceId, fallbackPopup, inContactWindow) {
+    val activePopups = remember(lastStripEvent?.sequenceId, fallbackPopup) {
         when {
             lastStripEvent != null && lastStripEvent.popups.isNotEmpty() -> lastStripEvent.popups.take(2)
             else -> listOf(fallbackPopup, "+15 XP")
@@ -247,7 +287,7 @@ fun AdventureStripView(
                 val widthDp = maxWidth
                 val activeScroll = if (isMoving) scrollPhase else 0.15f
 
-                // Background Canvas strictly for parallax sky/horizon, dirt path, shadows, and ambient motes
+                // Diorama Canvas: parallax sky/horizon, dirt path, shadows, motes, and nearest-neighbor sprite strips
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     drawAdventureBackdrop(
                         palette = biomePalette,
@@ -255,148 +295,187 @@ fun AdventureStripView(
                         isResting = !isMoving,
                     )
 
-                    val groundY = size.height * 0.77f
-                    // Hero & Partner shadows
-                    drawGroundShadow(
-                        centerX = size.width * 0.24f + lungePx,
-                        groundY = groundY + 12f,
-                        width = 34f,
-                    )
-                    if (activePartnerPet != null) {
+                    val groundLineY = size.height * 0.84f
+                    val lungePx = if (isActing) {
+                        val actProgress = ((encounterCycle - HERO_ACT_START_FRACTION) / HERO_ACT_DURATION_FRACTION)
+                            .coerceIn(0f, 1f)
+                        sin(actProgress * PI).toFloat() * 6.dp.toPx()
+                    } else {
+                        0f
+                    }
+
+                    // Partner Pet (left of hero, grounded on trail)
+                    if (partnerSpec != null) {
+                        val petCenterX = size.width * 0.13f + lungePx * 0.5f
+                        val petSizePx = 34.dp.toPx().roundToInt().coerceAtLeast(1)
+                        val petBobPx = if (isMoving) {
+                            abs(sin(scrollPhase * 6f * PI)).toFloat() * 3.dp.toPx()
+                        } else {
+                            0f
+                        }
                         drawGroundShadow(
-                            centerX = size.width * 0.13f + lungePx * 0.6f,
-                            groundY = groundY + 11f,
+                            centerX = petCenterX,
+                            groundY = groundLineY - 3f,
                             width = 24f,
                         )
-                    }
-                    if (isMoving) {
-                        val targetX = size.width * (1.05f - encounterCycle * 0.85f)
-                        drawGroundShadow(
-                            centerX = targetX,
-                            groundY = groundY + 12f,
-                            width = 30f,
+                        drawSpriteFrame(
+                            spec = partnerSpec,
+                            imageBitmap = sceneBitmaps[partnerSpec.resourceKey],
+                            frameIndex = partnerSpec.frameIndexAt(elapsedSeconds),
+                            dstOffset = IntOffset(
+                                x = (petCenterX - petSizePx * 0.5f).roundToInt(),
+                                y = (groundLineY - petSizePx - petBobPx).roundToInt(),
+                            ),
+                            dstSize = IntSize(petSizePx, petSizePx),
+                            fallbackTint = KinhearthPalette.MossGreen,
                         )
+                    }
+
+                    // Player Hero Trailblazer (idle / walk / 0.6s act swing)
+                    val heroCenterX = size.width * 0.25f + lungePx
+                    val heroSizePx = 44.dp.toPx().roundToInt().coerceAtLeast(1)
+                    val heroBobPx = if (heroState == HeroAnimationState.WALK) {
+                        abs(sin(scrollPhase * 6f * PI + 0.7f)).toFloat() * 2.5.dp.toPx()
                     } else {
+                        0f
+                    }
+                    val heroFrame = if (heroState == HeroAnimationState.ACT) {
+                        val p = ((encounterCycle - HERO_ACT_START_FRACTION) / HERO_ACT_DURATION_FRACTION)
+                            .coerceIn(0f, 0.999f)
+                        (p * heroSpec.frameCount).toInt()
+                    } else {
+                        heroSpec.frameIndexAt(elapsedSeconds)
+                    }
+                    drawGroundShadow(
+                        centerX = heroCenterX,
+                        groundY = groundLineY - 3f,
+                        width = 34f,
+                    )
+                    drawSpriteFrame(
+                        spec = heroSpec,
+                        imageBitmap = sceneBitmaps[heroSpec.resourceKey],
+                        frameIndex = heroFrame,
+                        dstOffset = IntOffset(
+                            x = (heroCenterX - heroSizePx * 0.5f).roundToInt(),
+                            y = (groundLineY - heroSizePx - heroBobPx).roundToInt(),
+                        ),
+                        dstSize = IntSize(heroSizePx, heroSizePx),
+                        fallbackTint = KinhearthPalette.HearthAmber,
+                    )
+
+                    // Resting Campfire OR Approaching Biome Resource Node / Monster
+                    if (!isMoving) {
+                        val campfireCenterX = size.width * 0.56f
+                        val campfireSizePx = 42.dp.toPx().roundToInt().coerceAtLeast(1)
+                        // Warm hearth light overlay on ground
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    KinhearthPalette.HearthAmber.copy(alpha = 0.26f),
+                                    Color.Transparent,
+                                ),
+                                center = Offset(campfireCenterX, groundLineY - campfireSizePx * 0.35f),
+                                radius = campfireSizePx * 1.15f,
+                            ),
+                            radius = campfireSizePx * 1.15f,
+                            center = Offset(campfireCenterX, groundLineY - campfireSizePx * 0.35f),
+                        )
                         drawGroundShadow(
-                            centerX = size.width * 0.56f,
-                            groundY = groundY + 12f,
+                            centerX = campfireCenterX,
+                            groundY = groundLineY - 3f,
                             width = 32f,
                         )
-                    }
-                }
-
-                // Partner Pet sprite (walking side-by-side or resting by campfire)
-                if (activePartnerPet != null) {
-                    val petBob = if (isMoving) abs(sin(scrollPhase * 6f * PI)).toFloat() * -4f else 0f
-                    SpriteStripAnimator(
-                        spec = activePartnerPet.resolvedStripSprite(),
-                        fallbackTint = KinhearthPalette.MossGreen,
-                        fallbackBadgeText = activePartnerPet.speciesInfo.displayName.take(2).uppercase(),
-                        contentDescription = activePartnerPet.name,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(start = widthDp * 0.08f, bottom = 18.dp)
-                            .size(34.dp)
-                            .graphicsLayer {
-                                translationX = lungePx * 0.6f
-                                translationY = petBob
-                            },
-                    )
-                }
-
-                // Hero Trailblazer sprite
-                val heroSpec = if (isMoving) {
-                    AdventureSprites.HeroTrailblazerWalk
-                } else {
-                    AdventureSprites.HeroTrailblazerIdle
-                }
-                val heroBob = if (isMoving) abs(sin(scrollPhase * 6f * PI + 0.7f)).toFloat() * -4f else 0f
-                SpriteStripAnimator(
-                    spec = heroSpec,
-                    fallbackTint = KinhearthPalette.HearthAmber,
-                    fallbackBadgeText = player.displayName.take(2).uppercase().ifBlank { "HP" },
-                    contentDescription = player.displayName,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = widthDp * 0.19f, bottom = 18.dp)
-                        .size(44.dp)
-                        .graphicsLayer {
-                            translationX = lungePx
-                            translationY = heroBob
-                        },
-                )
-
-                // Resting Campfire OR Approaching Biome Resource Node / Monster
-                if (!isMoving) {
-                    SpriteStripAnimator(
-                        spec = VillagePropSprites.Campfire,
-                        fallbackTint = KinhearthPalette.HearthAmber,
-                        fallbackBadgeText = "FIRE",
-                        contentDescription = "Campfire",
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(start = widthDp * 0.50f, bottom = 16.dp)
-                            .size(42.dp),
-                    )
-                } else {
-                    val approachFraction = (1.05f - encounterCycle * 0.85f).coerceIn(-0.15f, 1.1f)
-                    val targetAlpha = if (encounterCycle > 0.78f) {
-                        (1f - ((encounterCycle - 0.78f) / 0.16f)).coerceIn(0f, 1f)
-                    } else {
-                        1f
-                    }
-                    if (targetAlpha > 0.02f) {
-                        SpriteStripAnimator(
-                            spec = encounterSpec,
-                            alpha = targetAlpha,
-                            fallbackTint = if (currentMonster != null) {
-                                KinhearthPalette.SunberryCoral
-                            } else {
-                                KinhearthPalette.MossGreen
-                            },
-                            fallbackBadgeText = encounterBadge,
-                            contentDescription = currentMonster?.displayName ?: activeHex.biome.displayName,
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .offset(x = widthDp * approachFraction)
-                                .padding(bottom = 18.dp)
-                                .size(40.dp),
+                        val campfireSpec = VillagePropSprites.Campfire
+                        drawSpriteFrame(
+                            spec = campfireSpec,
+                            imageBitmap = sceneBitmaps[campfireSpec.resourceKey],
+                            frameIndex = campfireSpec.frameIndexAt(elapsedSeconds),
+                            dstOffset = IntOffset(
+                                x = (campfireCenterX - campfireSizePx * 0.5f).roundToInt(),
+                                y = (groundLineY - campfireSizePx).roundToInt(),
+                            ),
+                            dstSize = IntSize(campfireSizePx, campfireSizePx),
+                            fallbackTint = KinhearthPalette.HearthAmber,
                         )
+                    } else {
+                        val impactThreshold = HERO_ACT_START_FRACTION + HERO_ACT_DURATION_FRACTION * 0.45f
+                        val recoilPx = if (encounterCycle in impactThreshold..(impactThreshold + 0.12f)) {
+                            val recoilPhase = ((encounterCycle - impactThreshold) / 0.12f).coerceIn(0f, 1f)
+                            sin(recoilPhase * PI).toFloat() * 3.dp.toPx()
+                        } else {
+                            0f
+                        }
+                        val targetCenterX = size.width * (1.05f - encounterCycle * 1.08f) + recoilPx
+                        val targetAlpha = if (encounterCycle > 0.78f) {
+                            (1f - ((encounterCycle - 0.78f) / 0.16f)).coerceIn(0f, 1f)
+                        } else {
+                            1f
+                        }
+                        if (targetAlpha > 0.02f) {
+                            val targetSizePx = 40.dp.toPx().roundToInt().coerceAtLeast(1)
+                            val isResourceNode = currentMonster == null && resourceNode != null
+                            val targetFrame = if (isResourceNode) {
+                                if (encounterCycle >= impactThreshold) 1 else 0
+                            } else {
+                                encounterSpec.frameIndexAt(elapsedSeconds)
+                            }
+                            drawGroundShadow(
+                                centerX = targetCenterX,
+                                groundY = groundLineY - 3f,
+                                width = 30f * targetAlpha,
+                            )
+                            drawSpriteFrame(
+                                spec = encounterSpec,
+                                imageBitmap = sceneBitmaps[encounterSpec.resourceKey],
+                                frameIndex = targetFrame,
+                                dstOffset = IntOffset(
+                                    x = (targetCenterX - targetSizePx * 0.5f).roundToInt(),
+                                    y = (groundLineY - targetSizePx).roundToInt(),
+                                ),
+                                dstSize = IntSize(targetSizePx, targetSizePx),
+                                alpha = targetAlpha,
+                                fallbackTint = if (currentMonster != null) {
+                                    KinhearthPalette.SunberryCoral
+                                } else {
+                                    KinhearthPalette.MossGreen
+                                },
+                            )
+                        }
                     }
+                }
 
-                    // Crisp floating +Oak Wood / +XP / -42 HP popups on encounter contact
-                    if (popupPhase < 0.98f) {
-                        val popupAlpha = (1f - popupPhase).coerceIn(0f, 1f)
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .offset {
-                                    IntOffset(
-                                        x = (widthDp * 0.34f).roundToPx(),
-                                        y = (-54.dp.roundToPx()) - (popupPhase * 26.dp.roundToPx()).roundToInt(),
-                                    )
-                                }
-                                .graphicsLayer { alpha = popupAlpha },
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            activePopups.forEachIndexed { idx, label ->
-                                val pillColor = when {
-                                    label.startsWith("-") -> KinhearthPalette.ErrorCrimson
-                                    idx == 0 -> KinhearthPalette.MossGreen
-                                    else -> KinhearthPalette.HearthAmber
-                                }
-                                Surface(
-                                    color = KinhearthPalette.DeepForestBg.copy(alpha = 0.85f),
-                                    shape = RoundedCornerShape(6.dp),
-                                ) {
-                                    Text(
-                                        text = label,
-                                        color = pillColor,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    )
-                                }
+                // Crisp floating +Oak Wood / +XP / -42 HP popups on encounter contact
+                if (isMoving && popupPhase < 0.98f) {
+                    val popupAlpha = (1f - popupPhase).coerceIn(0f, 1f)
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .offset {
+                                IntOffset(
+                                    x = (widthDp * 0.34f).roundToPx(),
+                                    y = (-54.dp.roundToPx()) - (popupPhase * 26.dp.roundToPx()).roundToInt(),
+                                )
+                            }
+                            .graphicsLayer { alpha = popupAlpha },
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        activePopups.forEachIndexed { idx, label ->
+                            val pillColor = when {
+                                label.startsWith("-") -> KinhearthPalette.ErrorCrimson
+                                idx == 0 -> KinhearthPalette.MossGreen
+                                else -> KinhearthPalette.HearthAmber
+                            }
+                            Surface(
+                                color = KinhearthPalette.DeepForestBg.copy(alpha = 0.85f),
+                                shape = RoundedCornerShape(6.dp),
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = pillColor,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
                             }
                         }
                     }
@@ -604,24 +683,6 @@ private fun Pet.resolvedStripSprite(): SpriteSpec {
         return speciesInfo.sprite
     }
     return sprite
-}
-
-private fun HexBiome.shortNodeBadge(): String = when (this) {
-    HexBiome.CITADEL -> "FIRE"
-    HexBiome.WHISPERING_WOODS -> "WOOD"
-    HexBiome.MOSSY_QUARRY -> "ORE"
-    HexBiome.MISTY_BOG -> "HERB"
-    HexBiome.CRYSTAL_CAVERN -> "GEM"
-    HexBiome.FROSTPEAK_RIDGE -> "PINE"
-}
-
-private fun HexBiome.primaryDropLabel(): String = when (this) {
-    HexBiome.CITADEL -> "Warmth"
-    HexBiome.WHISPERING_WOODS -> "Oak Wood"
-    HexBiome.MOSSY_QUARRY -> "River Stone"
-    HexBiome.MISTY_BOG -> "Sunberry"
-    HexBiome.CRYSTAL_CAVERN -> "River Stone"
-    HexBiome.FROSTPEAK_RIDGE -> "Oak Wood"
 }
 
 private fun HexBiome.dioramaPalette(): BiomeDioramaPalette = when (this) {

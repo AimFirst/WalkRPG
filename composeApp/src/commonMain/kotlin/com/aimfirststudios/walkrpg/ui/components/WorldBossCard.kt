@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -30,6 +31,7 @@ import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.catalog.WorldBossCatalog
+import com.kinhearth.ui.sprites.SpriteStripAnimator
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.delay
@@ -89,14 +91,26 @@ fun WorldBossCard(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val badgeSize = if (compact) 52.dp else 64.dp
+                    val bossMonogram = template.bossName
+                        .split(" ")
+                        .take(2)
+                        .mapNotNull { it.firstOrNull()?.uppercaseChar() }
+                        .joinToString("")
+                        .ifBlank { "WB" }
                     Surface(
                         color = template.element.badgeColor().copy(alpha = 0.22f),
                         shape = RoundedCornerShape(12.dp),
                     ) {
-                        Text(
-                            text = template.icon,
-                            style = MaterialTheme.typography.headlineSmall,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        SpriteStripAnimator(
+                            entity = template,
+                            alpha = if (boss.defeated) 0.55f else 1f,
+                            fallbackTint = template.element.badgeColor(),
+                            fallbackBadgeText = bossMonogram,
+                            contentDescription = boss.bossName,
+                            modifier = Modifier
+                                .padding(4.dp)
+                                .size(badgeSize),
                         )
                     }
                     Column {

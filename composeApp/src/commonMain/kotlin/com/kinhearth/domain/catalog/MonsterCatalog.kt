@@ -12,7 +12,7 @@ data class MonsterDefinition(
     val basePower: Int,
     val description: String,
     override val sprite: SpriteSpec = SpriteSpec(
-        resourceKey = "monster_$monsterKey",
+        resourceKey = "enemy_$monsterKey",
         frameCount = 4,
         frameWidthPx = 32,
         frameHeightPx = 32,
@@ -21,6 +21,15 @@ data class MonsterDefinition(
 ) : HasSprite
 
 object MonsterCatalog {
+    val ThornSlime = MonsterDefinition(
+        monsterKey = "thorn_slime",
+        displayName = "Thorn Slime",
+        biome = HexBiome.WHISPERING_WOODS,
+        element = PetElement.MOSS,
+        basePower = 12,
+        description = "Bouncy briar-spined ooze lurking along sunlit forest trails.",
+    )
+
     val TimberWolf = MonsterDefinition(
         monsterKey = "timber_wolf",
         displayName = "Timber Wolf",
@@ -39,6 +48,15 @@ object MonsterCatalog {
         description = "Thorny forest spirit guarding dense Sunberry thickets.",
     )
 
+    val StoneGolem = MonsterDefinition(
+        monsterKey = "stone_golem",
+        displayName = "Stone Golem",
+        biome = HexBiome.MOSSY_QUARRY,
+        element = PetElement.STONE,
+        basePower = 18,
+        description = "Rune-bound granite guardian stomping along mossy quarry terraces.",
+    )
+
     val PebbleGolem = MonsterDefinition(
         monsterKey = "pebble_golem",
         displayName = "Pebble Golem",
@@ -46,6 +64,15 @@ object MonsterCatalog {
         element = PetElement.STONE,
         basePower = 18,
         description = "Animated river-stone construct lumbering across quarry ledges.",
+    )
+
+    val BogWisp = MonsterDefinition(
+        monsterKey = "bog_wisp",
+        displayName = "Bog Wisp",
+        biome = HexBiome.MISTY_BOG,
+        element = PetElement.FLAME,
+        basePower = 21,
+        description = "Lantern-hearted marsh phantom drifting above steaming reed beds.",
     )
 
     val BogfangHound = MonsterDefinition(
@@ -76,9 +103,12 @@ object MonsterCatalog {
     )
 
     val all: List<MonsterDefinition> = listOf(
+        ThornSlime,
         TimberWolf,
         BrambleSprite,
+        StoneGolem,
         PebbleGolem,
+        BogWisp,
         BogfangHound,
         PrismGolem,
         FrostfangStalker,
@@ -86,4 +116,7 @@ object MonsterCatalog {
 
     fun byBiome(biome: HexBiome): List<MonsterDefinition> =
         all.filter { it.biome == biome }
+
+    fun byKey(monsterKey: String): MonsterDefinition? =
+        all.firstOrNull { it.monsterKey.equals(monsterKey.trim(), ignoreCase = true) }
 }

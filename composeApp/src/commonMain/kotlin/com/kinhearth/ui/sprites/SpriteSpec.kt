@@ -1,6 +1,7 @@
 package com.kinhearth.ui.sprites
 
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
+import com.kinhearth.domain.catalog.ResourceNodeCatalog
 import kotlin.math.floor
 
 /**
@@ -74,61 +75,69 @@ object VillagePropSprites {
 }
 
 /**
+ * Animation state of the player hero inside the Adventure Strip.
+ */
+enum class HeroAnimationState {
+    IDLE,
+    WALK,
+    ACT,
+}
+
+/**
+ * Bundled horizontal sprite strips for the player hero across idle, walking, and acting states.
+ */
+data class HeroSpriteSet(
+    val idle: SpriteSpec,
+    val walk: SpriteSpec,
+    val act: SpriteSpec,
+) : HasSprite {
+    override val sprite: SpriteSpec
+        get() = idle
+
+    fun spriteFor(state: HeroAnimationState): SpriteSpec = when (state) {
+        HeroAnimationState.IDLE -> idle
+        HeroAnimationState.WALK -> walk
+        HeroAnimationState.ACT -> act
+    }
+}
+
+/**
  * Sprite specifications for the animated Adventure Strip (hero + biome resource nodes).
  */
 object AdventureSprites {
-    val HeroTrailblazerWalk = SpriteSpec(
-        resourceKey = "hero_trailblazer_walk",
-        frameCount = 4,
-        frameWidthPx = 32,
-        frameHeightPx = 32,
-        fps = 6,
+    val HeroTrailblazer = HeroSpriteSet(
+        idle = SpriteSpec(
+            resourceKey = "hero_idle",
+            frameCount = 4,
+            frameWidthPx = 32,
+            frameHeightPx = 32,
+            fps = 4,
+        ),
+        walk = SpriteSpec(
+            resourceKey = "hero_walk",
+            frameCount = 4,
+            frameWidthPx = 32,
+            frameHeightPx = 32,
+            fps = 8,
+        ),
+        act = SpriteSpec(
+            resourceKey = "hero_act",
+            frameCount = 4,
+            frameWidthPx = 32,
+            frameHeightPx = 32,
+            fps = 7,
+        ),
     )
 
-    val HeroTrailblazerIdle = SpriteSpec(
-        resourceKey = "hero_trailblazer_idle",
-        frameCount = 2,
-        frameWidthPx = 32,
-        frameHeightPx = 32,
-        fps = 2,
-    )
+    val HeroTrailblazerIdle: SpriteSpec
+        get() = HeroTrailblazer.idle
 
-    fun resourceNodeFor(biome: HexBiome): SpriteSpec = when (biome) {
-        HexBiome.CITADEL -> VillagePropSprites.Campfire
-        HexBiome.WHISPERING_WOODS -> SpriteSpec(
-            resourceKey = "node_oak_tree",
-            frameCount = 2,
-            frameWidthPx = 32,
-            frameHeightPx = 32,
-            fps = 2,
-        )
-        HexBiome.MOSSY_QUARRY -> SpriteSpec(
-            resourceKey = "node_river_stone",
-            frameCount = 2,
-            frameWidthPx = 32,
-            frameHeightPx = 32,
-            fps = 2,
-        )
-        HexBiome.MISTY_BOG -> SpriteSpec(
-            resourceKey = "node_sunberry_bush",
-            frameCount = 2,
-            frameWidthPx = 32,
-            frameHeightPx = 32,
-            fps = 2,
-        )
-        HexBiome.CRYSTAL_CAVERN -> SpriteSpec(
-            resourceKey = "node_crystal_vein",
-            frameCount = 2,
-            frameWidthPx = 32,
-            frameHeightPx = 32,
-            fps = 3,
-        )
-        HexBiome.FROSTPEAK_RIDGE -> SpriteSpec(
-            resourceKey = "node_frost_pine",
-            frameCount = 2,
-            frameWidthPx = 32,
-            frameHeightPx = 32,
-            fps = 2,
-        )
-    }
+    val HeroTrailblazerWalk: SpriteSpec
+        get() = HeroTrailblazer.walk
+
+    val HeroTrailblazerAct: SpriteSpec
+        get() = HeroTrailblazer.act
+
+    fun resourceNodeFor(biome: HexBiome): SpriteSpec =
+        ResourceNodeCatalog.byBiome(biome)?.sprite ?: VillagePropSprites.Campfire
 }
