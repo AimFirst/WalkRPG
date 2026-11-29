@@ -1,15 +1,21 @@
 package com.aimfirststudios.walkrpg.domain.engine
 
+import com.aimfirststudios.walkrpg.domain.model.AdventureSource
+import com.aimfirststudios.walkrpg.domain.model.AdventureSummary
+import com.aimfirststudios.walkrpg.domain.model.AdventureSummaryAggregator
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
+import com.aimfirststudios.walkrpg.domain.model.HatchedPetSummary
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
 import com.aimfirststudios.walkrpg.domain.model.HexCoordinate
 import com.aimfirststudios.walkrpg.domain.model.InventoryMap
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
+import com.aimfirststudios.walkrpg.domain.model.LootStack
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.Player
 import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
+import com.aimfirststudios.walkrpg.domain.model.SkillProgressDelta
 import com.aimfirststudios.walkrpg.domain.model.StarterZone
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.model.ZoneBiome
@@ -20,6 +26,7 @@ import com.kinhearth.domain.catalog.ConsumableCatalog
 import com.kinhearth.domain.catalog.EnemyCatalog
 import com.kinhearth.domain.catalog.HomesteadPerkBonuses
 import com.kinhearth.domain.catalog.ResourceNodeCatalog
+import com.kinhearth.domain.catalog.SkillCatalog
 import com.kinhearth.domain.catalog.SkillType
 import com.kinhearth.domain.catalog.WorldBossCatalog
 import kotlin.math.floor
@@ -47,6 +54,7 @@ class StepResolver(
         achievementBonuses: AchievementStatBonuses = AchievementStatBonuses.NONE,
         homesteadPerks: HomesteadPerkBonuses = HomesteadPerkBonuses.NONE,
         encounterBatchId: String = "starter_${zone.name.lowercase()}",
+        carryoverSteps: Int = 0,
     ): StepResolutionResult {
         val mappedBiome = when (zone) {
             StarterZone.WHISPERING_WOODS -> HexBiome.WHISPERING_WOODS
@@ -72,6 +80,7 @@ class StepResolver(
             achievementBonuses = achievementBonuses,
             homesteadPerks = homesteadPerks,
             encounterBatchId = encounterBatchId,
+            carryoverSteps = carryoverSteps,
         )
     }
 
@@ -88,8 +97,10 @@ class StepResolver(
         achievementBonuses: AchievementStatBonuses = AchievementStatBonuses.NONE,
         homesteadPerks: HomesteadPerkBonuses = HomesteadPerkBonuses.NONE,
         encounterBatchId: String = "${hex.coordinate.q}_${hex.coordinate.r}",
+        carryoverSteps: Int = 0,
     ): StepResolutionResult {
         val safeSteps = stepDelta.coerceAtLeast(0L)
+        val safeCarryover = carryoverSteps.coerceAtLeast(0).toLong()
         val safeWorkoutMinutes = workoutMinutes.coerceAtLeast(0)
         val overdriveGranted = safeWorkoutMinutes * OVERDRIVE_STEPS_PER_WORKOUT_MINUTE
         val startingOverdrive = player.overdriveStepsRemaining.coerceAtLeast(0) + overdriveGranted
@@ -108,26 +119,33 @@ class StepResolver(
             stats.stepsPerAction - petMods.spiritStepsReduction - petMods.traitEffects.stepsPerActionReduction,
         )
 
+        val hexMasteryProgressBefore = if (hex.isCitadel) {
+            0f
+        } else {
+            HexMasteryRules.overallMasteryProgress(hex.stepsInvested)
+        }
+
         if (safeSteps == 0L) {
             val updatedPlayer = player.copy(overdriveStepsRemaining = startingOverdrive)
+            val zeroPetUpdate = activePartnerPet?.let {
+                PetProgression.applyWalkSteps(
+                    pet = it,
+                    stepDelta = 0L,
+                    hatchSpeedMultiplier = stats.petHatchSpeedMultiplier,
+                    bondXpMultiplier = stats.petBondMultiplier,
+                )
+            }
             return StepResolutionResult(
                 stepsProcessed = 0L,
                 stepsPerAction = stepsPerAction,
                 actionsResolved = 0,
-                remainderSteps = 0L,
+                remainderSteps = safeCarryover % stepsPerAction.toLong(),
                 xpGained = 0L,
                 updatedPlayer = updatedPlayer,
                 leveledUp = false,
                 resourceDrops = emptyMap(),
                 scoutingPointsEarned = 0L,
-                petUpdate = activePartnerPet?.let {
-                    PetProgression.applyWalkSteps(
-                        pet = it,
-                        stepDelta = 0L,
-                        hatchSpeedMultiplier = stats.petHatchSpeedMultiplier,
-                        bondXpMultiplier = stats.petBondMultiplier,
-                    )
-                },
+                petUpdate = zeroPetUpdate,
                 monstersDefeated = 0,
                 combatEncounters = 0,
                 skillXpGained = emptyMap(),
@@ -140,11 +158,20 @@ class StepResolver(
                 rareDropsTriggered = 0,
                 bonusEggDiscovered = false,
                 worldBossDamage = 0L,
+                hexCoordinate = hex.coordinate,
+                hexName = hex.displayTitle,
+                hexStepsBefore = hex.stepsInvested.coerceAtLeast(0L),
+                hexStepsAfter = hex.stepsInvested.coerceAtLeast(0L),
+                hexMasteryStarsBefore = hex.effectiveMasteryStars,
+                hexMasteryStarsAfter = hex.effectiveMasteryStars,
+                hexMasteryBefore = hexMasteryProgressBefore,
+                hexMasteryAfter = hexMasteryProgressBefore,
             )
         }
 
-        val actionsResolved = (safeSteps / stepsPerAction).toInt()
-        val remainderSteps = safeSteps % stepsPerAction
+        val totalActionSteps = safeSteps + safeCarryover
+        val actionsResolved = (totalActionSteps / stepsPerAction.toLong()).toInt()
+        val remainderSteps = totalActionSteps % stepsPerAction.toLong()
         val overdriveStepsUsed = min(safeSteps, startingOverdrive.toLong()).toInt()
         val overdriveRemainingAfter = (startingOverdrive - overdriveStepsUsed).coerceAtLeast(0)
 
@@ -530,6 +557,67 @@ class StepResolver(
         }
         emittedEvents.forEach { eventBus?.publish(it) }
 
+        val hexMasteryProgressAfter = if (hex.isCitadel) {
+            0f
+        } else {
+            HexMasteryRules.overallMasteryProgress(hexStepsAfter)
+        }
+
+        val lootStacks = AdventureSummaryAggregator.aggregateLootStacks(
+            drops.entries.mapNotNull { (key, qty) ->
+                if (qty <= 0L) {
+                    null
+                } else {
+                    LootStack(
+                        itemKey = key.dbKey,
+                        displayName = key.displayName,
+                        quantity = qty.toInt(),
+                        spriteKey = key.sprite.resourceKey,
+                    )
+                }
+            }
+        )
+
+        val skillProgressDeltas = AdventureSummaryAggregator.aggregateSkillDeltas(
+            existing = emptyList(),
+            incoming = skillXpEarned.entries.mapNotNull { (skill, delta) ->
+                if (delta <= 0L) {
+                    null
+                } else {
+                    val beforeSnap = SkillCatalog.progressSnapshot(playerSkills.xpOf(skill))
+                    val afterSnap = SkillCatalog.progressSnapshot(updatedSkills.xpOf(skill))
+                    SkillProgressDelta(
+                        skillKey = skill.dbKey,
+                        displayName = skill.displayName,
+                        xpGained = delta.toInt(),
+                        levelBefore = beforeSnap.level,
+                        levelAfter = afterSnap.level,
+                        progressFractionBefore = beforeSnap.progressFraction,
+                        progressFractionAfter = afterSnap.progressFraction,
+                    )
+                }
+            },
+        )
+
+        val petLevelBefore = activePartnerPet?.takeIf { !it.isEgg }?.level
+        val petLevelAfter = petUpdate?.updatedPet?.takeIf { !it.isEgg }?.level
+        val petProgressBefore = activePartnerPet?.takeIf { !it.isEgg }?.let {
+            PetProgression.levelProgressFraction(it.bondXp)
+        } ?: 0f
+        val petProgressAfter = petUpdate?.updatedPet?.takeIf { !it.isEgg }?.let {
+            PetProgression.levelProgressFraction(it.bondXp)
+        } ?: 0f
+        val hatchedPartnerPet = petUpdate?.takeIf { it.didHatch }?.updatedPet?.let { hatched ->
+            HatchedPetSummary(
+                petId = hatched.id,
+                petName = hatched.name,
+                speciesKey = hatched.speciesInfo.speciesKey,
+                speciesDisplayName = hatched.speciesInfo.displayName,
+                spriteKey = hatched.sprite.resourceKey,
+                fromIncubator = false,
+            )
+        }
+
         return StepResolutionResult(
             stepsProcessed = safeSteps,
             stepsPerAction = stepsPerAction,
@@ -539,11 +627,13 @@ class StepResolver(
             updatedPlayer = updatedPlayer,
             leveledUp = newLevel > player.level,
             resourceDrops = drops.toMap(),
+            lootStacks = lootStacks,
             scoutingPointsEarned = scoutingEarned,
             petUpdate = petUpdate,
             monstersDefeated = monstersDefeated,
             combatEncounters = combatEncounters,
             skillXpGained = skillXpEarned.toMap(),
+            skillProgressDeltas = skillProgressDeltas,
             updatedSkills = updatedSkills,
             leveledUpSkills = leveledUpSkills.toMap(),
             overdriveStepsGranted = overdriveGranted,
@@ -561,11 +651,21 @@ class StepResolver(
             partnerElementYieldBonusPct = (petMods.elementYieldBonusPct * 100.0).roundToInt(),
             partnerBondBonusPct = (petMods.elementBondBonusPct * 100.0).roundToInt(),
             homesteadPassiveBondXp = homesteadPassiveBondXp,
+            petName = petUpdate?.updatedPet?.name,
+            petSpriteKey = petUpdate?.updatedPet?.sprite?.resourceKey,
+            petLevelBefore = petLevelBefore,
+            petLevelAfter = petLevelAfter,
+            petProgressFractionBefore = petProgressBefore,
+            petProgressFractionAfter = petProgressAfter,
+            hatchedPartnerPet = hatchedPartnerPet,
             hexCoordinate = hex.coordinate,
+            hexName = hex.displayTitle,
             hexStepsBefore = hexStepsBefore,
             hexStepsAfter = hexStepsAfter,
             hexMasteryStarsBefore = hexMasteryStarsBefore,
             hexMasteryStarsAfter = hexMasteryStarsAfter,
+            hexMasteryBefore = hexMasteryProgressBefore,
+            hexMasteryAfter = hexMasteryProgressAfter,
             masteryStarsGained = masteryStarsGained,
             rareElementalEggDropEligible = rareElementalEggDropEligible,
             emittedEvents = emittedEvents,
@@ -626,11 +726,13 @@ data class StepResolutionResult(
     val updatedPlayer: Player,
     val leveledUp: Boolean,
     val resourceDrops: Map<ItemKey, Long>,
+    val lootStacks: List<LootStack> = emptyList(),
     val scoutingPointsEarned: Long,
     val petUpdate: PetStepUpdate?,
     val monstersDefeated: Int = 0,
     val combatEncounters: Int = 0,
     val skillXpGained: Map<SkillType, Long> = emptyMap(),
+    val skillProgressDeltas: List<SkillProgressDelta> = emptyList(),
     val updatedSkills: PlayerSkillsMap = PlayerSkillsMap(),
     val leveledUpSkills: Map<SkillType, Int> = emptyMap(),
     val overdriveStepsGranted: Int = 0,
@@ -648,13 +750,69 @@ data class StepResolutionResult(
     val partnerElementYieldBonusPct: Int = 0,
     val partnerBondBonusPct: Int = 0,
     val homesteadPassiveBondXp: Long = 0L,
+    val petName: String? = null,
+    val petSpriteKey: String? = null,
+    val petLevelBefore: Int? = null,
+    val petLevelAfter: Int? = null,
+    val petProgressFractionBefore: Float = 0f,
+    val petProgressFractionAfter: Float = 0f,
+    val hatchedPartnerPet: HatchedPetSummary? = null,
     val hexCoordinate: HexCoordinate = HexCoordinate.STARTER_WOODS,
+    val hexName: String = "",
     val hexStepsBefore: Long = 0L,
     val hexStepsAfter: Long = 0L,
     val hexMasteryStarsBefore: Int = 0,
     val hexMasteryStarsAfter: Int = 0,
+    val hexMasteryBefore: Float = 0f,
+    val hexMasteryAfter: Float = 0f,
     val masteryStarsGained: Int = 0,
     val rareElementalEggDropEligible: Boolean = false,
     val emittedEvents: List<GameEvent> = emptyList(),
     val encounters: List<AdventureEncounter> = emptyList(),
-)
+) {
+    fun toAdventureSummary(
+        summaryId: String,
+        source: AdventureSource = AdventureSource.AUTO_SYNC,
+        worldBossDamage: Int = this.worldBossDamage.toInt(),
+        worldBossName: String? = null,
+        worldBossKey: String? = null,
+        worldBossDefeated: Boolean = false,
+        incubatorHatchedPets: List<HatchedPetSummary> = emptyList(),
+        bonusEggSpecies: String? = null,
+        bonusEggSpeciesKey: String? = null,
+        createdAtEpochMillis: Long = 0L,
+    ): AdventureSummary = AdventureSummary(
+        summaryId = summaryId,
+        source = source,
+        hexQ = hexCoordinate.q,
+        hexR = hexCoordinate.r,
+        hexName = hexName,
+        stepsWalked = stepsProcessed.toInt(),
+        overdriveStepsUsed = overdriveStepsUsed,
+        actionsResolved = actionsResolved,
+        xpGained = xpGained,
+        leveledUpTo = updatedPlayer.level.takeIf { leveledUp },
+        monstersDefeated = monstersDefeated,
+        hexMasteryBefore = hexMasteryBefore,
+        hexMasteryAfter = hexMasteryAfter,
+        newMasteryStars = masteryStarsGained,
+        hexMasteryStarsAfter = hexMasteryStarsAfter,
+        itemsGathered = lootStacks,
+        skillGains = skillProgressDeltas,
+        petName = petName,
+        petSpriteKey = petSpriteKey,
+        petXpGained = petUpdate?.bondXpGained?.toInt() ?: 0,
+        petLevelBefore = petLevelBefore,
+        petLevelAfter = petLevelAfter,
+        petProgressFractionBefore = petProgressFractionBefore,
+        petProgressFractionAfter = petProgressFractionAfter,
+        hatchedPets = listOfNotNull(hatchedPartnerPet) + incubatorHatchedPets,
+        bonusEggSpecies = bonusEggSpecies,
+        bonusEggSpeciesKey = bonusEggSpeciesKey,
+        worldBossDamage = worldBossDamage,
+        worldBossName = worldBossName,
+        worldBossKey = worldBossKey,
+        worldBossDefeated = worldBossDefeated,
+        createdAtEpochMillis = createdAtEpochMillis,
+    )
+}

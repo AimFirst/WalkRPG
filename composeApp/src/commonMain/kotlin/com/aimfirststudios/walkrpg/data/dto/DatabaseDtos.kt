@@ -42,6 +42,11 @@ import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.decodeFromJsonElement
+
+private val adventureSummaryJson = Json { ignoreUnknownKeys = true }
 
 @Serializable
 data class PlayerDto(
@@ -58,7 +63,7 @@ data class PlayerDto(
     @SerialName("campfire_stamina") val campfireStamina: Int = 100,
     @SerialName("stamina_updated_at") val staminaUpdatedAt: String? = null,
     @SerialName("auto_march_ends_at") val autoMarchEndsAt: String? = null,
-    @SerialName("last_adventure_summary") val lastAdventureSummary: AdventureSummary? = null,
+    @SerialName("last_adventure_summary") val lastAdventureSummary: JsonElement? = null,
     @SerialName("created_at") val createdAt: String? = null,
 ) {
     @OptIn(ExperimentalTime::class)
@@ -70,6 +75,9 @@ data class PlayerDto(
         } ?: syncMillis
         val marchEndMillis = autoMarchEndsAt?.let { raw ->
             runCatching { Instant.parse(raw).toEpochMilliseconds() }.getOrNull()
+        }
+        val parsedSummary = lastAdventureSummary?.let { raw ->
+            runCatching { adventureSummaryJson.decodeFromJsonElement<AdventureSummary>(raw) }.getOrNull()
         }
         return Player(
             id = id,
@@ -84,7 +92,7 @@ data class PlayerDto(
             campfireStamina = campfireStamina.coerceAtLeast(0),
             staminaUpdatedAtEpochMillis = staminaMillis,
             autoMarchEndsAtEpochMillis = marchEndMillis,
-            lastAdventureSummary = lastAdventureSummary,
+            lastAdventureSummary = parsedSummary,
         )
     }
 }

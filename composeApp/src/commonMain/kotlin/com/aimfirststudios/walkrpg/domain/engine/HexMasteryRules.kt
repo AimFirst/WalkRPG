@@ -48,6 +48,14 @@ object HexMasteryRules {
         return (progress.toFloat() / span.toFloat()).coerceIn(0f, 1f)
     }
 
+    fun overallMasteryProgress(stepsInvested: Long): Float {
+        val safeSteps = stepsInvested.coerceAtLeast(0L)
+        val stars = starsForSteps(safeSteps)
+        if (stars >= MAX_STARS) return 1f
+        return ((stars.toFloat() + progressTowardNextStar(safeSteps)) / MAX_STARS.toFloat())
+            .coerceIn(0f, 1f)
+    }
+
     fun resourceYieldBonusPct(stars: Int): Double = when (stars.coerceIn(0, MAX_STARS)) {
         1 -> 0.15
         2 -> 0.30

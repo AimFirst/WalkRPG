@@ -190,6 +190,10 @@ fun AdventureStripView(
     onEncounterConsumed: (String) -> Unit,
     onStartAutoMarch: (AutoMarchOption) -> Unit,
     onConsumeStew: () -> Unit,
+    strideRemainderSteps: Int = 0,
+    pendingDebugSteps: Long = 0L,
+    stepsPerAction: Int = 50,
+    bootsStepsReduction: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     var nowEpochMillis by remember { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }
@@ -735,6 +739,39 @@ fun AdventureStripView(
                         }
                     }
                 }
+
+                // Live Step-to-Action Stride Meter
+                val safeStepsPerAction = stepsPerAction.coerceAtLeast(10)
+                val liveMarchSteps = if (isAutoMarching && marchEndsAt != null) {
+                    CampfireStaminaEngine.computeAutoMarchSteps(
+                        lastSyncEpochMillis = player.lastStepSyncEpochMillis,
+                        autoMarchEndsAtEpochMillis = marchEndsAt,
+                        nowEpochMillis = nowEpochMillis,
+                        loadout = playerLoadout,
+                        activePartnerPet = activePartnerPet,
+                    ).virtualSteps
+                } else {
+                    0L
+                }
+                val livePartialSteps = (
+                    (strideRemainderSteps.coerceAtLeast(0).toLong() +
+                        pendingDebugSteps.coerceAtLeast(0L) +
+                        liveMarchSteps.coerceAtLeast(0L)) % safeStepsPerAction.toLong()
+                    ).toInt()
+                val nextPreview = remember(activeHex, encounterQueue.firstOrNull()?.id, encounterQueue.getOrNull(1)?.id, safeStepsPerAction) {
+                    resolveNextActionPreview(
+                        activeHex = activeHex,
+                        encounterQueue = encounterQueue,
+                        stepsPerAction = safeStepsPerAction,
+                    )
+                }
+                AdventureStrideMeter(
+                    partialSteps = livePartialSteps,
+                    stepsPerAction = safeStepsPerAction,
+                    bootsStepsReduction = bootsStepsReduction,
+                    nextActionPreview = nextPreview,
+                    isOverdriveActive = player.overdriveStepsRemaining > 0,
+                )
             }
         }
     }

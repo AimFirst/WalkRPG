@@ -1,6 +1,9 @@
 package com.aimfirststudios.walkrpg.presentation
 
+import com.aimfirststudios.walkrpg.domain.engine.PetActiveModifiers
+import com.aimfirststudios.walkrpg.domain.engine.PlayerStatsCalculator
 import com.aimfirststudios.walkrpg.domain.engine.WorldMapGenerator
+import com.aimfirststudios.walkrpg.domain.model.AdventureSummary
 import com.aimfirststudios.walkrpg.domain.model.CraftingJob
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
 import com.aimfirststudios.walkrpg.domain.model.FrontierHexPreview
@@ -139,6 +142,9 @@ data class KinhearthUiState(
     val todaySyncedSteps: Long = 0L,
     val healthSensorState: HealthSensorState = HealthSensorState.NOT_APPLICABLE,
     val lastWalkReport: WalkReport? = null,
+    val lastAdventureSummary: AdventureSummary? = null,
+    val isAdventureSummaryModalVisible: Boolean = false,
+    val strideRemainderSteps: Int = 0,
     val pendingAdventureEncounters: List<AdventureEncounter> = emptyList(),
     val statusMessage: String? = null,
     val errorMessage: String? = null,
@@ -181,4 +187,25 @@ data class KinhearthUiState(
 
     val cozyBedLevel: Int
         get() = playerHomestead?.cozyBedLevel ?: 1
+
+    val bootsStepsReduction: Int
+        get() = playerLoadout.aggregatedStats().stepsPerActionReduction
+
+    val effectiveStepsPerAction: Int
+        get() {
+            val currentPlayer = player ?: return 50
+            val stats = PlayerStatsCalculator.compute(
+                player = currentPlayer,
+                skills = playerSkills,
+                loadout = playerLoadout,
+                tribeBuildings = tribeBuildings,
+                achievementBonuses = achievementBonuses,
+                homesteadPerks = homesteadPerks,
+            )
+            val petMods = PetActiveModifiers.from(activePartnerPet, activeAdventureHex?.biome)
+            return kotlin.math.max(
+                10,
+                stats.stepsPerAction - petMods.spiritStepsReduction - petMods.traitEffects.stepsPerActionReduction,
+            )
+        }
 }

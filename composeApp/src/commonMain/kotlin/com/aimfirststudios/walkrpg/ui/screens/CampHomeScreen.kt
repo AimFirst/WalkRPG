@@ -41,6 +41,7 @@ import com.aimfirststudios.walkrpg.domain.engine.PetActiveModifiers
 import com.aimfirststudios.walkrpg.domain.engine.PetProgression
 import com.aimfirststudios.walkrpg.domain.engine.PlayerStatsCalculator
 import com.aimfirststudios.walkrpg.domain.engine.WorldMapGenerator
+import com.aimfirststudios.walkrpg.domain.model.AdventureSummary
 import com.aimfirststudios.walkrpg.domain.model.AutoMarchOption
 import com.aimfirststudios.walkrpg.domain.model.CraftingJob
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
@@ -67,7 +68,7 @@ import com.aimfirststudios.walkrpg.presentation.CompanionReaction
 import com.aimfirststudios.walkrpg.presentation.WalkReport
 import com.kinhearth.domain.adventure.AdventureEncounter
 import com.aimfirststudios.walkrpg.ui.components.AdventureStripView
-import com.aimfirststudios.walkrpg.ui.components.AnimatedWalkReportCard
+import com.aimfirststudios.walkrpg.ui.components.AdventureSummaryModal
 import com.aimfirststudios.walkrpg.ui.components.CompanionCanvasWidget
 import com.aimfirststudios.walkrpg.ui.components.MailboxBadgeButton
 import com.aimfirststudios.walkrpg.ui.components.PetAvatarCanvas
@@ -76,7 +77,6 @@ import com.aimfirststudios.walkrpg.ui.components.SmartBannerActionTarget
 import com.aimfirststudios.walkrpg.ui.components.SmartHomeBannerCard
 import com.aimfirststudios.walkrpg.ui.components.TribeActivityFeedCard
 import com.aimfirststudios.walkrpg.ui.components.TribeMailboxBottomSheet
-import com.aimfirststudios.walkrpg.ui.components.WhileYouWereOutCard
 import com.aimfirststudios.walkrpg.ui.components.WorldBossCard
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.catalog.AchievementStatBonuses
@@ -119,6 +119,11 @@ fun CampHomeScreen(
     homesteadPerks: HomesteadPerkBonuses = HomesteadPerkBonuses.NONE,
     cozyBedLevel: Int = 1,
     encounterQueue: List<AdventureEncounter> = emptyList(),
+    lastAdventureSummary: AdventureSummary? = null,
+    isAdventureSummaryModalVisible: Boolean = false,
+    strideRemainderSteps: Int = 0,
+    effectiveStepsPerAction: Int = 50,
+    bootsStepsReduction: Int = 0,
     isAutoSyncing: Boolean = false,
     isBusy: Boolean,
     onConsumeAdventureEncounter: (String) -> Unit = {},
@@ -126,8 +131,10 @@ fun CampHomeScreen(
     onSelectAdventureHex: (HexCoordinate) -> Unit,
     onOpenWorldMap: () -> Unit,
     onOpenSanctuary: () -> Unit,
+    onOpenVillage: () -> Unit = {},
     onStartAutoMarch: (AutoMarchOption) -> Unit = {},
     onConsumeStew: () -> Unit = {},
+    onOpenLastAdventureSummary: () -> Unit = {},
     onDismissAdventureSummary: () -> Unit = {},
     onAddDebugSteps: () -> Unit,
     onAddDebugWorkout: () -> Unit,
@@ -174,7 +181,43 @@ fun CampHomeScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Animated Pixel-Art Adventure Strip + Campfire Stamina / Couch Auto-March Controls
+        // Camp Header Row with "Last Walk" modal re-open button
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${tribe.name} Camp",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = KinhearthPalette.Parchment,
+                )
+                Text(
+                    text = "${currentHex.displayTitle} • ${effectiveStepsPerAction} stp/act",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = KinhearthPalette.MutedSage,
+                )
+            }
+            val hasLastWalk = lastAdventureSummary != null
+            Surface(
+                color = if (hasLastWalk) KinhearthPalette.HearthAmberDark else KinhearthPalette.CardElevated,
+                shape = RoundedCornerShape(12.dp),
+                border = if (hasLastWalk) BorderStroke(1.dp, KinhearthPalette.HearthAmber) else null,
+                modifier = Modifier.clickable(enabled = hasLastWalk, onClick = onOpenLastAdventureSummary),
+            ) {
+                Text(
+                    text = "🥾 Last Walk",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (hasLastWalk) KinhearthPalette.HearthAmber else KinhearthPalette.MutedSage,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+        }
+
+        // Animated Pixel-Art Adventure Strip + Campfire Stamina / Couch Auto-March Controls + Stride Meter
         AdventureStripView(
             player = player,
             activeHex = currentHex,
@@ -189,15 +232,11 @@ fun CampHomeScreen(
             onEncounterConsumed = onConsumeAdventureEncounter,
             onStartAutoMarch = onStartAutoMarch,
             onConsumeStew = onConsumeStew,
+            strideRemainderSteps = strideRemainderSteps,
+            pendingDebugSteps = pendingDebugSteps,
+            stepsPerAction = effectiveStepsPerAction,
+            bootsStepsReduction = bootsStepsReduction,
         )
-
-        // "While You Were Out" Dismissible Loot Scroll
-        player.lastAdventureSummary?.let { summary ->
-            WhileYouWereOutCard(
-                summary = summary,
-                onDismiss = onDismissAdventureSummary,
-            )
-        }
 
         // Smart "What's Ready?" Contextual Banner
         SmartHomeBannerCard(
@@ -468,10 +507,6 @@ fun CampHomeScreen(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         )
                     }
-                }
-
-                if (lastWalkReport != null) {
-                    AnimatedWalkReportCard(report = lastWalkReport)
                 }
 
                 // Collapsible Desk Debug Drawer (replaces manual Cash In flow)
@@ -787,6 +822,21 @@ fun CampHomeScreen(
             isBusy = isBusy,
             onSendGift = onSendGift,
             onDismiss = { showSendGiftSheet = false },
+        )
+    }
+
+    if (isAdventureSummaryModalVisible && lastAdventureSummary != null) {
+        AdventureSummaryModal(
+            summary = lastAdventureSummary,
+            onDismiss = onDismissAdventureSummary,
+            onVisitSanctuary = {
+                onDismissAdventureSummary()
+                onOpenSanctuary()
+            },
+            onViewWorldBoss = {
+                onDismissAdventureSummary()
+                onOpenVillage()
+            },
         )
     }
 }

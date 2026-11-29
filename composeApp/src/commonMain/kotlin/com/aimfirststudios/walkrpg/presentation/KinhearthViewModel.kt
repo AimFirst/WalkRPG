@@ -21,11 +21,13 @@ import com.aimfirststudios.walkrpg.domain.engine.StepResolutionResult
 import com.aimfirststudios.walkrpg.domain.engine.StepResolver
 import com.aimfirststudios.walkrpg.domain.model.AdventureSource
 import com.aimfirststudios.walkrpg.domain.model.AdventureSummary
+import com.aimfirststudios.walkrpg.domain.model.AdventureSummaryAggregator
 import com.aimfirststudios.walkrpg.domain.model.AutoMarchOption
 import com.aimfirststudios.walkrpg.domain.model.CombatGambit
 import com.aimfirststudios.walkrpg.domain.model.ExpeditionDuration
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
 import com.aimfirststudios.walkrpg.domain.model.FrontierHexPreview
+import com.aimfirststudios.walkrpg.domain.model.HatchedPetSummary
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
 import com.aimfirststudios.walkrpg.domain.model.HexCoordinate
 import com.aimfirststudios.walkrpg.domain.model.ItemDisplayResolver
@@ -152,6 +154,7 @@ class KinhearthViewModel(
     private var encounterBatchSequence: Long = 0L
     private var autoSyncRequestedThisSession: Boolean = false
     private var inSessionAutoMarchAccumulator: AdventureSummary? = null
+    private val acknowledgedSummaryIds: MutableSet<String> = mutableSetOf()
     private val syncMutex = Mutex()
 
     init {
@@ -381,6 +384,14 @@ class KinhearthViewModel(
     fun signOut() {
         stopRealtimeSubscriptions()
         stopAutoSyncLoop()
+        acknowledgedSummaryIds.clear()
+        _uiState.update {
+            it.copy(
+                lastAdventureSummary = null,
+                isAdventureSummaryModalVisible = false,
+                strideRemainderSteps = 0,
+            )
+        }
         runGuarded {
             activeAuthRepository.signOut()
             if (appConfig.isConfigured) {
@@ -637,10 +648,16 @@ class KinhearthViewModel(
         }
     }
 
+    fun openLastAdventureSummary() {
+        if (_uiState.value.lastAdventureSummary == null) return
+        _uiState.update { it.copy(isAdventureSummaryModalVisible = true) }
+    }
+
     fun dismissAdventureSummary() {
         val player = _uiState.value.player ?: return
         _uiState.update { current ->
             current.copy(
+                isAdventureSummaryModalVisible = false,
                 player = current.player?.copy(lastAdventureSummary = null),
             )
         }
@@ -752,6 +769,7 @@ class KinhearthViewModel(
                     achievementBonuses = state.achievementBonuses,
                     homesteadPerks = state.homesteadPerks,
                     encounterBatchId = "sync-${nowMillis}-${encounterBatchSequence}",
+                    carryoverSteps = state.strideRemainderSteps,
                 )
 
                 // Warm shared incubator eggs resting in the Tribe Sanctuary
@@ -771,6 +789,7 @@ class KinhearthViewModel(
                 }
 
                 var discoveredEggSpeciesName: String? = null
+                var discoveredEggSpeciesKey: String? = null
                 if (resolution.bonusEggDiscovered) {
                     val eggSpecies = if (resolution.rareElementalEggDropEligible) {
                         HexMasteryRules.rareEggSpeciesForBiome(targetHex.biome, state.tribePets.size)
@@ -785,6 +804,7 @@ class KinhearthViewModel(
                             updatedSunberryCount = state.personalInventory.quantityOf(ItemKey.SUNBERRY),
                         )
                         discoveredEggSpeciesName = eggSpecies.displayName
+                        discoveredEggSpeciesKey = eggSpecies.speciesKey
                         activeGameRepository.logTribeActivity(
                             tribeId = tribe.id,
                             actorPlayerId = player.id,
@@ -823,24 +843,38 @@ class KinhearthViewModel(
                     else -> source
                 }
 
-                val tickSummary = buildAdventureSummary(
+                val incubatorHatchedPets = incubatorUpdates
+                    .filter { it.didHatch }
+                    .map { update ->
+                        val hatched = update.updatedPet
+                        HatchedPetSummary(
+                            petId = hatched.id,
+                            petName = hatched.name,
+                            speciesKey = hatched.speciesInfo.speciesKey,
+                            speciesDisplayName = hatched.speciesInfo.displayName,
+                            spriteKey = hatched.sprite.resourceKey,
+                            fromIncubator = true,
+                        )
+                    }
+
+                val tickSummary = resolution.toAdventureSummary(
                     summaryId = "adv-${nowMillis}-${walkReportSequence + 1L}",
                     source = effectiveSource,
-                    targetHex = targetHex,
-                    resolution = resolution,
-                    bossDamageDealt = bossDamageDealt,
-                    bossDefeatedNow = bossDefeatedNow,
-                    workoutMinutes = workoutMinutes,
-                    discoveredEggSpeciesName = discoveredEggSpeciesName,
-                    petHeadline = petHeadline,
+                    worldBossDamage = bossDamageDealt.toInt(),
+                    worldBossName = bossBefore?.bossName?.takeIf { bossDamageDealt > 0L },
+                    worldBossKey = bossBefore?.bossKey?.takeIf { bossDamageDealt > 0L },
+                    worldBossDefeated = bossDefeatedNow,
+                    incubatorHatchedPets = incubatorHatchedPets,
+                    bonusEggSpecies = discoveredEggSpeciesName,
+                    bonusEggSpeciesKey = discoveredEggSpeciesKey,
                     createdAtEpochMillis = nowMillis,
                 )
 
                 val isLargeBatch = AdventureEncounterQueue.isLargeBatch(resolution.encounters)
                 val summaryToPersist: AdventureSummary? = when {
                     marchEndsAt != null && !autoMarchCompleted -> {
-                        if (tickSummary.stepsWalked > 0L) {
-                            inSessionAutoMarchAccumulator = mergeAdventureSummaries(
+                        if (tickSummary.stepsWalked > 0) {
+                            inSessionAutoMarchAccumulator = AdventureSummaryAggregator.merge(
                                 existing = inSessionAutoMarchAccumulator,
                                 next = tickSummary,
                             )
@@ -848,14 +882,14 @@ class KinhearthViewModel(
                         if (physicalSteps >= LOOT_SCROLL_MIN_STEPS || isLargeBatch) tickSummary else null
                     }
                     autoMarchCompleted -> {
-                        val merged = mergeAdventureSummaries(
+                        val merged = AdventureSummaryAggregator.merge(
                             existing = inSessionAutoMarchAccumulator,
                             next = tickSummary,
                         )
                         inSessionAutoMarchAccumulator = null
-                        merged.takeIf { it.stepsWalked > 0L || it.xpGained > 0L }
+                        merged.takeIf { it.stepsWalked > 0 || it.xpGained > 0L }
                     }
-                    tickSummary.stepsWalked >= LOOT_SCROLL_MIN_STEPS || isLargeBatch -> tickSummary
+                    tickSummary.stepsWalked >= LOOT_SCROLL_MIN_STEPS.toInt() || isLargeBatch -> tickSummary
                     else -> null
                 }
 
@@ -982,6 +1016,10 @@ class KinhearthViewModel(
 
                 _uiState.update { current ->
                     current.copy(
+                        strideRemainderSteps = resolution.remainderSteps.toInt(),
+                        lastAdventureSummary = summaryToPersist
+                            ?: current.lastAdventureSummary
+                            ?: tickSummary.takeIf { it.stepsWalked > 0 },
                         lastWalkReport = WalkReport(
                             reportId = walkReportSequence,
                             zoneName = targetHex.displayTitle,
@@ -1049,79 +1087,6 @@ class KinhearthViewModel(
             }
         }
         else -> null
-    }
-
-    private fun buildAdventureSummary(
-        summaryId: String,
-        source: AdventureSource,
-        targetHex: ExploredHex,
-        resolution: StepResolutionResult,
-        bossDamageDealt: Long,
-        bossDefeatedNow: Boolean,
-        workoutMinutes: Int,
-        discoveredEggSpeciesName: String?,
-        petHeadline: String?,
-        createdAtEpochMillis: Long,
-    ): AdventureSummary = AdventureSummary(
-        summaryId = summaryId,
-        source = source,
-        hexQ = targetHex.coordinate.q,
-        hexR = targetHex.coordinate.r,
-        zoneName = targetHex.displayTitle,
-        stepsWalked = resolution.stepsProcessed,
-        actionsResolved = resolution.actionsResolved,
-        xpGained = resolution.xpGained,
-        leveledUpTo = resolution.updatedPlayer.level.takeIf { resolution.leveledUp },
-        skillXpGained = resolution.skillXpGained.mapKeys { it.key.dbKey },
-        leveledUpSkills = resolution.leveledUpSkills.mapKeys { it.key.dbKey },
-        itemsGathered = resolution.resourceDrops.mapKeys { it.key.dbKey },
-        monstersDefeated = resolution.monstersDefeated,
-        worldBossDamage = bossDamageDealt,
-        worldBossDefeated = bossDefeatedNow,
-        masteryStarsGained = resolution.masteryStarsGained,
-        hexMasteryStarsAfter = resolution.hexMasteryStarsAfter,
-        workoutMinutesSynced = workoutMinutes,
-        overdriveStepsUsed = resolution.overdriveStepsUsed,
-        bonusEggSpecies = discoveredEggSpeciesName,
-        petHeadline = petHeadline,
-        createdAtEpochMillis = createdAtEpochMillis,
-    )
-
-    private fun mergeAdventureSummaries(
-        existing: AdventureSummary?,
-        next: AdventureSummary,
-    ): AdventureSummary {
-        if (existing == null) return next
-        val mergedItems = existing.itemsGathered.toMutableMap()
-        next.itemsGathered.forEach { (key, qty) ->
-            mergedItems[key] = (mergedItems[key] ?: 0L) + qty
-        }
-        val mergedSkills = existing.skillXpGained.toMutableMap()
-        next.skillXpGained.forEach { (key, xp) ->
-            mergedSkills[key] = (mergedSkills[key] ?: 0L) + xp
-        }
-        val mergedLevelSkills = existing.leveledUpSkills.toMutableMap()
-        next.leveledUpSkills.forEach { (key, lvl) ->
-            mergedLevelSkills[key] = maxOf(mergedLevelSkills[key] ?: 0, lvl)
-        }
-        return next.copy(
-            stepsWalked = existing.stepsWalked + next.stepsWalked,
-            actionsResolved = existing.actionsResolved + next.actionsResolved,
-            xpGained = existing.xpGained + next.xpGained,
-            leveledUpTo = next.leveledUpTo ?: existing.leveledUpTo,
-            skillXpGained = mergedSkills,
-            leveledUpSkills = mergedLevelSkills,
-            itemsGathered = mergedItems,
-            monstersDefeated = existing.monstersDefeated + next.monstersDefeated,
-            worldBossDamage = existing.worldBossDamage + next.worldBossDamage,
-            worldBossDefeated = existing.worldBossDefeated || next.worldBossDefeated,
-            masteryStarsGained = existing.masteryStarsGained + next.masteryStarsGained,
-            hexMasteryStarsAfter = maxOf(existing.hexMasteryStarsAfter, next.hexMasteryStarsAfter),
-            workoutMinutesSynced = existing.workoutMinutesSynced + next.workoutMinutesSynced,
-            overdriveStepsUsed = existing.overdriveStepsUsed + next.overdriveStepsUsed,
-            bonusEggSpecies = next.bonusEggSpecies ?: existing.bonusEggSpecies,
-            petHeadline = next.petHeadline ?: existing.petHeadline,
-        )
     }
 
     fun claimWorldBossChest() {
@@ -2182,11 +2147,33 @@ class KinhearthViewModel(
             },
         )
 
+        val incomingSummary = snapshot.player.lastAdventureSummary
+        val shouldAutoOpen = incomingSummary != null &&
+            incomingSummary.summaryId !in acknowledgedSummaryIds &&
+            incomingSummary.stepsWalked >= LOOT_SCROLL_MIN_STEPS.toInt()
+        if (shouldAutoOpen) {
+            acknowledgedSummaryIds.add(incomingSummary.summaryId)
+        }
+
         _uiState.update { current ->
+            val samePlayer = current.player?.id == snapshot.player.id
+            val retainedSummary = when {
+                incomingSummary != null -> incomingSummary
+                samePlayer -> current.lastAdventureSummary
+                else -> null
+            }
+            val nextModalVisible = when {
+                shouldAutoOpen -> true
+                samePlayer -> current.isAdventureSummaryModalVisible
+                else -> false
+            }
             current.copy(
                 stage = nextStage,
                 isBusy = false,
                 player = snapshot.player,
+                lastAdventureSummary = retainedSummary,
+                isAdventureSummaryModalVisible = nextModalVisible,
+                strideRemainderSteps = if (samePlayer) current.strideRemainderSteps else 0,
                 playerSkills = snapshot.playerSkills,
                 playerLoadout = snapshot.playerLoadout,
                 tribes = snapshot.tribes,

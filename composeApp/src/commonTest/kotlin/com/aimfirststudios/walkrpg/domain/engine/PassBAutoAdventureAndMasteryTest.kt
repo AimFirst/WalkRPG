@@ -210,18 +210,9 @@ class PassBAutoAdventureAndMasteryTest {
             hex = quarryHex,
             player = snapAfterStew.player,
         )
-        val summary = AdventureSummary(
+        val summary = resolution.toAdventureSummary(
             summaryId = "sum-1",
             source = AdventureSource.AUTO_MARCH,
-            hexQ = quarryHex.coordinate.q,
-            hexR = quarryHex.coordinate.r,
-            zoneName = quarryHex.displayTitle,
-            stepsWalked = resolution.stepsProcessed,
-            actionsResolved = resolution.actionsResolved,
-            xpGained = resolution.xpGained,
-            itemsGathered = resolution.resourceDrops.mapKeys { it.key.dbKey },
-            masteryStarsGained = resolution.masteryStarsGained,
-            hexMasteryStarsAfter = resolution.hexMasteryStarsAfter,
         )
         backend.persistStepResolution(
             player = snapAfterStew.player,
@@ -239,7 +230,10 @@ class PassBAutoAdventureAndMasteryTest {
         assertEquals(HexCoordinate.STARTER_QUARRY, snapAfterSync.player.activeHexCoordinate)
         assertNull(snapAfterSync.player.autoMarchEndsAtEpochMillis)
         val savedSummary = assertNotNull(snapAfterSync.player.lastAdventureSummary)
-        assertEquals(1_200L, savedSummary.stepsWalked)
+        assertEquals(1_200, savedSummary.stepsWalked)
+        assertTrue(savedSummary.itemsGathered.isNotEmpty())
+        assertEquals(1, savedSummary.newMasteryStars)
+        assertTrue(savedSummary.hexMasteryAfter > savedSummary.hexMasteryBefore)
         val updatedQuarry = snapAfterSync.exploredHexes.first { it.coordinate == HexCoordinate.STARTER_QUARRY }
         assertEquals(1_200L, updatedQuarry.stepsInvested)
         assertEquals(1, updatedQuarry.masteryStars)
