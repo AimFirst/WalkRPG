@@ -47,6 +47,8 @@ import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.presentation.CompanionReaction
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.catalog.PetElement
+import com.kinhearth.ui.sprites.SpriteRegistry
+import com.kinhearth.ui.sprites.SpriteSpec
 import com.kinhearth.ui.sprites.SpriteStripAnimator
 import kotlin.math.PI
 import kotlin.math.abs
@@ -253,7 +255,7 @@ fun CompanionCanvasWidget(
             }
 
             SpriteStripAnimator(
-                entity = pet,
+                spec = pet.resolvedDisplaySprite(),
                 fallbackTint = palette.mid,
                 fallbackBadgeText = pet.speciesInfo.displayName.take(3).uppercase(),
                 contentDescription = "${pet.name} (${pet.speciesInfo.displayName})",
@@ -358,7 +360,7 @@ fun PetAvatarCanvas(
         contentAlignment = Alignment.Center,
     ) {
         SpriteStripAnimator(
-            entity = pet,
+            spec = pet.resolvedDisplaySprite(),
             fallbackTint = palette.mid,
             fallbackBadgeText = pet.speciesInfo.displayName.take(2).uppercase(),
             contentDescription = "${pet.name} (${pet.speciesInfo.displayName})",
@@ -372,6 +374,16 @@ fun PetAvatarCanvas(
                 },
         )
     }
+}
+
+private fun Pet.resolvedDisplaySprite(): SpriteSpec {
+    if (SpriteRegistry.hasAsset(sprite.resourceKey)) return sprite
+    if ((stage == PetStage.JUVENILE || stage == PetStage.GUARDIAN) &&
+        SpriteRegistry.hasAsset(speciesInfo.sprite.resourceKey)
+    ) {
+        return speciesInfo.sprite
+    }
+    return sprite
 }
 
 private fun eggCrackIntensity(pet: Pet): Float {

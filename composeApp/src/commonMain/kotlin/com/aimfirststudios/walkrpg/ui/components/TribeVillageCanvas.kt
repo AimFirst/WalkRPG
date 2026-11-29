@@ -55,6 +55,8 @@ import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.catalog.BuildingCatalog
 import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.HomesteadCatalog
+import com.kinhearth.ui.sprites.SpriteRegistry
+import com.kinhearth.ui.sprites.SpriteSpec
 import com.kinhearth.ui.sprites.VillagePropSprites
 import com.kinhearth.ui.sprites.drawSpriteFrame
 import com.kinhearth.ui.sprites.rememberSpriteBitmaps
@@ -442,7 +444,7 @@ fun TribeVillageCanvas(
             add(VillagePropSprites.Campfire)
             BuildingType.entries.forEach { buildingType ->
                 val tier = buildingVisualTier(tribeBuildings.levelOf(buildingType))
-                add(BuildingCatalog.definitionFor(buildingType).spriteForTier(tier.name))
+                add(resolveBuildingSpriteSpec(buildingType, tier))
             }
             tribeMembers.forEach { member ->
                 add(HomesteadCatalog.tierInfo(member.homestead.cabinTier).sprite)
@@ -450,7 +452,7 @@ fun TribeVillageCanvas(
                     HomesteadCatalog.trophyByKey(trophyKey)?.let { add(it.sprite) }
                 }
             }
-            sanctuaryPets.forEach { add(it.sprite) }
+            sanctuaryPets.forEach { add(resolvePetSpriteSpec(it)) }
         }
     }
     val spriteBitmaps = rememberSpriteBitmaps(sceneSpecs)
@@ -1344,7 +1346,7 @@ private fun DrawScope.drawVillageBuildingPlot(
         )
     }
 
-    val buildingSpec = BuildingCatalog.definitionFor(type).spriteForTier(visualTier.name)
+    val buildingSpec = resolveBuildingSpriteSpec(type, visualTier)
     val spriteSidePx = when (visualTier) {
         BuildingVisualTier.OUTPOST -> 54f * unit
         BuildingVisualTier.GUILDHALL -> 62f * unit
@@ -1423,6 +1425,23 @@ private fun buildingFallbackTint(type: BuildingType): Color = when (type) {
     BuildingType.PET_SANCTUARY -> KinhearthPalette.MossGreen
     BuildingType.WATCHTOWER -> KinhearthPalette.QuarrySlate
     BuildingType.STOREHOUSE -> KinhearthPalette.HearthAmber
+}
+
+private fun resolveBuildingSpriteSpec(type: BuildingType, tier: BuildingVisualTier): SpriteSpec {
+    val def = BuildingCatalog.definitionFor(type)
+    val tierSpec = def.spriteForTier(tier.name)
+    return if (SpriteRegistry.hasAsset(tierSpec.resourceKey)) tierSpec else def.sprite
+}
+
+private fun resolvePetSpriteSpec(pet: Pet): SpriteSpec {
+    val stageSpec = pet.sprite
+    if (SpriteRegistry.hasAsset(stageSpec.resourceKey)) return stageSpec
+    if ((pet.stage == PetStage.JUVENILE || pet.stage == PetStage.GUARDIAN) &&
+        SpriteRegistry.hasAsset(pet.speciesInfo.sprite.resourceKey)
+    ) {
+        return pet.speciesInfo.sprite
+    }
+    return stageSpec
 }
 
 private fun DrawScope.drawUpgradeReadyBadge(
@@ -1643,7 +1662,7 @@ private fun DrawScope.drawWanderingSanctuaryPet(
     )
 
     val primaryColor = pet.element.badgeColor()
-    val petSpec = pet.sprite
+    val petSpec = resolvePetSpriteSpec(pet)
     val baseSize = when (pet.stage) {
         PetStage.EGG -> 26f * unit
         PetStage.HATCHLING -> 28f * unit
