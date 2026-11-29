@@ -9,10 +9,14 @@ import kotlin.math.roundToLong
 
 object PetProgression {
     const val STARTER_EGG_HATCH_STEPS: Int = 2000
+    const val HYBRID_EGG_HATCH_STEPS: Int = 3000
     const val SUNBERRY_BOND_XP: Long = 150L
     const val JUVENILE_BOND_XP_THRESHOLD: Long = 1000L
     const val GUARDIAN_BOND_XP_THRESHOLD: Long = 3000L
     private const val BOND_XP_PER_BOND_LEVEL: Long = 250L
+
+    fun eggHatchTargetSteps(pet: Pet): Int =
+        if (pet.speciesInfo.isHybrid) HYBRID_EGG_HATCH_STEPS else STARTER_EGG_HATCH_STEPS
 
     fun stageForHatchedBondXp(bondXp: Long): PetStage = when {
         bondXp >= GUARDIAN_BOND_XP_THRESHOLD -> PetStage.GUARDIAN
@@ -63,7 +67,7 @@ object PetProgression {
             val overflowBondXp = (overflowRawSteps.toDouble() * safeBondMult).roundToLong()
             val newBondXp = pet.bondXp + overflowBondXp
             val evolvedStage = stageForHatchedBondXp(newBondXp)
-            val hatchedName = if (pet.name == "Mystery Egg") {
+            val hatchedName = if (pet.name == "Mystery Egg" || pet.name.endsWith(" Egg")) {
                 defaultHatchedNameForSpecies(pet.species)
             } else {
                 pet.name

@@ -45,11 +45,13 @@ import com.aimfirststudios.walkrpg.domain.model.Tribe
 import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
+import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
 import com.aimfirststudios.walkrpg.domain.steps.HealthSensorState
 import com.aimfirststudios.walkrpg.presentation.CompanionReaction
 import com.aimfirststudios.walkrpg.presentation.WalkReport
 import com.aimfirststudios.walkrpg.ui.components.CompanionCanvasWidget
 import com.aimfirststudios.walkrpg.ui.components.TribeActivityFeedCard
+import com.aimfirststudios.walkrpg.ui.components.WorldBossCard
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.catalog.ConsumableCatalog
 import com.kinhearth.domain.catalog.PetTreatItem
@@ -66,6 +68,7 @@ fun CampHomeScreen(
     exploredHexes: List<ExploredHex>,
     activeAdventureHex: ExploredHex?,
     tribePets: List<TribePetWithCustody>,
+    activeWorldBoss: TribeWorldBoss?,
     tribeActivityFeed: List<TribeActivityEvent>,
     isRealtimeConnected: Boolean,
     isLocalSandboxMode: Boolean,
@@ -87,6 +90,7 @@ fun CampHomeScreen(
     onFeedTreat: (String) -> Unit,
     onEquipPet: (String) -> Unit,
     onReturnPartnerPet: () -> Unit,
+    onClaimBossChest: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val levelSnapshot = LevelProgression.currentLevelProgress(player.xp)
@@ -412,9 +416,10 @@ fun CampHomeScreen(
 
                 if (activePartner != null) {
                     if (activePartner.stage == PetStage.EGG) {
+                        val hatchTarget = PetProgression.eggHatchTargetSteps(activePartner).toFloat()
                         val hatchedFraction = (
-                            (PetProgression.STARTER_EGG_HATCH_STEPS - activePartner.hatchStepsRemaining).toFloat() /
-                                PetProgression.STARTER_EGG_HATCH_STEPS.toFloat()
+                            (hatchTarget - activePartner.hatchStepsRemaining.toFloat()) /
+                                hatchTarget
                             ).coerceIn(0f, 1f)
                         LinearProgressIndicator(
                             progress = { hatchedFraction },
@@ -555,6 +560,17 @@ fun CampHomeScreen(
             }
         }
 
+        // Weekly Co-op World Boss Overview
+        if (activeWorldBoss != null) {
+            WorldBossCard(
+                boss = activeWorldBoss,
+                playerId = player.id,
+                isBusy = isBusy,
+                onClaimChest = onClaimBossChest,
+                compact = true,
+            )
+        }
+
         // Live Tribe Chronicle Feed
         TribeActivityFeedCard(
             events = tribeActivityFeed,
@@ -649,6 +665,15 @@ private fun WalkReportSummaryCard(report: WalkReport) {
                     text = "🥚 Rare Sanctuary Egg discovered during this expedition!",
                     style = MaterialTheme.typography.labelSmall,
                     color = KinhearthPalette.SunberryCoral,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            if (report.worldBossDamageDealt > 0L) {
+                val defeatTag = if (report.worldBossDefeated) " — BOSS DEFEATED!" else ""
+                Text(
+                    text = "🐉 World Boss Damage: -${report.worldBossDamageDealt} HP$defeatTag",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (report.worldBossDefeated) KinhearthPalette.MossGreen else KinhearthPalette.SunberryCoral,
                     fontWeight = FontWeight.Bold,
                 )
             }

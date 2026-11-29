@@ -18,6 +18,7 @@ import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.model.TribeMembership
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
+import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
 import com.aimfirststudios.walkrpg.domain.steps.HealthSensorState
 import com.kinhearth.domain.catalog.SkillType
 
@@ -58,6 +59,8 @@ data class WalkReport(
     val overdriveStepsUsed: Int = 0,
     val overdriveStepsRemaining: Int = 0,
     val bonusEggDiscovered: Boolean = false,
+    val worldBossDamageDealt: Long = 0L,
+    val worldBossDefeated: Boolean = false,
 )
 
 data class KinhearthUiState(
@@ -71,6 +74,7 @@ data class KinhearthUiState(
     val activeAdventureCoord: HexCoordinate = HexCoordinate.STARTER_WOODS,
     val activeExpeditions: List<PetExpedition> = emptyList(),
     val tribeActivityFeed: List<TribeActivityEvent> = emptyList(),
+    val activeWorldBoss: TribeWorldBoss? = null,
     val isRealtimeConnected: Boolean = false,
     val userEmail: String? = null,
     val player: Player? = null,

@@ -21,6 +21,7 @@ import com.aimfirststudios.walkrpg.domain.model.TribeBuilding
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberRole
 import com.aimfirststudios.walkrpg.domain.model.TribeMembership
+import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
 import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.EquipmentSlot
 import com.kinhearth.domain.catalog.SkillType
@@ -68,6 +69,12 @@ data class PlayerStepSyncUpdateDto(
     val xp: Long,
     @SerialName("last_step_sync_at") val lastStepSyncAt: String,
     @SerialName("overdrive_steps_remaining") val overdriveStepsRemaining: Int,
+)
+
+@Serializable
+data class PlayerXpUpdateDto(
+    val level: Int,
+    val xp: Long,
 )
 
 @Serializable
@@ -465,6 +472,74 @@ data class TribeActivityLogInsertDto(
     @SerialName("actor_player_id") val actorPlayerId: String? = null,
     @SerialName("event_type") val eventType: String,
     val summary: String,
+)
+
+@Serializable
+data class TribeWorldBossDto(
+    val id: String,
+    @SerialName("tribe_id") val tribeId: String,
+    @SerialName("boss_key") val bossKey: String,
+    @SerialName("boss_name") val bossName: String,
+    val tier: Int = 1,
+    @SerialName("max_hp") val maxHp: Long,
+    @SerialName("current_hp") val currentHp: Long,
+    @SerialName("week_starts_at") val weekStartsAt: String,
+    @SerialName("week_ends_at") val weekEndsAt: String,
+    val defeated: Boolean = false,
+    @SerialName("reward_claimed_by") val rewardClaimedBy: List<String> = emptyList(),
+    @SerialName("created_at") val createdAt: String? = null,
+) {
+    @OptIn(ExperimentalTime::class)
+    fun toDomain(): TribeWorldBoss {
+        val startMillis = runCatching { Instant.parse(weekStartsAt).toEpochMilliseconds() }.getOrDefault(0L)
+        val endMillis = runCatching { Instant.parse(weekEndsAt).toEpochMilliseconds() }.getOrDefault(startMillis)
+        return TribeWorldBoss(
+            id = id,
+            tribeId = tribeId,
+            bossKey = bossKey,
+            bossName = bossName,
+            tier = tier,
+            maxHp = maxHp,
+            currentHp = currentHp,
+            weekStartsAtEpochMillis = startMillis,
+            weekEndsAtEpochMillis = endMillis,
+            defeated = defeated,
+            rewardClaimedBy = rewardClaimedBy,
+        )
+    }
+}
+
+@Serializable
+data class TribeWorldBossInsertDto(
+    @SerialName("tribe_id") val tribeId: String,
+    @SerialName("boss_key") val bossKey: String,
+    @SerialName("boss_name") val bossName: String,
+    val tier: Int,
+    @SerialName("max_hp") val maxHp: Long,
+    @SerialName("current_hp") val currentHp: Long,
+    @SerialName("week_starts_at") val weekStartsAt: String,
+    @SerialName("week_ends_at") val weekEndsAt: String,
+    val defeated: Boolean = false,
+)
+
+@Serializable
+data class DealBossDamageParamsDto(
+    @SerialName("p_boss_id") val bossId: String,
+    @SerialName("p_damage") val damage: Long,
+)
+
+@Serializable
+data class ClaimBossRewardParamsDto(
+    @SerialName("p_boss_id") val bossId: String,
+)
+
+@Serializable
+data class FuseTribePetsParamsDto(
+    @SerialName("p_tribe_id") val tribeId: String,
+    @SerialName("p_pet_a_id") val petAId: String,
+    @SerialName("p_pet_b_id") val petBId: String,
+    @SerialName("p_new_name") val newName: String,
+    @SerialName("p_new_species") val newSpecies: String,
 )
 
 fun List<PlayerInventoryRowDto>.toPlayerInventoryMap(): InventoryMap {

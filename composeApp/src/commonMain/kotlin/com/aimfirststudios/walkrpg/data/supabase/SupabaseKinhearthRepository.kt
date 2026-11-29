@@ -1,11 +1,14 @@
 package com.aimfirststudios.walkrpg.data.supabase
 
+import com.aimfirststudios.walkrpg.data.dto.ClaimBossRewardParamsDto
 import com.aimfirststudios.walkrpg.data.dto.CraftingJobClaimUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.CraftingJobDto
 import com.aimfirststudios.walkrpg.data.dto.CraftingJobInsertDto
+import com.aimfirststudios.walkrpg.data.dto.DealBossDamageParamsDto
 import com.aimfirststudios.walkrpg.data.dto.DonateToTribeParamsDto
 import com.aimfirststudios.walkrpg.data.dto.ExploredHexDto
 import com.aimfirststudios.walkrpg.data.dto.ExploredHexUpsertDto
+import com.aimfirststudios.walkrpg.data.dto.FuseTribePetsParamsDto
 import com.aimfirststudios.walkrpg.data.dto.PetCustodyDto
 import com.aimfirststudios.walkrpg.data.dto.PetCustodyInsertDto
 import com.aimfirststudios.walkrpg.data.dto.PetCustodyReturnDto
@@ -24,6 +27,7 @@ import com.aimfirststudios.walkrpg.data.dto.PlayerInsertDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerInventoryRowDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerSkillDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerStepSyncUpdateDto
+import com.aimfirststudios.walkrpg.data.dto.PlayerXpUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.SetActivePartnerPetParamsDto
 import com.aimfirststudios.walkrpg.data.dto.TribeActivityLogDto
 import com.aimfirststudios.walkrpg.data.dto.TribeActivityLogInsertDto
@@ -35,6 +39,8 @@ import com.aimfirststudios.walkrpg.data.dto.TribeInventoryRowDto
 import com.aimfirststudios.walkrpg.data.dto.TribeMemberDto
 import com.aimfirststudios.walkrpg.data.dto.TribeMemberInsertDto
 import com.aimfirststudios.walkrpg.data.dto.TribeMemberStepsUpdateDto
+import com.aimfirststudios.walkrpg.data.dto.TribeWorldBossDto
+import com.aimfirststudios.walkrpg.data.dto.TribeWorldBossInsertDto
 import com.aimfirststudios.walkrpg.data.dto.UnlockTribeHexParamsDto
 import com.aimfirststudios.walkrpg.data.dto.UpgradeTribeBuildingParamsDto
 import com.aimfirststudios.walkrpg.data.dto.toPlayerInventoryMap
@@ -45,6 +51,7 @@ import com.aimfirststudios.walkrpg.data.dto.toTribeInventoryMap
 import com.aimfirststudios.walkrpg.domain.engine.PetProgression
 import com.aimfirststudios.walkrpg.domain.engine.StepResolutionResult
 import com.aimfirststudios.walkrpg.domain.engine.WorldMapGenerator
+import com.aimfirststudios.walkrpg.domain.model.BossChestReward
 import com.aimfirststudios.walkrpg.domain.model.CraftingJob
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
@@ -64,11 +71,13 @@ import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberRole
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
+import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
 import com.aimfirststudios.walkrpg.domain.repository.KinhearthRepository
 import com.aimfirststudios.walkrpg.domain.repository.KinhearthSnapshot
 import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.EquipmentSlot
 import com.kinhearth.domain.catalog.SkillType
+import com.kinhearth.domain.catalog.WorldBossCatalog
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
@@ -341,6 +350,11 @@ class SupabaseKinhearthRepository(
             .decodeList<TribeActivityLogDto>()
             .map { it.toDomain() }
 
+        val activeWorldBoss = ensureAndLoadActiveWorldBoss(
+            tribeId = activeTribe.id,
+            exploredHexes = exploredHexes,
+        )
+
         return KinhearthSnapshot(
             player = player,
             playerSkills = playerSkills,
@@ -357,7 +371,65 @@ class SupabaseKinhearthRepository(
             exploredHexes = exploredHexes,
             activeExpeditions = activeExpeditions,
             tribeActivityFeed = tribeActivityFeed,
+            activeWorldBoss = activeWorldBoss,
         )
+    }
+
+    @OptIn(ExperimentalTime::class)
+    private suspend fun ensureAndLoadActiveWorldBoss(
+        tribeId: String,
+        exploredHexes: List<ExploredHex>,
+    ): TribeWorldBoss {
+        val nowMillis = Clock.System.now().toEpochMilliseconds()
+        val (weekStartMillis, weekEndMillis) = WorldBossCatalog.currentWeekWindow(nowMillis)
+        val weekStartIso = Instant.fromEpochMilliseconds(weekStartMillis).toString()
+        val weekEndIso = Instant.fromEpochMilliseconds(weekEndMillis).toString()
+
+        val existing = supabase.from("tribe_world_bosses")
+            .select {
+                filter {
+                    eq("tribe_id", tribeId)
+                    eq("week_starts_at", weekStartIso)
+                }
+            }
+            .decodeSingleOrNull<TribeWorldBossDto>()
+
+        if (existing != null) {
+            return existing.toDomain()
+        }
+
+        val weekIndex = WorldBossCatalog.weekIndexFor(nowMillis)
+        val template = WorldBossCatalog.templateForWeek(weekIndex)
+        val tier = WorldBossCatalog.highestUnlockedTier(exploredHexes)
+        val scaledHp = WorldBossCatalog.scaledMaxHp(template, tier)
+
+        supabase.from("tribe_world_bosses")
+            .upsert(
+                TribeWorldBossInsertDto(
+                    tribeId = tribeId,
+                    bossKey = template.bossKey,
+                    bossName = template.bossName,
+                    tier = tier,
+                    maxHp = scaledHp,
+                    currentHp = scaledHp,
+                    weekStartsAt = weekStartIso,
+                    weekEndsAt = weekEndIso,
+                    defeated = false,
+                )
+            ) {
+                onConflict = "tribe_id,week_starts_at"
+                ignoreDuplicates = true
+            }
+
+        return supabase.from("tribe_world_bosses")
+            .select {
+                filter {
+                    eq("tribe_id", tribeId)
+                    eq("week_starts_at", weekStartIso)
+                }
+            }
+            .decodeSingle<TribeWorldBossDto>()
+            .toDomain()
     }
 
     private suspend fun ensureAndLoadExploredHexes(tribeId: String): List<ExploredHex> {
@@ -1098,6 +1170,139 @@ class SupabaseKinhearthRepository(
                 runCatching { action.decodeRecord<ExploredHexDto>().toDomain() }
                     .getOrNull()
                     ?.let { trySend(it) }
+            }
+            .launchIn(this)
+
+        launch {
+            runCatching { channel.subscribe() }
+        }
+
+        awaitClose {
+            collectorJob.cancel()
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+                runCatching {
+                    channel.unsubscribe()
+                    supabase.realtime.removeChannel(channel)
+                }
+            }
+        }
+    }
+
+    override suspend fun dealWorldBossDamage(
+        bossId: String,
+        damage: Long,
+    ): TribeWorldBoss = supabase.postgrest.rpc(
+        function = "deal_boss_damage",
+        parameters = DealBossDamageParamsDto(
+            bossId = bossId,
+            damage = damage,
+        ),
+    ).decodeAs<TribeWorldBossDto>().toDomain()
+
+    override suspend fun claimWorldBossReward(
+        playerId: String,
+        tribeId: String,
+        bossId: String,
+        reward: BossChestReward,
+        currentPersonalInventory: InventoryMap,
+        updatedPlayer: Player,
+    ): TribeWorldBoss {
+        val updatedBoss = supabase.postgrest.rpc(
+            function = "claim_boss_reward",
+            parameters = ClaimBossRewardParamsDto(bossId = bossId),
+        ).decodeAs<TribeWorldBossDto>().toDomain()
+
+        if (reward.materials.isNotEmpty()) {
+            val rows = reward.materials.map { (itemKey, delta) ->
+                PlayerInventoryRowDto(
+                    playerId = playerId,
+                    itemKey = itemKey.dbKey,
+                    quantity = currentPersonalInventory.quantityOf(itemKey) + delta,
+                )
+            }
+            supabase.from("player_inventory")
+                .upsert(rows) {
+                    onConflict = "player_id,item_key"
+                }
+        }
+
+        supabase.from("players")
+            .update(
+                PlayerXpUpdateDto(
+                    level = updatedPlayer.level,
+                    xp = updatedPlayer.xp,
+                )
+            ) {
+                filter {
+                    eq("id", playerId)
+                }
+            }
+
+        val chestEgg = supabase.from("pets")
+            .insert(
+                PetInsertDto(
+                    originTribeId = tribeId,
+                    name = "Mystery Egg",
+                    species = reward.bonusEggSpeciesKey,
+                    stage = PetStage.EGG,
+                    bondXp = 0L,
+                    hatchStepsRemaining = PetProgression.STARTER_EGG_HATCH_STEPS,
+                )
+            ) {
+                select()
+            }
+            .decodeSingle<PetDto>()
+
+        supabase.from("pet_custody")
+            .insert(
+                PetCustodyInsertDto(
+                    petId = chestEgg.id,
+                    tribeId = tribeId,
+                    custodianPlayerId = null,
+                    role = PetCustodyRole.SANCTUARY,
+                )
+            )
+
+        return updatedBoss
+    }
+
+    override suspend fun fuseTribePets(
+        tribeId: String,
+        petAId: String,
+        petBId: String,
+        newName: String,
+        newSpecies: String,
+    ): Pet = supabase.postgrest.rpc(
+        function = "fuse_tribe_pets",
+        parameters = FuseTribePetsParamsDto(
+            tribeId = tribeId,
+            petAId = petAId,
+            petBId = petBId,
+            newName = newName,
+            newSpecies = newSpecies,
+        ),
+    ).decodeAs<PetDto>().toDomain()
+
+    override fun observeWorldBoss(tribeId: String): Flow<TribeWorldBoss> = callbackFlow {
+        val channel = supabase.channel("tribe-world-boss-$tribeId")
+        val changeFlow = channel.postgresChangeFlow<PostgresAction>(schema = "public") {
+            table = "tribe_world_bosses"
+            filter("tribe_id", FilterOperator.EQ, tribeId)
+        }
+        val collectorJob = changeFlow
+            .onEach { action ->
+                val decoded = when (action) {
+                    is PostgresAction.Insert -> runCatching {
+                        action.decodeRecord<TribeWorldBossDto>().toDomain()
+                    }.getOrNull()
+                    is PostgresAction.Update -> runCatching {
+                        action.decodeRecord<TribeWorldBossDto>().toDomain()
+                    }.getOrNull()
+                    else -> null
+                }
+                if (decoded != null) {
+                    trySend(decoded)
+                }
             }
             .launchIn(this)
 

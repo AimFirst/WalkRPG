@@ -36,13 +36,16 @@ object ExpeditionResolver {
     fun isElementMatched(petElement: PetElement, biome: HexBiome): Boolean =
         biome.favoredElement == petElement
 
+    fun isElementMatched(pet: Pet, biome: HexBiome): Boolean =
+        biome.favoredElement != null && biome.favoredElement in pet.speciesInfo.elements
+
     fun previewEstimatedYield(
         pet: Pet,
         targetHex: ExploredHex,
         duration: ExpeditionDuration,
         sanctuaryLevel: Int = 1,
     ): ExpeditionYieldPreview {
-        val matched = isElementMatched(pet.element, targetHex.biome)
+        val matched = isElementMatched(pet, targetHex.biome)
         val baseTotal = computeBaseTotalLoot(
             petStage = pet.stage,
             targetTier = targetHex.tier,
@@ -73,7 +76,7 @@ object ExpeditionResolver {
         require(!targetHex.isCitadel) { "Pets can only be dispatched to wild explored hexes." }
 
         val duration = ExpeditionDuration.fromHours(durationHours)
-        val matched = isElementMatched(pet.element, targetHex.biome)
+        val matched = isElementMatched(pet, targetHex.biome)
         val baseTotal = computeBaseTotalLoot(
             petStage = pet.stage,
             targetTier = targetHex.tier,

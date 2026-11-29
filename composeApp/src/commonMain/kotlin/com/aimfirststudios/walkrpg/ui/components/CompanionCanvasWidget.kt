@@ -56,55 +56,64 @@ private data class ElementPalette(
     val accent: Color,
 )
 
-private fun PetElement.toPalette(): ElementPalette = when (this) {
-    PetElement.MOSS -> ElementPalette(
-        light = Color(0xFF7CE09D),
-        mid = Color(0xFF49AD6F),
-        dark = Color(0xFF2E7C4D),
-        ear = Color(0xFF43A469),
-        tail = Color(0xFF3E9B63),
-        belly = Color(0xFFE7F7E8),
-        accent = KinhearthPalette.HearthAmber,
-    )
+private fun PetElement.toPalette(secondary: PetElement? = null): ElementPalette {
+    val base = when (this) {
+        PetElement.MOSS -> ElementPalette(
+            light = Color(0xFF7CE09D),
+            mid = Color(0xFF49AD6F),
+            dark = Color(0xFF2E7C4D),
+            ear = Color(0xFF43A469),
+            tail = Color(0xFF3E9B63),
+            belly = Color(0xFFE7F7E8),
+            accent = KinhearthPalette.HearthAmber,
+        )
 
-    PetElement.FLAME -> ElementPalette(
-        light = Color(0xFFFFB27A),
-        mid = Color(0xFFE86A42),
-        dark = Color(0xFFA2361C),
-        ear = Color(0xFFD6562E),
-        tail = Color(0xFFF39C3D),
-        belly = Color(0xFFFFEBD6),
-        accent = Color(0xFFFFD166),
-    )
+        PetElement.FLAME -> ElementPalette(
+            light = Color(0xFFFFB27A),
+            mid = Color(0xFFE86A42),
+            dark = Color(0xFFA2361C),
+            ear = Color(0xFFD6562E),
+            tail = Color(0xFFF39C3D),
+            belly = Color(0xFFFFEBD6),
+            accent = Color(0xFFFFD166),
+        )
 
-    PetElement.STONE -> ElementPalette(
-        light = Color(0xFFB8C7D1),
-        mid = Color(0xFF7C92A1),
-        dark = Color(0xFF4C5E6B),
-        ear = Color(0xFF6B808F),
-        tail = Color(0xFF8C7A5B),
-        belly = Color(0xFFE8EEF2),
-        accent = Color(0xFFD8A852),
-    )
+        PetElement.STONE -> ElementPalette(
+            light = Color(0xFFB8C7D1),
+            mid = Color(0xFF7C92A1),
+            dark = Color(0xFF4C5E6B),
+            ear = Color(0xFF6B808F),
+            tail = Color(0xFF8C7A5B),
+            belly = Color(0xFFE8EEF2),
+            accent = Color(0xFFD8A852),
+        )
 
-    PetElement.FROST -> ElementPalette(
-        light = Color(0xFFAEEBFF),
-        mid = Color(0xFF56B7E6),
-        dark = Color(0xFF27709C),
-        ear = Color(0xFF4AA9D8),
-        tail = Color(0xFF85DCFF),
-        belly = Color(0xFFECF9FF),
-        accent = Color(0xFFD4F5FF),
-    )
+        PetElement.FROST -> ElementPalette(
+            light = Color(0xFFAEEBFF),
+            mid = Color(0xFF56B7E6),
+            dark = Color(0xFF27709C),
+            ear = Color(0xFF4AA9D8),
+            tail = Color(0xFF85DCFF),
+            belly = Color(0xFFECF9FF),
+            accent = Color(0xFFD4F5FF),
+        )
 
-    PetElement.ASTRAL -> ElementPalette(
-        light = Color(0xFFD4B2FF),
-        mid = Color(0xFF8E63D9),
-        dark = Color(0xFF4C2E8A),
-        ear = Color(0xFF7D53C7),
-        tail = Color(0xFFE5A4FF),
-        belly = Color(0xFFF3EBFF),
-        accent = Color(0xFFFFE57F),
+        PetElement.ASTRAL -> ElementPalette(
+            light = Color(0xFFD4B2FF),
+            mid = Color(0xFF8E63D9),
+            dark = Color(0xFF4C2E8A),
+            ear = Color(0xFF7D53C7),
+            tail = Color(0xFFE5A4FF),
+            belly = Color(0xFFF3EBFF),
+            accent = Color(0xFFFFE57F),
+        )
+    }
+    if (secondary == null || secondary == this) return base
+    val secPalette = secondary.toPalette(secondary = null)
+    return base.copy(
+        tail = secPalette.mid,
+        accent = secPalette.light,
+        ear = secPalette.ear,
     )
 }
 
@@ -150,7 +159,8 @@ fun CompanionCanvasWidget(
     }
 
     val interactionSource = remember { MutableInteractionSource() }
-    val palette = pet?.element?.toPalette() ?: PetElement.MOSS.toPalette()
+    val palette = pet?.let { it.element.toPalette(it.speciesInfo.secondaryElement) }
+        ?: PetElement.MOSS.toPalette()
 
     Box(
         modifier = modifier
@@ -230,7 +240,9 @@ fun PetAvatarCanvas(
     pet: Pet,
     modifier: Modifier = Modifier,
 ) {
-    val palette = pet.element.toPalette()
+    val palette = pet.element.toPalette(pet.speciesInfo.secondaryElement)
+    val secondaryGlow = pet.speciesInfo.secondaryElement?.badgeColor()?.copy(alpha = 0.30f)
+        ?: KinhearthPalette.CardPine
     Box(
         modifier = modifier
             .size(62.dp)
@@ -239,7 +251,7 @@ fun PetAvatarCanvas(
                 Brush.radialGradient(
                     colors = listOf(
                         palette.mid.copy(alpha = 0.28f),
-                        KinhearthPalette.CardPine,
+                        secondaryGlow,
                     )
                 )
             ),

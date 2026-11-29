@@ -141,6 +141,9 @@ private fun iconForEventType(eventType: String): String = when (eventType) {
     "pet_hatched" -> "🐣"
     "expedition_claimed" -> "🐾"
     "building_upgraded" -> "🏛️"
+    "boss_defeated" -> "🐉"
+    "pet_fused" -> "✨"
+    "egg_discovered" -> "🥚"
     else -> "🔥"
 }
 

@@ -36,7 +36,9 @@ import com.aimfirststudios.walkrpg.domain.model.Tribe
 import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.model.TribeMembership
+import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
 import com.aimfirststudios.walkrpg.ui.components.TribeActivityFeedCard
+import com.aimfirststudios.walkrpg.ui.components.WorldBossCard
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.catalog.BuildingCatalog
 import com.kinhearth.domain.catalog.BuildingType
@@ -45,17 +47,20 @@ import com.kinhearth.domain.catalog.BuildingUpgradeCost
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TribeVillageScreen(
+    playerId: String,
     tribe: Tribe,
     membership: TribeMembership?,
     personalInventory: InventoryMap,
     tribeInventory: InventoryMap,
     tribeBuildings: TribeBuildingsMap,
+    activeWorldBoss: TribeWorldBoss?,
     tribeActivityFeed: List<TribeActivityEvent>,
     isRealtimeConnected: Boolean,
     isLocalSandboxMode: Boolean,
     isBusy: Boolean,
     onUpgradeBuilding: (BuildingType) -> Unit,
     onDonateResource: (ItemKey, Long) -> Unit,
+    onClaimBossChest: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showDonationDrawer by remember { mutableStateOf(false) }
@@ -153,6 +158,17 @@ fun TribeVillageScreen(
                     }
                 }
             }
+        }
+
+        // Weekly Co-op Tribe World Boss
+        if (activeWorldBoss != null) {
+            WorldBossCard(
+                boss = activeWorldBoss,
+                playerId = playerId,
+                isBusy = isBusy,
+                onClaimChest = onClaimBossChest,
+                compact = false,
+            )
         }
 
         // Individual Upgradeable Tribe Buildings

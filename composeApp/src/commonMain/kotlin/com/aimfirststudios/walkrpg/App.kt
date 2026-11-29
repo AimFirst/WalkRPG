@@ -222,6 +222,7 @@ private fun KinhearthRootContent(
                                     exploredHexes = state.exploredHexes,
                                     activeAdventureHex = state.activeAdventureHex,
                                     tribePets = state.tribePets,
+                                    activeWorldBoss = state.activeWorldBoss,
                                     tribeActivityFeed = state.tribeActivityFeed,
                                     isRealtimeConnected = state.isRealtimeConnected,
                                     isLocalSandboxMode = state.isLocalSandboxMode,
@@ -243,6 +244,7 @@ private fun KinhearthRootContent(
                                     onFeedTreat = viewModel::feedActivePartnerTreat,
                                     onEquipPet = viewModel::equipPartnerPet,
                                     onReturnPartnerPet = viewModel::returnActivePartnerToSanctuary,
+                                    onClaimBossChest = viewModel::claimWorldBossChest,
                                 )
                             }
 
@@ -277,6 +279,7 @@ private fun KinhearthRootContent(
                                     onDispatchExpedition = viewModel::dispatchExpedition,
                                     onClaimExpedition = viewModel::claimExpedition,
                                     onFastForwardSandboxExpedition = viewModel::fastForwardSandboxExpedition,
+                                    onFusePets = viewModel::fuseTribePets,
                                 )
                             }
 
@@ -331,17 +334,20 @@ private fun KinhearthRootContent(
 
                             MainDestination.VILLAGE -> {
                                 TribeVillageScreen(
+                                    playerId = player.id,
                                     tribe = tribe,
                                     membership = state.activeMembership,
                                     personalInventory = state.personalInventory,
                                     tribeInventory = state.tribeInventory,
                                     tribeBuildings = state.tribeBuildings,
+                                    activeWorldBoss = state.activeWorldBoss,
                                     tribeActivityFeed = state.tribeActivityFeed,
                                     isRealtimeConnected = state.isRealtimeConnected,
                                     isLocalSandboxMode = state.isLocalSandboxMode,
                                     isBusy = state.isBusy,
                                     onUpgradeBuilding = viewModel::upgradeTribeBuilding,
                                     onDonateResource = viewModel::donateResourceToTribe,
+                                    onClaimBossChest = viewModel::claimWorldBossChest,
                                 )
                             }
                         }

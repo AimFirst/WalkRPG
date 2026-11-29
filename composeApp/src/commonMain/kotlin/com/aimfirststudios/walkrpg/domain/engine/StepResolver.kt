@@ -13,6 +13,7 @@ import com.aimfirststudios.walkrpg.domain.model.StarterZone
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.model.ZoneBiome
 import com.kinhearth.domain.catalog.SkillType
+import com.kinhearth.domain.catalog.WorldBossCatalog
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -110,6 +111,7 @@ class StepResolver(
                 overdriveActionsResolved = 0,
                 rareDropsTriggered = 0,
                 bonusEggDiscovered = false,
+                worldBossDamage = 0L,
             )
         }
 
@@ -258,6 +260,13 @@ class StepResolver(
             level = newLevel,
             overdriveStepsRemaining = overdriveRemainingAfter,
         )
+        val combatPower = effectiveAttack + (effectiveDefense / 2)
+        val worldBossDamage = WorldBossCatalog.calculateBossDamage(
+            steps = safeSteps,
+            combatPower = combatPower,
+            actionsResolved = actionsResolved,
+            overdriveActionsResolved = overdriveActionsResolved,
+        )
 
         return StepResolutionResult(
             stepsProcessed = safeSteps,
@@ -281,6 +290,7 @@ class StepResolver(
             overdriveActionsResolved = overdriveActionsResolved,
             rareDropsTriggered = rareDropsTriggered,
             bonusEggDiscovered = bonusEggDiscovered,
+            worldBossDamage = worldBossDamage,
         )
     }
 
@@ -362,4 +372,5 @@ data class StepResolutionResult(
     val overdriveActionsResolved: Int = 0,
     val rareDropsTriggered: Int = 0,
     val bonusEggDiscovered: Boolean = false,
+    val worldBossDamage: Long = 0L,
 )

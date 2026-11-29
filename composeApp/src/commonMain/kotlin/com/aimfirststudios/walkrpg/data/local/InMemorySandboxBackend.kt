@@ -4,6 +4,7 @@ import com.aimfirststudios.walkrpg.data.supabase.InviteCodeGenerator
 import com.aimfirststudios.walkrpg.domain.engine.PetProgression
 import com.aimfirststudios.walkrpg.domain.engine.StepResolutionResult
 import com.aimfirststudios.walkrpg.domain.engine.WorldMapGenerator
+import com.aimfirststudios.walkrpg.domain.model.BossChestReward
 import com.aimfirststudios.walkrpg.domain.model.CraftingJob
 import com.aimfirststudios.walkrpg.domain.model.EquippedItem
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
@@ -27,6 +28,7 @@ import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberRole
 import com.aimfirststudios.walkrpg.domain.model.TribeMembership
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
+import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
 import com.aimfirststudios.walkrpg.domain.repository.AuthRepository
 import com.aimfirststudios.walkrpg.domain.repository.AuthSessionState
 import com.aimfirststudios.walkrpg.domain.repository.KinhearthRepository
@@ -35,6 +37,7 @@ import com.aimfirststudios.walkrpg.domain.repository.SignUpOutcome
 import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.EquipmentSlot
 import com.kinhearth.domain.catalog.SkillType
+import com.kinhearth.domain.catalog.WorldBossCatalog
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.flow.Flow
@@ -64,9 +67,11 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
     private val exploredHexesByTribe = mutableMapOf<String, MutableMap<HexCoordinate, ExploredHex>>()
     private val expeditionsById = mutableMapOf<String, PetExpedition>()
     private val activityLogByTribe = mutableMapOf<String, MutableList<TribeActivityEvent>>()
+    private val worldBossesByTribe = mutableMapOf<String, MutableList<TribeWorldBoss>>()
 
     private val activityStream = MutableSharedFlow<TribeActivityEvent>(extraBufferCapacity = 64)
     private val hexStream = MutableSharedFlow<ExploredHex>(extraBufferCapacity = 64)
+    private val worldBossStream = MutableSharedFlow<TribeWorldBoss>(extraBufferCapacity = 64)
 
     private var nextIdCounter = 1
 
@@ -197,6 +202,7 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
             ?.sortedByDescending { it.createdAtEpochMillis }
             ?.take(40)
             .orEmpty()
+        val activeWorldBoss = ensureActiveWorldBoss(activeTribe.id, exploredHexes)
 
         return KinhearthSnapshot(
             player = player,
@@ -214,7 +220,41 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
             exploredHexes = exploredHexes,
             activeExpeditions = activeExpeditions,
             tribeActivityFeed = activityFeed,
+            activeWorldBoss = activeWorldBoss,
         )
+    }
+
+    @OptIn(ExperimentalTime::class)
+    private fun ensureActiveWorldBoss(
+        tribeId: String,
+        exploredHexes: List<ExploredHex>,
+    ): TribeWorldBoss {
+        val nowMillis = Clock.System.now().toEpochMilliseconds()
+        val (weekStart, weekEnd) = WorldBossCatalog.currentWeekWindow(nowMillis)
+        val bosses = worldBossesByTribe.getOrPut(tribeId) { mutableListOf() }
+        val existing = bosses.firstOrNull { it.weekStartsAtEpochMillis == weekStart }
+        if (existing != null) {
+            return existing
+        }
+        val weekIndex = WorldBossCatalog.weekIndexFor(nowMillis)
+        val template = WorldBossCatalog.templateForWeek(weekIndex)
+        val tier = WorldBossCatalog.highestUnlockedTier(exploredHexes)
+        val scaledHp = WorldBossCatalog.scaledMaxHp(template, tier)
+        val created = TribeWorldBoss(
+            id = "boss-${nextIdCounter++}",
+            tribeId = tribeId,
+            bossKey = template.bossKey,
+            bossName = template.bossName,
+            tier = tier,
+            maxHp = scaledHp,
+            currentHp = scaledHp,
+            weekStartsAtEpochMillis = weekStart,
+            weekEndsAtEpochMillis = weekEnd,
+            defeated = false,
+            rewardClaimedBy = emptyList(),
+        )
+        bosses.add(created)
+        return created
     }
 
     override suspend fun createTribeWithStarterEgg(
@@ -661,6 +701,160 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
 
     override fun observeExploredHexes(tribeId: String): Flow<ExploredHex> =
         hexStream.filter { it.tribeId == tribeId }
+
+    @OptIn(ExperimentalTime::class)
+    override suspend fun dealWorldBossDamage(
+        bossId: String,
+        damage: Long,
+    ): TribeWorldBoss {
+        require(damage > 0L) { "Damage must be positive." }
+        for ((tribeId, list) in worldBossesByTribe) {
+            val index = list.indexOfFirst { it.id == bossId }
+            if (index >= 0) {
+                val boss = list[index]
+                val nowMillis = Clock.System.now().toEpochMilliseconds()
+                if (boss.defeated || boss.isExpiredAt(nowMillis)) {
+                    return boss
+                }
+                val newHp = (boss.currentHp - damage).coerceAtLeast(0L)
+                val nowDefeated = newHp == 0L
+                val updated = boss.copy(
+                    currentHp = newHp,
+                    defeated = nowDefeated,
+                )
+                list[index] = updated
+                worldBossStream.tryEmit(updated)
+
+                if (nowDefeated) {
+                    val activeUser = _sessionState.value as? AuthSessionState.Authenticated
+                    val player = activeUser?.let { playersByUserId[it.userId] }
+                    val actorName = player?.displayName ?: "A Trailblazer"
+                    logTribeActivity(
+                        tribeId = tribeId,
+                        actorPlayerId = player?.id,
+                        eventType = "boss_defeated",
+                        summary = "$actorName dealt the final blow to Tier ${updated.tier} ${updated.bossName}! Claim your Boss Chest!",
+                    )
+                }
+                return updated
+            }
+        }
+        error("World Boss not found.")
+    }
+
+    override suspend fun claimWorldBossReward(
+        playerId: String,
+        tribeId: String,
+        bossId: String,
+        reward: BossChestReward,
+        currentPersonalInventory: InventoryMap,
+        updatedPlayer: Player,
+    ): TribeWorldBoss {
+        val list = worldBossesByTribe[tribeId] ?: error("World Boss not found.")
+        val index = list.indexOfFirst { it.id == bossId }
+        require(index >= 0) { "World Boss not found." }
+        val boss = list[index]
+        require(boss.defeated) { "World Boss must be defeated before claiming the Boss Chest." }
+        require(!boss.hasClaimedReward(playerId)) { "Boss Chest already claimed by this player." }
+
+        val updatedBoss = boss.copy(rewardClaimedBy = boss.rewardClaimedBy + playerId)
+        list[index] = updatedBoss
+        worldBossStream.tryEmit(updatedBoss)
+
+        val personalMap = playerInventories.getOrPut(playerId) { mutableMapOf() }
+        reward.materials.forEach { (key, delta) ->
+            personalMap[key.dbKey] = currentPersonalInventory.quantityOf(key) + delta
+        }
+        playersByUserId[updatedPlayer.userId] = updatedPlayer
+
+        val bonusEgg = Pet(
+            id = "pet-${nextIdCounter++}",
+            originTribeId = tribeId,
+            name = "Mystery Egg",
+            species = reward.bonusEggSpeciesKey,
+            stage = PetStage.EGG,
+            bondXp = 0L,
+            hatchStepsRemaining = PetProgression.STARTER_EGG_HATCH_STEPS,
+        )
+        petsById[bonusEgg.id] = bonusEgg
+        custodyByPetId[bonusEgg.id] = PetCustody(
+            petId = bonusEgg.id,
+            tribeId = tribeId,
+            custodianPlayerId = null,
+            role = PetCustodyRole.SANCTUARY,
+        )
+        return updatedBoss
+    }
+
+    override suspend fun fuseTribePets(
+        tribeId: String,
+        petAId: String,
+        petBId: String,
+        newName: String,
+        newSpecies: String,
+    ): Pet {
+        require(petAId != petBId) { "Select two distinct companions to fuse." }
+        val cleanName = newName.trim()
+        require(cleanName.isNotBlank()) { "Hybrid companion name cannot be blank." }
+        val cleanSpecies = newSpecies.trim()
+        require(cleanSpecies.isNotBlank()) { "Hybrid species cannot be blank." }
+
+        val petA = petsById[petAId] ?: error("First companion not found.")
+        val petB = petsById[petBId] ?: error("Second companion not found.")
+        val custodyA = custodyByPetId[petAId] ?: error("First companion custody not found.")
+        val custodyB = custodyByPetId[petBId] ?: error("Second companion custody not found.")
+
+        require(
+            petA.originTribeId == tribeId &&
+                petB.originTribeId == tribeId &&
+                custodyA.tribeId == tribeId &&
+                custodyB.tribeId == tribeId &&
+                custodyA.role == PetCustodyRole.SANCTUARY &&
+                custodyB.role == PetCustodyRole.SANCTUARY &&
+                custodyA.custodianPlayerId == null &&
+                custodyB.custodianPlayerId == null &&
+                petA.stage == PetStage.GUARDIAN &&
+                petB.stage == PetStage.GUARDIAN
+        ) {
+            "Both pets must be resting in the Tribe Sanctuary and at Guardian stage to fuse."
+        }
+
+        petsById.remove(petAId)
+        petsById.remove(petBId)
+        custodyByPetId.remove(petAId)
+        custodyByPetId.remove(petBId)
+
+        val hybridEgg = Pet(
+            id = "pet-${nextIdCounter++}",
+            originTribeId = tribeId,
+            name = cleanName,
+            species = cleanSpecies,
+            stage = PetStage.EGG,
+            bondXp = 0L,
+            hatchStepsRemaining = PetProgression.HYBRID_EGG_HATCH_STEPS,
+        )
+        petsById[hybridEgg.id] = hybridEgg
+        custodyByPetId[hybridEgg.id] = PetCustody(
+            petId = hybridEgg.id,
+            tribeId = tribeId,
+            custodianPlayerId = null,
+            role = PetCustodyRole.SANCTUARY,
+        )
+
+        val activeUser = _sessionState.value as? AuthSessionState.Authenticated
+        val player = activeUser?.let { playersByUserId[it.userId] }
+        val actorName = player?.displayName ?: "A Trailblazer"
+        logTribeActivity(
+            tribeId = tribeId,
+            actorPlayerId = player?.id,
+            eventType = "pet_fused",
+            summary = "$actorName fused ${petA.name} & ${petB.name} into a rare $cleanSpecies Egg!",
+        )
+        return hybridEgg
+    }
+
+    override fun observeWorldBoss(tribeId: String): Flow<TribeWorldBoss> =
+        worldBossStream.filter { it.tribeId == tribeId }
 
     override suspend fun fastForwardExpeditionForSandbox(
         expeditionId: String,

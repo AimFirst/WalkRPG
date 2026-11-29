@@ -50,11 +50,14 @@ import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetCustodyRole
 import com.aimfirststudios.walkrpg.domain.model.PetExpedition
+import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.Player
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
 import com.aimfirststudios.walkrpg.presentation.KinhearthViewModel
 import com.aimfirststudios.walkrpg.ui.components.PetAvatarCanvas
+import com.aimfirststudios.walkrpg.ui.components.PetFusionAltarCard
+import com.aimfirststudios.walkrpg.ui.components.PetFusionBottomSheet
 import com.aimfirststudios.walkrpg.ui.components.badgeColor
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.catalog.BuildingCatalog
@@ -85,10 +88,12 @@ fun SanctuaryScreen(
     onDispatchExpedition: (String, HexCoordinate, ExpeditionDuration) -> Unit,
     onClaimExpedition: (String) -> Unit,
     onFastForwardSandboxExpedition: (String) -> Unit,
+    onFusePets: (String, String, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var renamingPet by remember { mutableStateOf<Pet?>(null) }
     var dispatchTargetPet by remember { mutableStateOf<Pet?>(null) }
+    var showFusionSheet by remember { mutableStateOf(false) }
     var nowEpochMillis by remember { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }
 
     LaunchedEffect(activeExpeditions) {
@@ -198,7 +203,7 @@ fun SanctuaryScreen(
                         val remainingSec = expedition.remainingSecondsAt(nowEpochMillis)
                         val progress = expedition.progressAt(nowEpochMillis)
                         val elementMatched = pet != null && targetHex != null &&
-                            ExpeditionResolver.isElementMatched(pet.element, targetHex.biome)
+                            ExpeditionResolver.isElementMatched(pet, targetHex.biome)
 
                         Surface(
                             color = KinhearthPalette.CardElevated,
@@ -316,10 +321,15 @@ fun SanctuaryScreen(
                     incubatorEntries.forEach { entry ->
                         val egg = entry.pet
                         val equippedByMe = entry.isEquippedBy(player.id)
+                        val hatchTarget = PetProgression.eggHatchTargetSteps(egg).toFloat()
                         val hatchedFraction = (
-                            (PetProgression.STARTER_EGG_HATCH_STEPS - egg.hatchStepsRemaining).toFloat() /
-                                PetProgression.STARTER_EGG_HATCH_STEPS.toFloat()
+                            (hatchTarget - egg.hatchStepsRemaining.toFloat()) /
+                                hatchTarget
                             ).coerceIn(0f, 1f)
+                        val elementSummary = egg.speciesInfo.elements.joinToString(" / ") {
+                            "${it.icon} ${it.displayName}"
+                        }
+                        val hybridTag = if (egg.speciesInfo.isHybrid) " • Hybrid" else ""
 
                         Surface(
                             color = KinhearthPalette.CardElevated,
@@ -339,7 +349,7 @@ fun SanctuaryScreen(
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Text(
-                                        text = "${egg.element.icon} ${egg.species} Egg (${egg.element.displayName})",
+                                        text = "${egg.speciesInfo.displayName} Egg ($elementSummary$hybridTag)",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                     )
@@ -375,6 +385,13 @@ fun SanctuaryScreen(
                 }
             }
         }
+
+        // Guardian Fusion Altar
+        PetFusionAltarCard(
+            tribePets = tribePets,
+            isBusy = isBusy,
+            onOpenFusionAltar = { showFusionSheet = true },
+        )
 
         // Hatched Tribe Companions (Active Partner & Sanctuary Roster)
         Card(
@@ -443,8 +460,12 @@ fun SanctuaryScreen(
                                                 color = pet.element.badgeColor().copy(alpha = 0.25f),
                                                 shape = RoundedCornerShape(8.dp),
                                             ) {
+                                                val badgeElements = pet.speciesInfo.elements.joinToString(" / ") {
+                                                    "${it.icon} ${it.displayName}"
+                                                }
+                                                val hybridSuffix = if (pet.speciesInfo.isHybrid) " • Hybrid" else ""
                                                 Text(
-                                                    text = "${pet.element.icon} ${pet.element.displayName}",
+                                                    text = "$badgeElements$hybridSuffix",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = KinhearthPalette.Parchment,
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -452,7 +473,7 @@ fun SanctuaryScreen(
                                             }
                                         }
                                         Text(
-                                            text = "${pet.species} • ${pet.stage.displayName} • Bond Lv. ${PetProgression.bondLevel(pet.bondXp)} (${pet.bondXp} XP)",
+                                            text = "${pet.speciesInfo.displayName} • ${pet.stage.displayName} • Bond Lv. ${PetProgression.bondLevel(pet.bondXp)} (${pet.bondXp} XP)",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = KinhearthPalette.MutedSage,
                                         )
@@ -580,7 +601,7 @@ fun SanctuaryScreen(
         var selectedHex by remember(pet.id) {
             mutableStateOf(
                 wildExploredHexes.firstOrNull {
-                    ExpeditionResolver.isElementMatched(pet.element, it.biome)
+                    ExpeditionResolver.isElementMatched(pet, it.biome)
                 } ?: wildExploredHexes.firstOrNull()
             )
         }
@@ -620,7 +641,7 @@ fun SanctuaryScreen(
                 }
 
                 wildExploredHexes.forEach { hex ->
-                    val isMatched = ExpeditionResolver.isElementMatched(pet.element, hex.biome)
+                    val isMatched = ExpeditionResolver.isElementMatched(pet, hex.biome)
                     val isSelected = selectedHex?.coordinate == hex.coordinate
                     Surface(
                         color = if (isSelected) KinhearthPalette.MossGreenDark else KinhearthPalette.CardElevated,
@@ -705,5 +726,17 @@ fun SanctuaryScreen(
                 Spacer(Modifier.height(14.dp))
             }
         }
+    }
+
+    if (showFusionSheet) {
+        val eligibleGuardians = tribePets.filter {
+            it.isAvailableInSanctuary && it.pet.stage == PetStage.GUARDIAN
+        }
+        PetFusionBottomSheet(
+            eligibleGuardians = eligibleGuardians,
+            isBusy = isBusy,
+            onDismiss = { showFusionSheet = false },
+            onFusePets = onFusePets,
+        )
     }
 }

@@ -1,6 +1,7 @@
 package com.aimfirststudios.walkrpg.domain.repository
 
 import com.aimfirststudios.walkrpg.domain.engine.StepResolutionResult
+import com.aimfirststudios.walkrpg.domain.model.BossChestReward
 import com.aimfirststudios.walkrpg.domain.model.CraftingJob
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
@@ -18,6 +19,7 @@ import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.model.TribeMembership
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
+import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
 import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.EquipmentSlot
 import kotlinx.coroutines.flow.Flow
@@ -38,6 +40,7 @@ data class KinhearthSnapshot(
     val exploredHexes: List<ExploredHex> = emptyList(),
     val activeExpeditions: List<PetExpedition> = emptyList(),
     val tribeActivityFeed: List<TribeActivityEvent> = emptyList(),
+    val activeWorldBoss: TribeWorldBoss? = null,
 ) {
     val activePartnerEntry: TribePetWithCustody?
         get() = tribePets.firstOrNull { it.isEquippedBy(player.id) }
@@ -170,6 +173,30 @@ interface KinhearthRepository {
     fun observeTribeActivity(tribeId: String): Flow<TribeActivityEvent>
 
     fun observeExploredHexes(tribeId: String): Flow<ExploredHex>
+
+    suspend fun dealWorldBossDamage(
+        bossId: String,
+        damage: Long,
+    ): TribeWorldBoss
+
+    suspend fun claimWorldBossReward(
+        playerId: String,
+        tribeId: String,
+        bossId: String,
+        reward: BossChestReward,
+        currentPersonalInventory: InventoryMap,
+        updatedPlayer: Player,
+    ): TribeWorldBoss
+
+    suspend fun fuseTribePets(
+        tribeId: String,
+        petAId: String,
+        petBId: String,
+        newName: String,
+        newSpecies: String,
+    ): Pet
+
+    fun observeWorldBoss(tribeId: String): Flow<TribeWorldBoss>
 
     suspend fun fastForwardExpeditionForSandbox(
         expeditionId: String,

@@ -14,7 +14,10 @@ import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.CraftRecipe
 import com.kinhearth.domain.catalog.EquipmentItem
 import com.kinhearth.domain.catalog.EquipmentSlot
+import com.kinhearth.domain.catalog.PetFusionCatalog
+import com.kinhearth.domain.catalog.PetSpeciesCatalog
 import com.kinhearth.domain.catalog.SkillType
+import com.kinhearth.domain.catalog.WorldBossCatalog
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -321,5 +324,151 @@ class KinhearthGameLoopTest {
         )
         val afterWalk = backend.loadSnapshot("sandbox-leo@kinhearth.dev", "Leo")
         assertEquals(1_000, afterWalk.player.overdriveStepsRemaining)
+    }
+
+    @Test
+    fun fullWorldBossLoopDealDamageDefeatLogVictoryAndClaimChestOnce() = runTest {
+        val backend = InMemorySandboxBackend()
+        val resolver = StepResolver(random = Random(31))
+
+        backend.signUpWithEmail("kaelen@kinhearth.dev", "secret123")
+        val initSnap = backend.loadSnapshot("sandbox-kaelen@kinhearth.dev", "Kaelen")
+        val tribe = backend.createTribeWithStarterEgg(initSnap.player, "Dawnwatch")
+        val snap1 = backend.loadSnapshot("sandbox-kaelen@kinhearth.dev", "Kaelen")
+
+        val boss = assertNotNull(snap1.activeWorldBoss)
+        assertEquals(1, boss.tier)
+        assertEquals(boss.maxHp, boss.currentHp)
+
+        val woods = snap1.exploredHexes.first { it.coordinate == HexCoordinate.STARTER_WOODS }
+        val walk = resolver.resolve(
+            stepDelta = 1_500L,
+            hex = woods,
+            player = snap1.player,
+            playerSkills = snap1.playerSkills,
+            loadout = snap1.playerLoadout,
+            tribeBuildings = snap1.tribeBuildings,
+        )
+        assertTrue(walk.worldBossDamage > 0L)
+
+        val damaged = backend.dealWorldBossDamage(boss.id, walk.worldBossDamage)
+        assertEquals(boss.maxHp - walk.worldBossDamage, damaged.currentHp)
+        assertEquals(false, damaged.defeated)
+
+        // Deal overwhelming damage to defeat the boss and clamp HP at 0
+        val defeatedBoss = backend.dealWorldBossDamage(boss.id, boss.maxHp * 2L)
+        assertEquals(0L, defeatedBoss.currentHp)
+        assertTrue(defeatedBoss.defeated)
+
+        val snapAfterDefeat = backend.loadSnapshot("sandbox-kaelen@kinhearth.dev", "Kaelen")
+        assertTrue(snapAfterDefeat.tribeActivityFeed.any { it.eventType == "boss_defeated" })
+
+        val reward = WorldBossCatalog.chestRewardFor(defeatedBoss)
+        val claimedBoss = backend.claimWorldBossReward(
+            playerId = snapAfterDefeat.player.id,
+            tribeId = tribe.id,
+            bossId = boss.id,
+            reward = reward,
+            currentPersonalInventory = snapAfterDefeat.personalInventory,
+            updatedPlayer = snapAfterDefeat.player.copy(xp = snapAfterDefeat.player.xp + reward.xpBonus),
+        )
+        assertTrue(claimedBoss.hasClaimedReward(snapAfterDefeat.player.id))
+
+        val postClaim = backend.loadSnapshot("sandbox-kaelen@kinhearth.dev", "Kaelen")
+        assertTrue(postClaim.personalInventory.quantityOf(ItemKey.OAK_WOOD) >= reward.materials.getValue(ItemKey.OAK_WOOD))
+        assertEquals(2, postClaim.tribePets.size)
+        assertTrue(postClaim.tribePets.any { it.pet.isEgg && it.pet.species == reward.bonusEggSpeciesKey })
+
+        // Double claim must fail
+        assertFailsWith<IllegalArgumentException> {
+            backend.claimWorldBossReward(
+                playerId = postClaim.player.id,
+                tribeId = tribe.id,
+                bossId = boss.id,
+                reward = reward,
+                currentPersonalInventory = postClaim.personalInventory,
+                updatedPlayer = postClaim.player,
+            )
+        }
+    }
+
+    @Test
+    fun fullPetFusionLoopFusesTwoSanctuaryGuardiansIntoHybridEgg() = runTest {
+        val backend = InMemorySandboxBackend()
+        val resolver = StepResolver(random = Random(53))
+
+        backend.signUpWithEmail("mira@kinhearth.dev", "secret123")
+        val initSnap = backend.loadSnapshot("sandbox-mira@kinhearth.dev", "Mira")
+        val tribe = backend.createTribeWithStarterEgg(initSnap.player, "Emberglen")
+
+        // Adopt two extra eggs: Emberpup (Flame) and Craglet (Stone)
+        val emberEgg = backend.adoptSanctuaryEgg(initSnap.player.id, tribe.id, "Emberpup", 0L)
+        val cragEgg = backend.adoptSanctuaryEgg(initSnap.player.id, tribe.id, "Craglet", 0L)
+
+        // Walk 6,000 steps to hatch and raise both Sanctuary eggs to Guardian stage
+        val snapBeforeWalk = backend.loadSnapshot("sandbox-mira@kinhearth.dev", "Mira")
+        val woods = snapBeforeWalk.exploredHexes.first { it.coordinate == HexCoordinate.STARTER_WOODS }
+        val bigWalk = resolver.resolve(
+            stepDelta = 6_000L,
+            hex = woods,
+            player = snapBeforeWalk.player,
+            playerSkills = snapBeforeWalk.playerSkills,
+        )
+        val raisedEmber = com.aimfirststudios.walkrpg.domain.engine.PetProgression.applyWalkSteps(
+            pet = emberEgg,
+            stepDelta = 6_000L,
+        ).updatedPet
+        val raisedCrag = com.aimfirststudios.walkrpg.domain.engine.PetProgression.applyWalkSteps(
+            pet = cragEgg,
+            stepDelta = 6_000L,
+        ).updatedPet
+        assertEquals(PetStage.GUARDIAN, raisedEmber.stage)
+        assertEquals(PetStage.GUARDIAN, raisedCrag.stage)
+
+        backend.persistStepResolution(
+            player = snapBeforeWalk.player,
+            tribeId = tribe.id,
+            currentMembershipSteps = 0L,
+            currentPersonalInventory = snapBeforeWalk.personalInventory,
+            currentTribeInventory = snapBeforeWalk.tribeInventory,
+            result = bigWalk,
+        )
+        backend.updateIncubatorPets(listOf(raisedEmber, raisedCrag))
+
+        val preFusion = backend.loadSnapshot("sandbox-mira@kinhearth.dev", "Mira")
+        val emberEntry = preFusion.tribePets.first { it.pet.id == emberEgg.id }
+        val cragEntry = preFusion.tribePets.first { it.pet.id == cragEgg.id }
+        val recipe = PetFusionCatalog.resolveRecipe(emberEntry.pet, cragEntry.pet)
+        assertEquals(PetSpeciesCatalog.MagmaDrake, recipe.resultSpecies)
+
+        val hybridEgg = backend.fuseTribePets(
+            tribeId = tribe.id,
+            petAId = emberEntry.pet.id,
+            petBId = cragEntry.pet.id,
+            newName = "Pyroclast",
+            newSpecies = recipe.resultSpecies.speciesKey,
+        )
+        assertEquals(PetStage.EGG, hybridEgg.stage)
+        assertEquals(3_000, hybridEgg.hatchStepsRemaining)
+        assertEquals(PetSpeciesCatalog.MagmaDrake.speciesKey, hybridEgg.species)
+
+        val postFusion = backend.loadSnapshot("sandbox-mira@kinhearth.dev", "Mira")
+        assertTrue(postFusion.tribePets.none { it.pet.id == emberEgg.id || it.pet.id == cragEgg.id })
+        val fusedEntry = postFusion.tribePets.first { it.pet.id == hybridEgg.id }
+        assertEquals(PetCustodyRole.SANCTUARY, fusedEntry.custody.role)
+        assertTrue(postFusion.tribeActivityFeed.any { it.eventType == "pet_fused" })
+
+        // Walk 3,000 steps to hatch the hybrid Magma Drake
+        val hatchedHybrid = com.aimfirststudios.walkrpg.domain.engine.PetProgression.applyWalkSteps(
+            pet = fusedEntry.pet,
+            stepDelta = 3_000L,
+        ).updatedPet
+        backend.updateIncubatorPets(listOf(hatchedHybrid))
+
+        val postHatch = backend.loadSnapshot("sandbox-mira@kinhearth.dev", "Mira")
+        val drake = postHatch.tribePets.first { it.pet.id == hybridEgg.id }.pet
+        assertEquals(PetStage.HATCHLING, drake.stage)
+        assertEquals("Pyroclast", drake.name)
+        assertEquals(PetSpeciesCatalog.MagmaDrake, drake.speciesInfo)
     }
 }

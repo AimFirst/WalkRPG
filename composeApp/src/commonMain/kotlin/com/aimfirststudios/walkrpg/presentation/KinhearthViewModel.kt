@@ -8,6 +8,7 @@ import com.aimfirststudios.walkrpg.data.supabase.SupabaseAuthRepository
 import com.aimfirststudios.walkrpg.data.supabase.SupabaseClientFactory
 import com.aimfirststudios.walkrpg.data.supabase.SupabaseKinhearthRepository
 import com.aimfirststudios.walkrpg.domain.engine.ExpeditionResolver
+import com.aimfirststudios.walkrpg.domain.engine.LevelProgression
 import com.aimfirststudios.walkrpg.domain.engine.PetProgression
 import com.aimfirststudios.walkrpg.domain.engine.PlayerStatsCalculator
 import com.aimfirststudios.walkrpg.domain.engine.StepResolver
@@ -42,10 +43,13 @@ import com.kinhearth.domain.catalog.ConsumableCatalog
 import com.kinhearth.domain.catalog.CraftingCalculator
 import com.kinhearth.domain.catalog.EquipmentCatalog
 import com.kinhearth.domain.catalog.EquipmentSlot
+import com.kinhearth.domain.catalog.PetFusionCatalog
+import com.kinhearth.domain.catalog.PetFusionValidation
 import com.kinhearth.domain.catalog.PetSpeciesCatalog
 import com.kinhearth.domain.catalog.PetTreatItem
 import com.kinhearth.domain.catalog.RecipeCatalog
 import com.kinhearth.domain.catalog.SkillType
+import com.kinhearth.domain.catalog.WorldBossCatalog
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.Job
@@ -107,6 +111,7 @@ class KinhearthViewModel(
     private var authObserverJob: Job? = null
     private var realtimeActivityJob: Job? = null
     private var realtimeHexJob: Job? = null
+    private var realtimeWorldBossJob: Job? = null
     private var observedTribeId: String? = null
     private var pendingDisplayName: String = ""
 
@@ -203,6 +208,7 @@ class KinhearthViewModel(
                                 exploredHexes = emptyList(),
                                 activeExpeditions = emptyList(),
                                 tribeActivityFeed = emptyList(),
+                                activeWorldBoss = null,
                                 isRealtimeConnected = false,
                             )
                         }
@@ -431,6 +437,7 @@ class KinhearthViewModel(
         }
     }
 
+    @OptIn(ExperimentalTime::class)
     fun cashInSteps() {
         val state = _uiState.value
         val player = state.player ?: return
@@ -556,6 +563,23 @@ class KinhearthViewModel(
                 }
             }
 
+            // Automatically apply World Boss damage from steps + combat power
+            var bossDamageDealt = 0L
+            var bossDefeatedNow = false
+            val bossBefore = state.activeWorldBoss
+            val nowMillis = Clock.System.now().toEpochMilliseconds()
+            if (bossBefore != null && bossBefore.isActiveForDamageAt(nowMillis) && resolution.worldBossDamage > 0L) {
+                runCatching {
+                    activeGameRepository.dealWorldBossDamage(
+                        bossId = bossBefore.id,
+                        damage = resolution.worldBossDamage,
+                    )
+                }.onSuccess { updatedBoss ->
+                    bossDamageDealt = minOf(resolution.worldBossDamage, bossBefore.currentHp)
+                    bossDefeatedNow = !bossBefore.defeated && updatedBoss.defeated
+                }
+            }
+
             _uiState.update { current ->
                 current.copy(todaySyncedSteps = current.todaySyncedSteps + resolution.stepsProcessed)
             }
@@ -585,6 +609,8 @@ class KinhearthViewModel(
             }
 
             val statusHeadline = when {
+                bossDefeatedNow && bossBefore != null ->
+                    "Victory! Dealt $bossDamageDealt dmg and defeated ${bossBefore.bossName}! Claim your Boss Chest!"
                 resolution.stepsProcessed > 0L && workoutMinutes > 0 ->
                     "Cashed in ${resolution.stepsProcessed} steps & ${workoutMinutes}m workout (Overdrive: ${resolution.overdriveStepsRemaining} stp)!"
                 resolution.stepsProcessed > 0L ->
@@ -610,11 +636,104 @@ class KinhearthViewModel(
                         overdriveStepsUsed = resolution.overdriveStepsUsed,
                         overdriveStepsRemaining = resolution.overdriveStepsRemaining,
                         bonusEggDiscovered = discoveredEggSpeciesName != null,
+                        worldBossDamageDealt = bossDamageDealt,
+                        worldBossDefeated = bossDefeatedNow,
                     ),
                     companionReaction = reaction,
                     companionReactionCount = current.companionReactionCount + 1,
                     statusMessage = statusHeadline,
                 )
+            }
+        }
+    }
+
+    fun claimWorldBossChest() {
+        val state = _uiState.value
+        val player = state.player ?: return
+        val tribe = state.activeTribe ?: return
+        val boss = state.activeWorldBoss ?: return
+
+        if (!boss.defeated) {
+            _uiState.update {
+                it.copy(errorMessage = "${boss.bossName} must be defeated before claiming the Boss Chest.")
+            }
+            return
+        }
+        if (boss.hasClaimedReward(player.id)) {
+            _uiState.update {
+                it.copy(errorMessage = "You already claimed this week's Boss Chest!")
+            }
+            return
+        }
+
+        val reward = WorldBossCatalog.chestRewardFor(boss)
+        val newXp = player.xp + reward.xpBonus
+        val updatedPlayer = player.copy(
+            xp = newXp,
+            level = LevelProgression.levelForTotalXp(newXp),
+        )
+
+        runGuarded {
+            activeGameRepository.claimWorldBossReward(
+                playerId = player.id,
+                tribeId = tribe.id,
+                bossId = boss.id,
+                reward = reward,
+                currentPersonalInventory = state.personalInventory,
+                updatedPlayer = updatedPlayer,
+            )
+            refreshSnapshot(preferredTribeId = tribe.id)
+            val lootSummary = reward.materials.entries.joinToString(", ") { (key, qty) ->
+                "+$qty ${key.displayName}"
+            }
+            _uiState.update {
+                it.copy(
+                    statusMessage = "Claimed Boss Chest: $lootSummary, +${reward.xpBonus} XP & a ${reward.bonusEggDisplayName} Mystery Egg!",
+                )
+            }
+        }
+    }
+
+    fun fuseTribePets(
+        petAId: String,
+        petBId: String,
+        customName: String,
+    ) {
+        val state = _uiState.value
+        val tribe = state.activeTribe ?: return
+        val petAEntry = state.tribePets.firstOrNull { it.pet.id == petAId }
+        val petBEntry = state.tribePets.firstOrNull { it.pet.id == petBId }
+        if (petAEntry == null || petBEntry == null) {
+            _uiState.update { it.copy(errorMessage = "Select two Sanctuary Guardians to fuse.") }
+            return
+        }
+
+        when (val validation = PetFusionCatalog.validateFusion(petAEntry, petBEntry)) {
+            is PetFusionValidation.Invalid -> {
+                _uiState.update { it.copy(errorMessage = validation.reason) }
+                return
+            }
+
+            is PetFusionValidation.Valid -> {
+                val targetSpecies = validation.recipe.resultSpecies
+                val cleanName = customName.trim().ifBlank { targetSpecies.defaultHatchedName }
+                runGuarded {
+                    activeGameRepository.fuseTribePets(
+                        tribeId = tribe.id,
+                        petAId = petAEntry.pet.id,
+                        petBId = petBEntry.pet.id,
+                        newName = cleanName,
+                        newSpecies = targetSpecies.speciesKey,
+                    )
+                    refreshSnapshot(preferredTribeId = tribe.id)
+                    _uiState.update { current ->
+                        current.copy(
+                            statusMessage = "Fusion complete! ${petAEntry.pet.name} & ${petBEntry.pet.name} became a rare ${targetSpecies.displayName} Egg ($cleanName) in the Shared Incubator!",
+                            companionReaction = CompanionReaction.HATCHED,
+                            companionReactionCount = current.companionReactionCount + 1,
+                        )
+                    }
+                }
             }
         }
     }
@@ -801,7 +920,7 @@ class KinhearthViewModel(
                 finishesAtEpochMillis = finishesAt,
             )
             refreshSnapshot(preferredTribeId = tribe.id)
-            val bonusTag = if (ExpeditionResolver.isElementMatched(pet.element, targetHex.biome)) {
+            val bonusTag = if (ExpeditionResolver.isElementMatched(pet, targetHex.biome)) {
                 " (+30% Element Match!)"
             } else {
                 ""
@@ -1201,6 +1320,7 @@ class KinhearthViewModel(
                 activeAdventureCoord = validCoord,
                 activeExpeditions = snapshot.activeExpeditions,
                 tribeActivityFeed = snapshot.tribeActivityFeed,
+                activeWorldBoss = snapshot.activeWorldBoss,
             )
         }
 
@@ -1274,13 +1394,25 @@ class KinhearthViewModel(
                     }
                 }
         }
+
+        realtimeWorldBossJob = viewModelScope.launch {
+            activeGameRepository.observeWorldBoss(tribeId)
+                .catch { /* Keep snapshot boss if stream closes */ }
+                .collect { updatedBoss ->
+                    _uiState.update { current ->
+                        current.copy(activeWorldBoss = updatedBoss)
+                    }
+                }
+        }
     }
 
     private fun stopRealtimeSubscriptions() {
         realtimeActivityJob?.cancel()
         realtimeHexJob?.cancel()
+        realtimeWorldBossJob?.cancel()
         realtimeActivityJob = null
         realtimeHexJob = null
+        realtimeWorldBossJob = null
         observedTribeId = null
     }
 
