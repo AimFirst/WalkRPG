@@ -537,6 +537,7 @@ class SupabaseKinhearthRepository(
                     level = result.updatedPlayer.level,
                     xp = result.updatedPlayer.xp,
                     lastStepSyncAt = nowIso,
+                    overdriveStepsRemaining = result.updatedPlayer.overdriveStepsRemaining,
                 )
             ) {
                 filter {

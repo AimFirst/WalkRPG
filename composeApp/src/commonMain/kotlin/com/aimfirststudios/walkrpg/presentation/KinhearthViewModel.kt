@@ -33,6 +33,9 @@ import com.aimfirststudios.walkrpg.domain.steps.HealthSensorState
 import com.aimfirststudios.walkrpg.domain.steps.MockStepSource
 import com.aimfirststudios.walkrpg.domain.steps.PlatformStepBridge
 import com.aimfirststudios.walkrpg.domain.steps.StepSource
+import com.aimfirststudios.walkrpg.domain.wear.NoOpWearSyncBridge
+import com.aimfirststudios.walkrpg.domain.wear.WearSyncBridge
+import com.aimfirststudios.walkrpg.wear.contract.WearStateSnapshot
 import com.kinhearth.domain.catalog.BuildingCatalog
 import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.ConsumableCatalog
@@ -46,10 +49,12 @@ import com.kinhearth.domain.catalog.SkillType
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -59,6 +64,8 @@ class KinhearthViewModel(
     private val platformStepBridge: PlatformStepBridge? = platformStepSource as? PlatformStepBridge,
     private val mockStepSource: MockStepSource = MockStepSource(),
     private val stepResolver: StepResolver = StepResolver(),
+    private val wearSyncBridge: WearSyncBridge = NoOpWearSyncBridge,
+    private val externalSyncTrigger: Flow<Unit> = emptyFlow(),
 ) : ViewModel() {
 
     private val sandboxBackend = InMemorySandboxBackend()
@@ -105,9 +112,22 @@ class KinhearthViewModel(
 
     init {
         observeDebugSteps()
+        observeDebugWorkoutMinutes()
         observeHealthSensor()
+        observeExternalSyncTrigger()
         if (appConfig.isConfigured) {
             bindAuthSessionObserver(supabaseAuthRepository, isSandbox = false)
+        }
+    }
+
+    private fun observeExternalSyncTrigger() {
+        viewModelScope.launch {
+            externalSyncTrigger.collect {
+                val current = _uiState.value
+                if (current.stage == ScreenStage.MAIN_GAME && !current.isBusy) {
+                    cashInSteps()
+                }
+            }
         }
     }
 
@@ -115,6 +135,14 @@ class KinhearthViewModel(
         viewModelScope.launch {
             mockStepSource.pendingSteps.collect { pending ->
                 _uiState.update { it.copy(pendingDebugSteps = pending) }
+            }
+        }
+    }
+
+    private fun observeDebugWorkoutMinutes() {
+        viewModelScope.launch {
+            mockStepSource.pendingWorkoutMinutes.collect { pendingMinutes ->
+                _uiState.update { it.copy(pendingDebugWorkoutMinutes = pendingMinutes) }
             }
         }
     }
@@ -342,6 +370,7 @@ class KinhearthViewModel(
                 errorMessage = null,
             )
         }
+        publishWearSnapshot()
     }
 
     fun unlockFrontierHex(preview: FrontierHexPreview) {
@@ -391,6 +420,17 @@ class KinhearthViewModel(
         }
     }
 
+    fun addDebugWorkout() {
+        mockStepSource.addDebugWorkoutMinutes(MockStepSource.DEFAULT_DEBUG_WORKOUT_MINUTES)
+        val granted = MockStepSource.DEFAULT_DEBUG_WORKOUT_MINUTES * StepResolver.OVERDRIVE_STEPS_PER_WORKOUT_MINUTE
+        _uiState.update {
+            it.copy(
+                statusMessage = "+30m debug workout queued (+$granted Overdrive Steps on Cash In)!",
+                errorMessage = null,
+            )
+        }
+    }
+
     fun cashInSteps() {
         val state = _uiState.value
         val player = state.player ?: return
@@ -405,11 +445,13 @@ class KinhearthViewModel(
 
         runGuarded {
             val pendingDebugBefore = mockStepSource.pendingSteps.value
+            val pendingWorkoutBefore = mockStepSource.pendingWorkoutMinutes.value
             val stepDelta = compositeStepSource.getNewStepsSince(player.lastStepSyncEpochMillis)
-            if (stepDelta <= 0L) {
+            val workoutMinutes = compositeStepSource.getWorkoutMinutesSince(player.lastStepSyncEpochMillis)
+            if (stepDelta <= 0L && workoutMinutes <= 0) {
                 _uiState.update {
                     it.copy(
-                        statusMessage = "No new steps since your last check-in. Take a walk or tap '+500 Debug Steps'!",
+                        statusMessage = "No new steps or workouts since your last check-in. Take a walk or tap '+500 Debug Steps'!",
                     )
                 }
                 return@runGuarded
@@ -423,6 +465,7 @@ class KinhearthViewModel(
                 loadout = state.playerLoadout,
                 tribeBuildings = state.tribeBuildings,
                 activePartnerPet = state.activePartnerPet,
+                workoutMinutes = workoutMinutes,
             )
 
             try {
@@ -438,6 +481,9 @@ class KinhearthViewModel(
                 if (pendingDebugBefore > 0L) {
                     mockStepSource.restoreSteps(pendingDebugBefore)
                 }
+                if (pendingWorkoutBefore > 0) {
+                    mockStepSource.restoreWorkoutMinutes(pendingWorkoutBefore)
+                }
                 throw e
             }
 
@@ -448,16 +494,20 @@ class KinhearthViewModel(
                 loadout = state.playerLoadout,
                 tribeBuildings = state.tribeBuildings,
             )
-            val incubatorUpdates = state.tribePets
-                .filter { it.custody.role == PetCustodyRole.SANCTUARY && it.pet.isEgg }
-                .map { entry ->
-                    PetProgression.applyWalkSteps(
-                        pet = entry.pet,
-                        stepDelta = stepDelta,
-                        hatchSpeedMultiplier = stats.petHatchSpeedMultiplier,
-                        bondXpMultiplier = stats.petBondMultiplier,
-                    )
-                }
+            val incubatorUpdates = if (stepDelta > 0L) {
+                state.tribePets
+                    .filter { it.custody.role == PetCustodyRole.SANCTUARY && it.pet.isEgg }
+                    .map { entry ->
+                        PetProgression.applyWalkSteps(
+                            pet = entry.pet,
+                            stepDelta = stepDelta,
+                            hatchSpeedMultiplier = stats.petHatchSpeedMultiplier,
+                            bondXpMultiplier = stats.petBondMultiplier,
+                        )
+                    }
+            } else {
+                emptyList()
+            }
             if (incubatorUpdates.isNotEmpty()) {
                 activeGameRepository.updateIncubatorPets(incubatorUpdates.map { it.updatedPet })
             }
@@ -486,24 +536,61 @@ class KinhearthViewModel(
                 }
             }
 
+            var discoveredEggSpeciesName: String? = null
+            if (resolution.bonusEggDiscovered) {
+                val eggSpecies = PetSpeciesCatalog.nextAdoptionSpecies(state.tribePets.size)
+                runCatching {
+                    activeGameRepository.adoptSanctuaryEgg(
+                        playerId = player.id,
+                        tribeId = tribe.id,
+                        species = eggSpecies.speciesKey,
+                        updatedSunberryCount = state.personalInventory.quantityOf(ItemKey.SUNBERRY),
+                    )
+                    discoveredEggSpeciesName = eggSpecies.displayName
+                    activeGameRepository.logTribeActivity(
+                        tribeId = tribe.id,
+                        actorPlayerId = player.id,
+                        eventType = "egg_discovered",
+                        summary = "${player.displayName} found a rare ${eggSpecies.displayName} Egg in ${targetHex.displayTitle}!",
+                    )
+                }
+            }
+
+            _uiState.update { current ->
+                current.copy(todaySyncedSteps = current.todaySyncedSteps + resolution.stepsProcessed)
+            }
             refreshSnapshot(preferredTribeId = tribe.id)
 
-            val petHeadline = resolution.petUpdate?.let { petUpdate ->
-                when {
-                    petUpdate.didHatch -> "${petUpdate.updatedPet.name} hatched from the Mystery Egg!"
-                    petUpdate.updatedPet.stage == PetStage.EGG ->
-                        "Egg warmed by ${petUpdate.hatchStepsApplied} steps (${petUpdate.updatedPet.hatchStepsRemaining} left to hatch)."
-                    petUpdate.didEvolve ->
-                        "${petUpdate.updatedPet.name} evolved into ${petUpdate.updatedPet.stage.displayName}!"
-                    else ->
-                        "${petUpdate.updatedPet.name} gained +${petUpdate.bondXpGained} Bond XP."
+            val petHeadline = when {
+                discoveredEggSpeciesName != null ->
+                    "Rare discovery! Found a $discoveredEggSpeciesName Egg for the Tribe Incubator!"
+                resolution.petUpdate != null && stepDelta > 0L -> resolution.petUpdate.let { petUpdate ->
+                    when {
+                        petUpdate.didHatch -> "${petUpdate.updatedPet.name} hatched from the Mystery Egg!"
+                        petUpdate.updatedPet.stage == PetStage.EGG ->
+                            "Egg warmed by ${petUpdate.hatchStepsApplied} steps (${petUpdate.updatedPet.hatchStepsRemaining} left to hatch)."
+                        petUpdate.didEvolve ->
+                            "${petUpdate.updatedPet.name} evolved into ${petUpdate.updatedPet.stage.displayName}!"
+                        else ->
+                            "${petUpdate.updatedPet.name} gained +${petUpdate.bondXpGained} Bond XP."
+                    }
                 }
+                else -> null
             }
 
             val reaction = if (resolution.petUpdate?.didHatch == true) {
                 CompanionReaction.HATCHED
             } else {
                 CompanionReaction.TAP_BOUNCE
+            }
+
+            val statusHeadline = when {
+                resolution.stepsProcessed > 0L && workoutMinutes > 0 ->
+                    "Cashed in ${resolution.stepsProcessed} steps & ${workoutMinutes}m workout (Overdrive: ${resolution.overdriveStepsRemaining} stp)!"
+                resolution.stepsProcessed > 0L ->
+                    "Cashed in ${resolution.stepsProcessed} steps across ${targetHex.displayTitle}!"
+                else ->
+                    "Logged ${workoutMinutes}m workout: +${resolution.overdriveStepsGranted} Overdrive Steps (2x XP & +25% Rare)!"
             }
 
             _uiState.update { current ->
@@ -519,10 +606,14 @@ class KinhearthViewModel(
                         monstersDefeated = resolution.monstersDefeated,
                         skillXpGained = resolution.skillXpGained,
                         leveledUpSkills = resolution.leveledUpSkills,
+                        workoutMinutesSynced = workoutMinutes,
+                        overdriveStepsUsed = resolution.overdriveStepsUsed,
+                        overdriveStepsRemaining = resolution.overdriveStepsRemaining,
+                        bonusEggDiscovered = discoveredEggSpeciesName != null,
                     ),
                     companionReaction = reaction,
                     companionReactionCount = current.companionReactionCount + 1,
-                    statusMessage = "Cashed in ${resolution.stepsProcessed} steps across ${targetHex.displayTitle}!",
+                    statusMessage = statusHeadline,
                 )
             }
         }
@@ -1119,6 +1210,26 @@ class KinhearthViewModel(
         } else {
             stopRealtimeSubscriptions()
         }
+        publishWearSnapshot()
+    }
+
+    @OptIn(ExperimentalTime::class)
+    private fun publishWearSnapshot() {
+        val state = _uiState.value
+        val player = state.player ?: return
+        val partner = state.activePartnerPet
+        val hex = state.activeAdventureHex
+        wearSyncBridge.pushStateSnapshot(
+            WearStateSnapshot(
+                partnerPetName = partner?.name ?: "No Partner",
+                partnerPetSpecies = partner?.speciesInfo?.displayName ?: "Sanctuary",
+                partnerPetStage = partner?.stage?.displayName ?: "Sanctuary",
+                currentHexName = hex?.displayTitle ?: "Whispering Woods",
+                overdriveRemaining = player.overdriveStepsRemaining.coerceAtLeast(0),
+                todaySyncedSteps = state.todaySyncedSteps,
+                updatedAtEpochMillis = Clock.System.now().toEpochMilliseconds(),
+            )
+        )
     }
 
     private fun ensureRealtimeSubscriptions(tribeId: String) {

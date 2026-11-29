@@ -15,6 +15,7 @@ import com.aimfirststudios.walkrpg.domain.model.ZoneBiome
 import com.kinhearth.domain.catalog.SkillType
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToLong
 import kotlin.random.Random
 
@@ -30,6 +31,7 @@ class StepResolver(
         loadout: PlayerLoadout = PlayerLoadout.empty(),
         tribeBuildings: TribeBuildingsMap = TribeBuildingsMap(),
         activePartnerPet: Pet? = null,
+        workoutMinutes: Int = 0,
     ): StepResolutionResult {
         val mappedBiome = when (zone) {
             StarterZone.WHISPERING_WOODS -> HexBiome.WHISPERING_WOODS
@@ -50,6 +52,7 @@ class StepResolver(
             loadout = loadout,
             tribeBuildings = tribeBuildings,
             activePartnerPet = activePartnerPet,
+            workoutMinutes = workoutMinutes,
         )
     }
 
@@ -61,8 +64,13 @@ class StepResolver(
         loadout: PlayerLoadout = PlayerLoadout.empty(),
         tribeBuildings: TribeBuildingsMap = TribeBuildingsMap(),
         activePartnerPet: Pet? = null,
+        workoutMinutes: Int = 0,
     ): StepResolutionResult {
         val safeSteps = stepDelta.coerceAtLeast(0L)
+        val safeWorkoutMinutes = workoutMinutes.coerceAtLeast(0)
+        val overdriveGranted = safeWorkoutMinutes * OVERDRIVE_STEPS_PER_WORKOUT_MINUTE
+        val startingOverdrive = player.overdriveStepsRemaining.coerceAtLeast(0) + overdriveGranted
+
         val stats = PlayerStatsCalculator.compute(
             player = player,
             skills = playerSkills,
@@ -72,13 +80,14 @@ class StepResolver(
         val stepsPerAction = stats.stepsPerAction
 
         if (safeSteps == 0L) {
+            val updatedPlayer = player.copy(overdriveStepsRemaining = startingOverdrive)
             return StepResolutionResult(
                 stepsProcessed = 0L,
                 stepsPerAction = stepsPerAction,
                 actionsResolved = 0,
                 remainderSteps = 0L,
                 xpGained = 0L,
-                updatedPlayer = player,
+                updatedPlayer = updatedPlayer,
                 leveledUp = false,
                 resourceDrops = emptyMap(),
                 scoutingPointsEarned = 0L,
@@ -95,11 +104,19 @@ class StepResolver(
                 skillXpGained = emptyMap(),
                 updatedSkills = playerSkills,
                 leveledUpSkills = emptyMap(),
+                overdriveStepsGranted = overdriveGranted,
+                overdriveStepsUsed = 0,
+                overdriveStepsRemaining = startingOverdrive,
+                overdriveActionsResolved = 0,
+                rareDropsTriggered = 0,
+                bonusEggDiscovered = false,
             )
         }
 
         val actionsResolved = (safeSteps / stepsPerAction).toInt()
         val remainderSteps = safeSteps % stepsPerAction
+        val overdriveStepsUsed = min(safeSteps, startingOverdrive.toLong()).toInt()
+        val overdriveRemainingAfter = (startingOverdrive - overdriveStepsUsed).coerceAtLeast(0)
 
         val biome = hex.biome
         val hexTier = hex.tier.coerceAtLeast(1)
@@ -116,17 +133,31 @@ class StepResolver(
 
         var monstersDefeated = 0
         var combatEncounters = 0
+        var totalActionPlayerXp = 0L
         var bonusCombatPlayerXp = 0L
+        var overdriveActionsResolved = 0
+        var rareDropsTriggered = 0
 
-        fun addSkillXp(skill: SkillType, baseAmount: Long) {
-            val scaled = (baseAmount.toDouble() * tierXpMult).roundToLong().coerceAtLeast(1L)
+        fun addSkillXp(skill: SkillType, baseAmount: Long, xpMult: Double) {
+            val scaled = (baseAmount.toDouble() * tierXpMult * xpMult).roundToLong().coerceAtLeast(1L)
             skillXpEarned[skill] = (skillXpEarned[skill] ?: 0L) + scaled
         }
 
         val baseActionPlayerXp = (BASE_XP_PER_ACTION.toDouble() * tierXpMult).roundToLong()
         val victoryPlayerXp = (COMBAT_VICTORY_PLAYER_XP.toDouble() * tierXpMult).roundToLong()
 
-        repeat(actionsResolved) {
+        repeat(actionsResolved) { actionIndex ->
+            val isOverdriveAction = actionIndex.toLong() * stepsPerAction.toLong() < overdriveStepsUsed.toLong()
+            if (isOverdriveAction) {
+                overdriveActionsResolved += 1
+            }
+            val xpMult = if (isOverdriveAction) OVERDRIVE_XP_MULTIPLIER else 1.0
+            val effectiveRareDropChance = (
+                stats.critRareDropChance + if (isOverdriveAction) OVERDRIVE_RARE_DROP_BONUS else 0.0
+                ).coerceAtMost(1.0)
+
+            totalActionPlayerXp += (baseActionPlayerXp.toDouble() * xpMult).roundToLong()
+
             val rolledItem = rollBiomeItem(biome)
             val baseYieldMultiplier = when (rolledItem) {
                 ItemKey.OAK_WOOD -> stats.woodYieldMultiplier
@@ -136,29 +167,30 @@ class StepResolver(
             }
 
             var amount = rollMultipliedAmount(baseYieldMultiplier * tierLootMult)
-            if (stats.critRareDropChance > 0.0 && random.nextDouble() < stats.critRareDropChance) {
+            if (effectiveRareDropChance > 0.0 && random.nextDouble() < effectiveRareDropChance) {
                 amount += 1L
+                rareDropsTriggered += 1
             }
             if (companionBonusChance > 0.0 && random.nextDouble() < companionBonusChance) {
                 amount += 1L
             }
             drops[rolledItem] = (drops[rolledItem] ?: 0L) + amount
 
-            // Usage-based gathering skill XP scaled by hex tier
+            // Usage-based gathering skill XP scaled by hex tier & Overdrive
             when (rolledItem) {
                 ItemKey.OAK_WOOD -> {
                     val zoneBonus = if (biome.zoneBiome == ZoneBiome.FOREST) 4L else 0L
-                    addSkillXp(SkillType.WOODCUTTING, BASE_GATHER_SKILL_XP + zoneBonus)
+                    addSkillXp(SkillType.WOODCUTTING, BASE_GATHER_SKILL_XP + zoneBonus, xpMult)
                 }
 
                 ItemKey.RIVER_STONE -> {
                     val zoneBonus = if (biome.zoneBiome == ZoneBiome.QUARRY_CAVERN) 4L else 0L
-                    addSkillXp(SkillType.MINING, BASE_GATHER_SKILL_XP + zoneBonus)
+                    addSkillXp(SkillType.MINING, BASE_GATHER_SKILL_XP + zoneBonus, xpMult)
                 }
 
                 ItemKey.SUNBERRY -> {
                     val zoneBonus = if (biome.zoneBiome == ZoneBiome.SWAMP) 4L else 0L
-                    addSkillXp(SkillType.HERBALISM, BASE_GATHER_SKILL_XP + zoneBonus)
+                    addSkillXp(SkillType.HERBALISM, BASE_GATHER_SKILL_XP + zoneBonus, xpMult)
                 }
 
                 ItemKey.SCOUTING_POINTS -> Unit
@@ -175,22 +207,23 @@ class StepResolver(
                 )
                 if (random.nextDouble() < winProbability) {
                     monstersDefeated += 1
-                    bonusCombatPlayerXp += victoryPlayerXp
-                    addSkillXp(SkillType.COMBAT, COMBAT_VICTORY_SKILL_XP)
+                    bonusCombatPlayerXp += (victoryPlayerXp.toDouble() * xpMult).roundToLong()
+                    addSkillXp(SkillType.COMBAT, COMBAT_VICTORY_SKILL_XP, xpMult)
                     val trophyDrop = rollBiomeItem(biome)
                     val trophyQty = max(1L, floor(tierLootMult).toLong())
                     drops[trophyDrop] = (drops[trophyDrop] ?: 0L) + trophyQty
                 } else {
-                    addSkillXp(SkillType.COMBAT, COMBAT_SKIRMISH_SKILL_XP)
+                    addSkillXp(SkillType.COMBAT, COMBAT_SKIRMISH_SKILL_XP, xpMult)
                 }
             }
         }
 
         val petUpdate = activePartnerPet?.let { pet ->
             val rawBeastXp = max(1L, safeSteps / STEPS_PER_BEAST_TAMING_XP)
+            val beastOverdriveMult = 1.0 + (overdriveStepsUsed.toDouble() / safeSteps.toDouble())
             skillXpEarned[SkillType.BEAST_TAMING] =
                 (skillXpEarned[SkillType.BEAST_TAMING] ?: 0L) +
-                (rawBeastXp.toDouble() * tierXpMult).roundToLong().coerceAtLeast(1L)
+                (rawBeastXp.toDouble() * tierXpMult * beastOverdriveMult).roundToLong().coerceAtLeast(1L)
             PetProgression.applyWalkSteps(
                 pet = pet,
                 stepDelta = safeSteps,
@@ -198,6 +231,13 @@ class StepResolver(
                 bondXpMultiplier = stats.petBondMultiplier,
             )
         }
+
+        val rareEggChance = if (overdriveActionsResolved > 0) {
+            (BASE_RARE_EGG_CHANCE + OVERDRIVE_RARE_DROP_BONUS).coerceAtMost(1.0)
+        } else {
+            BASE_RARE_EGG_CHANCE
+        }
+        val bonusEggDiscovered = actionsResolved > 0 && random.nextDouble() < rareEggChance
 
         var updatedSkills = playerSkills
         val leveledUpSkills = mutableMapOf<SkillType, Int>()
@@ -210,12 +250,13 @@ class StepResolver(
             }
         }
 
-        val xpGained = actionsResolved.toLong() * baseActionPlayerXp + bonusCombatPlayerXp
+        val xpGained = totalActionPlayerXp + bonusCombatPlayerXp
         val newTotalXp = player.xp + xpGained
         val newLevel = LevelProgression.levelForTotalXp(newTotalXp)
         val updatedPlayer = player.copy(
             xp = newTotalXp,
             level = newLevel,
+            overdriveStepsRemaining = overdriveRemainingAfter,
         )
 
         return StepResolutionResult(
@@ -234,6 +275,12 @@ class StepResolver(
             skillXpGained = skillXpEarned.toMap(),
             updatedSkills = updatedSkills,
             leveledUpSkills = leveledUpSkills.toMap(),
+            overdriveStepsGranted = overdriveGranted,
+            overdriveStepsUsed = overdriveStepsUsed,
+            overdriveStepsRemaining = overdriveRemainingAfter,
+            overdriveActionsResolved = overdriveActionsResolved,
+            rareDropsTriggered = rareDropsTriggered,
+            bonusEggDiscovered = bonusEggDiscovered,
         )
     }
 
@@ -286,6 +333,10 @@ class StepResolver(
         const val COMBAT_VICTORY_SKILL_XP: Long = 18L
         const val COMBAT_SKIRMISH_SKILL_XP: Long = 10L
         const val STEPS_PER_BEAST_TAMING_XP: Long = 25L
+        const val OVERDRIVE_STEPS_PER_WORKOUT_MINUTE: Int = 50
+        const val OVERDRIVE_XP_MULTIPLIER: Double = 2.0
+        const val OVERDRIVE_RARE_DROP_BONUS: Double = 0.25
+        const val BASE_RARE_EGG_CHANCE: Double = 0.02
     }
 }
 
@@ -305,4 +356,10 @@ data class StepResolutionResult(
     val skillXpGained: Map<SkillType, Long> = emptyMap(),
     val updatedSkills: PlayerSkillsMap = PlayerSkillsMap(),
     val leveledUpSkills: Map<SkillType, Int> = emptyMap(),
+    val overdriveStepsGranted: Int = 0,
+    val overdriveStepsUsed: Int = 0,
+    val overdriveStepsRemaining: Int = updatedPlayer.overdriveStepsRemaining,
+    val overdriveActionsResolved: Int = 0,
+    val rareDropsTriggered: Int = 0,
+    val bonusEggDiscovered: Boolean = false,
 )

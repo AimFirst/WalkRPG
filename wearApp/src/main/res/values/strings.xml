@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Kinhearth Watch</string>
+    <string name="tile_label">Kinhearth Companion</string>
+    <string name="tile_description">Glanceable Partner Pet, adventure hex, Overdrive badge, and 1-tap Sync.</string>
+</resources>

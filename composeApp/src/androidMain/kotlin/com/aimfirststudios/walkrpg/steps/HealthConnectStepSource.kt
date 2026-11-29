@@ -3,6 +3,7 @@ package com.aimfirststudios.walkrpg.steps
 import android.content.Context
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.time.TimeRangeFilter
@@ -24,6 +25,7 @@ class HealthConnectStepSource(
 
     val requiredPermissions: Set<String> = setOf(
         HealthPermission.getReadPermission(StepsRecord::class),
+        HealthPermission.getReadPermission(ExerciseSessionRecord::class),
     )
 
     override suspend fun refreshStatus() {
@@ -46,42 +48,71 @@ class HealthConnectStepSource(
     }
 
     override suspend fun getNewStepsSince(lastSyncEpochMillis: Long): Long {
+        val client = readyClientWithPermission(STEPS_PERMISSION) ?: return 0L
+        val timeRange = buildTimeRange(lastSyncEpochMillis) ?: return 0L
+
+        val response = client.aggregate(
+            AggregateRequest(
+                metrics = setOf(StepsRecord.COUNT_TOTAL),
+                timeRangeFilter = timeRange,
+            )
+        )
+        return (response[StepsRecord.COUNT_TOTAL] ?: 0L).coerceAtLeast(0L)
+    }
+
+    override suspend fun getWorkoutMinutesSince(lastSyncEpochMillis: Long): Int {
+        val client = readyClientWithPermission(EXERCISE_PERMISSION) ?: return 0
+        val timeRange = buildTimeRange(lastSyncEpochMillis) ?: return 0
+
+        val response = client.aggregate(
+            AggregateRequest(
+                metrics = setOf(ExerciseSessionRecord.EXERCISE_DURATION_TOTAL),
+                timeRangeFilter = timeRange,
+            )
+        )
+        val totalDuration = response[ExerciseSessionRecord.EXERCISE_DURATION_TOTAL] ?: return 0
+        return totalDuration.toMinutes().toInt().coerceAtLeast(0)
+    }
+
+    private suspend fun readyClientWithPermission(permission: String): HealthConnectClient? {
         val sdkStatus = HealthConnectClient.getSdkStatus(context)
         if (sdkStatus != HealthConnectClient.SDK_AVAILABLE) {
             _sensorState.value = HealthSensorState.NOT_INSTALLED
-            return 0L
+            return null
         }
 
         val client = HealthConnectClient.getOrCreate(context)
         val granted = client.permissionController.getGrantedPermissions()
-        if (!granted.containsAll(requiredPermissions)) {
-            _sensorState.value = HealthSensorState.PERMISSION_REQUIRED
-            return 0L
+        _sensorState.value = if (granted.containsAll(requiredPermissions)) {
+            HealthSensorState.READY
+        } else {
+            HealthSensorState.PERMISSION_REQUIRED
         }
-        _sensorState.value = HealthSensorState.READY
+        if (!granted.contains(permission)) {
+            return null
+        }
+        return client
+    }
 
+    private fun buildTimeRange(lastSyncEpochMillis: Long): TimeRangeFilter? {
         val nowMillis = System.currentTimeMillis()
         val safeStartMillis = if (lastSyncEpochMillis <= 0L) {
             nowMillis - DEFAULT_INITIAL_LOOKBACK_MILLIS
         } else {
             lastSyncEpochMillis
         }
-
-        if (nowMillis <= safeStartMillis) return 0L
-
-        val response = client.aggregate(
-            AggregateRequest(
-                metrics = setOf(StepsRecord.COUNT_TOTAL),
-                timeRangeFilter = TimeRangeFilter.between(
-                    Instant.ofEpochMilli(safeStartMillis),
-                    Instant.ofEpochMilli(nowMillis),
-                ),
-            )
+        if (nowMillis <= safeStartMillis) return null
+        return TimeRangeFilter.between(
+            Instant.ofEpochMilli(safeStartMillis),
+            Instant.ofEpochMilli(nowMillis),
         )
-        return (response[StepsRecord.COUNT_TOTAL] ?: 0L).coerceAtLeast(0L)
     }
 
     companion object {
         private const val DEFAULT_INITIAL_LOOKBACK_MILLIS: Long = 15L * 60L * 1000L
+        private val STEPS_PERMISSION: String =
+            HealthPermission.getReadPermission(StepsRecord::class)
+        private val EXERCISE_PERMISSION: String =
+            HealthPermission.getReadPermission(ExerciseSessionRecord::class)
     }
 }

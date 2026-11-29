@@ -14,6 +14,7 @@ data class Player(
     val level: Int,
     val xp: Long,
     val lastStepSyncEpochMillis: Long,
+    val overdriveStepsRemaining: Int = 0,
 )
 
 data class PlayerSkill(

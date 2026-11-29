@@ -38,8 +38,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aimfirststudios.walkrpg.config.PlatformAppConfig
 import com.aimfirststudios.walkrpg.config.getPlatformAppConfig
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
-import com.aimfirststudios.walkrpg.domain.steps.MockStepSource
 import com.aimfirststudios.walkrpg.domain.steps.StepSource
+import com.aimfirststudios.walkrpg.domain.steps.createDefaultStepSource
+import com.aimfirststudios.walkrpg.domain.wear.NoOpWearSyncBridge
+import com.aimfirststudios.walkrpg.domain.wear.WearSyncBridge
 import com.aimfirststudios.walkrpg.presentation.KinhearthUiState
 import com.aimfirststudios.walkrpg.presentation.KinhearthViewModel
 import com.aimfirststudios.walkrpg.presentation.MainDestination
@@ -54,6 +56,8 @@ import com.aimfirststudios.walkrpg.ui.screens.TribeVillageScreen
 import com.aimfirststudios.walkrpg.ui.screens.WorldMapScreen
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthTheme
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 private enum class HeroSubTab(val label: String) {
     GEAR_SKILLS("Gear & Skills"),
@@ -62,12 +66,16 @@ private enum class HeroSubTab(val label: String) {
 
 @Composable
 fun App(
-    platformStepSource: StepSource = MockStepSource(),
+    platformStepSource: StepSource = createDefaultStepSource(),
     appConfig: PlatformAppConfig = getPlatformAppConfig(),
+    wearSyncBridge: WearSyncBridge = NoOpWearSyncBridge,
+    externalSyncTrigger: Flow<Unit> = emptyFlow(),
     kinhearthViewModel: KinhearthViewModel = viewModel {
         KinhearthViewModel(
             appConfig = appConfig,
             platformStepSource = platformStepSource,
+            wearSyncBridge = wearSyncBridge,
+            externalSyncTrigger = externalSyncTrigger,
         )
     },
 ) {
@@ -218,6 +226,7 @@ private fun KinhearthRootContent(
                                     isRealtimeConnected = state.isRealtimeConnected,
                                     isLocalSandboxMode = state.isLocalSandboxMode,
                                     pendingDebugSteps = state.pendingDebugSteps,
+                                    pendingDebugWorkoutMinutes = state.pendingDebugWorkoutMinutes,
                                     healthSensorState = state.healthSensorState,
                                     lastWalkReport = state.lastWalkReport,
                                     companionReaction = state.companionReaction,
@@ -228,6 +237,7 @@ private fun KinhearthRootContent(
                                     onOpenSanctuary = { viewModel.selectDestination(MainDestination.SANCTUARY) },
                                     onCashInSteps = viewModel::cashInSteps,
                                     onAddDebugSteps = viewModel::addDebugSteps,
+                                    onAddDebugWorkout = viewModel::addDebugWorkout,
                                     onRequestHealthPermissions = viewModel::requestHealthPermissions,
                                     onTapCompanion = viewModel::tapCompanion,
                                     onFeedTreat = viewModel::feedActivePartnerTreat,

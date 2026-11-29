@@ -1,0 +1,1 @@
+# Wear App ProGuard rules

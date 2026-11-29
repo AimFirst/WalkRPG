@@ -273,4 +273,53 @@ class KinhearthGameLoopTest {
         assertEquals(PetCustodyRole.SANCTUARY, snap5.tribePets.first().custody.role)
         assertTrue(snap5.tribeActivityFeed.any { it.eventType == "expedition_claimed" })
     }
+
+    @Test
+    fun overdriveStepsPersistAndDecrementAcrossSandboxSyncs() = runTest {
+        val backend = InMemorySandboxBackend()
+        val resolver = StepResolver(random = Random(15))
+
+        backend.signUpWithEmail("leo@kinhearth.dev", "secret123")
+        val initSnap = backend.loadSnapshot("sandbox-leo@kinhearth.dev", "Leo")
+        val tribe = backend.createTribeWithStarterEgg(initSnap.player, "Ironhearth")
+        val snap1 = backend.loadSnapshot("sandbox-leo@kinhearth.dev", "Leo")
+
+        // 1) Sync a 30m workout with 0 steps -> grants 1,500 Overdrive Steps
+        val workoutSync = resolver.resolve(
+            stepDelta = 0L,
+            zone = StarterZone.WHISPERING_WOODS,
+            player = snap1.player,
+            workoutMinutes = 30,
+        )
+        backend.persistStepResolution(
+            player = snap1.player,
+            tribeId = tribe.id,
+            currentMembershipSteps = 0L,
+            currentPersonalInventory = snap1.personalInventory,
+            currentTribeInventory = snap1.tribeInventory,
+            result = workoutSync,
+        )
+        val afterWorkout = backend.loadSnapshot("sandbox-leo@kinhearth.dev", "Leo")
+        assertEquals(1_500, afterWorkout.player.overdriveStepsRemaining)
+
+        // 2) Walk 500 steps -> consumes 500 Overdrive Steps, leaving 1,000
+        val walkSync = resolver.resolve(
+            stepDelta = 500L,
+            zone = StarterZone.WHISPERING_WOODS,
+            player = afterWorkout.player,
+            playerSkills = afterWorkout.playerSkills,
+            loadout = afterWorkout.playerLoadout,
+            tribeBuildings = afterWorkout.tribeBuildings,
+        )
+        backend.persistStepResolution(
+            player = afterWorkout.player,
+            tribeId = tribe.id,
+            currentMembershipSteps = 0L,
+            currentPersonalInventory = afterWorkout.personalInventory,
+            currentTribeInventory = afterWorkout.tribeInventory,
+            result = walkSync,
+        )
+        val afterWalk = backend.loadSnapshot("sandbox-leo@kinhearth.dev", "Leo")
+        assertEquals(1_000, afterWalk.player.overdriveStepsRemaining)
+    }
 }

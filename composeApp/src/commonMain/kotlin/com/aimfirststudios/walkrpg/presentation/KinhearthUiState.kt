@@ -54,6 +54,10 @@ data class WalkReport(
     val monstersDefeated: Int = 0,
     val skillXpGained: Map<SkillType, Long> = emptyMap(),
     val leveledUpSkills: Map<SkillType, Int> = emptyMap(),
+    val workoutMinutesSynced: Int = 0,
+    val overdriveStepsUsed: Int = 0,
+    val overdriveStepsRemaining: Int = 0,
+    val bonusEggDiscovered: Boolean = false,
 )
 
 data class KinhearthUiState(
@@ -81,6 +85,8 @@ data class KinhearthUiState(
     val tribePets: List<TribePetWithCustody> = emptyList(),
     val activeCraftingJobs: List<CraftingJob> = emptyList(),
     val pendingDebugSteps: Long = 0L,
+    val pendingDebugWorkoutMinutes: Int = 0,
+    val todaySyncedSteps: Long = 0L,
     val healthSensorState: HealthSensorState = HealthSensorState.NOT_APPLICABLE,
     val lastWalkReport: WalkReport? = null,
     val statusMessage: String? = null,

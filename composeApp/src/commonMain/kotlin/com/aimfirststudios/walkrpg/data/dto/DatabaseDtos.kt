@@ -37,6 +37,7 @@ data class PlayerDto(
     val level: Int = 1,
     val xp: Long = 0L,
     @SerialName("last_step_sync_at") val lastStepSyncAt: String,
+    @SerialName("overdrive_steps_remaining") val overdriveStepsRemaining: Int = 0,
     @SerialName("created_at") val createdAt: String? = null,
 ) {
     @OptIn(ExperimentalTime::class)
@@ -50,6 +51,7 @@ data class PlayerDto(
             level = level,
             xp = xp,
             lastStepSyncEpochMillis = syncMillis,
+            overdriveStepsRemaining = overdriveStepsRemaining.coerceAtLeast(0),
         )
     }
 }
@@ -65,6 +67,7 @@ data class PlayerStepSyncUpdateDto(
     val level: Int,
     val xp: Long,
     @SerialName("last_step_sync_at") val lastStepSyncAt: String,
+    @SerialName("overdrive_steps_remaining") val overdriveStepsRemaining: Int,
 )
 
 @Serializable

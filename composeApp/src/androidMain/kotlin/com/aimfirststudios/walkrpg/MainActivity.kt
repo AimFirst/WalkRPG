@@ -7,6 +7,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.lifecycleScope
 import com.aimfirststudios.walkrpg.steps.HealthConnectStepSource
+import com.aimfirststudios.walkrpg.wear.PhoneWearSyncBridge
+import com.aimfirststudios.walkrpg.wear.WearSyncSignalBus
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -34,8 +36,14 @@ class MainActivity : ComponentActivity() {
             },
         )
 
+        val wearSyncBridge = PhoneWearSyncBridge(applicationContext)
+
         setContent {
-            App(platformStepSource = healthConnectStepSource)
+            App(
+                platformStepSource = healthConnectStepSource,
+                wearSyncBridge = wearSyncBridge,
+                externalSyncTrigger = WearSyncSignalBus.syncRequests,
+            )
         }
     }
 

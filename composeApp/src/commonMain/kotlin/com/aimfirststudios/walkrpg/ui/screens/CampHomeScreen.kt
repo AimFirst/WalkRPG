@@ -70,6 +70,7 @@ fun CampHomeScreen(
     isRealtimeConnected: Boolean,
     isLocalSandboxMode: Boolean,
     pendingDebugSteps: Long,
+    pendingDebugWorkoutMinutes: Int,
     healthSensorState: HealthSensorState,
     lastWalkReport: WalkReport?,
     companionReaction: CompanionReaction,
@@ -80,6 +81,7 @@ fun CampHomeScreen(
     onOpenSanctuary: () -> Unit,
     onCashInSteps: () -> Unit,
     onAddDebugSteps: () -> Unit,
+    onAddDebugWorkout: () -> Unit,
     onRequestHealthPermissions: () -> Unit,
     onTapCompanion: () -> Unit,
     onFeedTreat: (String) -> Unit,
@@ -302,24 +304,58 @@ fun CampHomeScreen(
                     Text("Open 2D Hex World Map (${exploredHexes.size} Explored)")
                 }
 
+                if (player.overdriveStepsRemaining > 0) {
+                    Surface(
+                        color = KinhearthPalette.HearthAmberDark,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, KinhearthPalette.HearthAmber),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "⚡ Overdrive Active: ${player.overdriveStepsRemaining} steps remaining • 2x XP & +25% Rare",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = KinhearthPalette.HearthAmber,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+
+                val pendingParts = buildList {
+                    if (pendingDebugSteps > 0L) add("+$pendingDebugSteps stp")
+                    if (pendingDebugWorkoutMinutes > 0) add("+${pendingDebugWorkoutMinutes}m")
+                }
+                val suffix = if (pendingParts.isNotEmpty()) {
+                    " (${pendingParts.joinToString(", ")})"
+                } else {
+                    ""
+                }
+
+                Button(
+                    onClick = onCashInSteps,
+                    enabled = !isBusy,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Cash In Steps$suffix")
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Button(
-                        onClick = onCashInSteps,
-                        enabled = !isBusy,
-                        modifier = Modifier.weight(1.25f),
-                    ) {
-                        val suffix = if (pendingDebugSteps > 0L) " (+$pendingDebugSteps)" else ""
-                        Text("Cash In Steps$suffix")
-                    }
                     OutlinedButton(
                         onClick = onAddDebugSteps,
                         enabled = !isBusy,
                         modifier = Modifier.weight(1f),
                     ) {
                         Text("+500 Debug Steps")
+                    }
+                    OutlinedButton(
+                        onClick = onAddDebugWorkout,
+                        enabled = !isBusy,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("+30m Debug Workout")
                     }
                 }
 
@@ -600,6 +636,22 @@ private fun WalkReportSummaryCard(report: WalkReport) {
                 text = "${report.stepsWalked} steps -> ${report.actionsResolved} actions • +${report.xpGained} XP$monsterTag$levelTag",
                 style = MaterialTheme.typography.bodySmall,
             )
+            if (report.workoutMinutesSynced > 0 || report.overdriveStepsUsed > 0 || report.overdriveStepsRemaining > 0) {
+                val workoutPart = if (report.workoutMinutesSynced > 0) "${report.workoutMinutesSynced}m workout • " else ""
+                Text(
+                    text = "⚡ Overdrive: $workoutPart${report.overdriveStepsUsed} steps boosted (${report.overdriveStepsRemaining} left)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = KinhearthPalette.HearthAmber,
+                )
+            }
+            if (report.bonusEggDiscovered) {
+                Text(
+                    text = "🥚 Rare Sanctuary Egg discovered during this expedition!",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = KinhearthPalette.SunberryCoral,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
             if (report.drops.isNotEmpty()) {
                 val lootSummary = report.drops.entries.joinToString(" • ") { (key, qty) ->
                     "+$qty ${key.displayName}"

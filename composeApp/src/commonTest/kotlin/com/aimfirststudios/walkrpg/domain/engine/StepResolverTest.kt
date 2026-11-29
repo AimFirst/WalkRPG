@@ -342,4 +342,112 @@ class StepResolverTest {
             "Expected weapon+armor+combat skill (${tier3Geared.monstersDefeated}) >= naked (${tier3Naked.monstersDefeated})",
         )
     }
+
+    @Test
+    fun workoutMinutesGrantFiftyOverdriveStepsEachEvenWithoutNewSteps() {
+        val resolver = StepResolver(random = Random(123))
+        val player = basePlayer()
+
+        val result = resolver.resolve(
+            stepDelta = 0L,
+            zone = StarterZone.WHISPERING_WOODS,
+            player = player,
+            workoutMinutes = 30,
+        )
+
+        assertEquals(0L, result.stepsProcessed)
+        assertEquals(1_500, result.overdriveStepsGranted)
+        assertEquals(0, result.overdriveStepsUsed)
+        assertEquals(1_500, result.overdriveStepsRemaining)
+        assertEquals(1_500, result.updatedPlayer.overdriveStepsRemaining)
+    }
+
+    @Test
+    fun overdriveDoublesPlayerAndSkillXpAndConsumesRemainingPool() {
+        val playerNormal = basePlayer()
+        val playerOverdrive = basePlayer().copy(overdriveStepsRemaining = 500)
+        val daggerLoadout = loadoutWith(EquipmentItem.FlintDagger)
+
+        val normal = StepResolver(random = Random(42)).resolve(
+            stepDelta = 500L,
+            zone = StarterZone.WHISPERING_WOODS,
+            player = playerNormal,
+            loadout = daggerLoadout,
+        )
+        val boosted = StepResolver(random = Random(42)).resolve(
+            stepDelta = 500L,
+            zone = StarterZone.WHISPERING_WOODS,
+            player = playerOverdrive,
+            loadout = daggerLoadout,
+        )
+
+        assertEquals(10, boosted.overdriveActionsResolved)
+        assertEquals(500, boosted.overdriveStepsUsed)
+        assertEquals(0, boosted.overdriveStepsRemaining)
+        assertEquals(0, boosted.updatedPlayer.overdriveStepsRemaining)
+        assertEquals(normal.xpGained * 2L, boosted.xpGained)
+        SkillType.entries.forEach { skill ->
+            val baseSkillXp = normal.skillXpGained[skill] ?: 0L
+            if (baseSkillXp > 0L) {
+                assertEquals(
+                    baseSkillXp * 2L,
+                    boosted.skillXpGained[skill],
+                    "Expected 2x skill XP for $skill during full Overdrive",
+                )
+            }
+        }
+    }
+
+    @Test
+    fun partialOverdriveAppliesOnlyToCoveredActionsAndGrantsRareDrops() {
+        val player = basePlayer().copy(overdriveStepsRemaining = 200)
+        val resolver = StepResolver(random = Random(99))
+
+        val partial = resolver.resolve(
+            stepDelta = 500L,
+            zone = StarterZone.WHISPERING_WOODS,
+            player = player,
+        )
+        // 50 stp/act -> 200 Overdrive covers indices 0, 1, 2, 3 (4 actions out of 10)
+        assertEquals(4, partial.overdriveActionsResolved)
+        assertEquals(200, partial.overdriveStepsUsed)
+        assertEquals(0, partial.overdriveStepsRemaining)
+
+        // Over a 10,000-step Overdrive sample, +25% rare drop chance triggers many rare drops
+        val largeNormal = StepResolver(random = Random(5)).resolve(
+            stepDelta = 10_000L,
+            zone = StarterZone.WHISPERING_WOODS,
+            player = basePlayer(),
+        )
+        val largeOverdrive = StepResolver(random = Random(5)).resolve(
+            stepDelta = 10_000L,
+            zone = StarterZone.WHISPERING_WOODS,
+            player = basePlayer(),
+            workoutMinutes = 200,
+        )
+        assertEquals(0, largeNormal.rareDropsTriggered)
+        assertTrue(
+            largeOverdrive.rareDropsTriggered > 25,
+            "Expected +25% rare drop bonus to trigger >25 bonus drops, got ${largeOverdrive.rareDropsTriggered}",
+        )
+        assertTrue(
+            largeOverdrive.resourceDrops.values.sum() > largeNormal.resourceDrops.values.sum(),
+            "Expected Overdrive total drops to exceed normal drops",
+        )
+    }
+
+    @Test
+    fun mockStepSourceQueuesDrainsAndRestoresWorkoutMinutes() = runTest {
+        val mockSource = MockStepSource()
+        mockSource.addDebugWorkoutMinutes(30)
+        mockSource.addDebugWorkoutMinutes(15)
+        assertEquals(45, mockSource.pendingWorkoutMinutes.value)
+
+        val drained = mockSource.getWorkoutMinutesSince(0L)
+        assertEquals(45, drained)
+        assertEquals(0, mockSource.pendingWorkoutMinutes.value)
+
+        mockSource.restoreWorkoutMinutes(30)
+        assertEquals(30, mockSource.pendingWorkoutMinutes.value)
+    }
 }
