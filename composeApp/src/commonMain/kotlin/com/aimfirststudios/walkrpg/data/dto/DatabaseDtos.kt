@@ -7,6 +7,8 @@ import com.aimfirststudios.walkrpg.domain.model.EquippedItem
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
 import com.aimfirststudios.walkrpg.domain.model.HexCoordinate
+import com.aimfirststudios.walkrpg.domain.model.HeroBodyType
+import com.aimfirststudios.walkrpg.domain.model.HeroCustomizationPalette
 import com.aimfirststudios.walkrpg.domain.model.InventoryMap
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetCustody
@@ -64,6 +66,8 @@ data class PlayerDto(
     @SerialName("stamina_updated_at") val staminaUpdatedAt: String? = null,
     @SerialName("auto_march_ends_at") val autoMarchEndsAt: String? = null,
     @SerialName("last_adventure_summary") val lastAdventureSummary: JsonElement? = null,
+    @SerialName("hero_body_type") val heroBodyType: String = "boy",
+    @SerialName("hero_accent_hex") val heroAccentHex: String = HeroCustomizationPalette.DEFAULT_ACCENT_HEX,
     @SerialName("created_at") val createdAt: String? = null,
 ) {
     @OptIn(ExperimentalTime::class)
@@ -93,6 +97,8 @@ data class PlayerDto(
             staminaUpdatedAtEpochMillis = staminaMillis,
             autoMarchEndsAtEpochMillis = marchEndMillis,
             lastAdventureSummary = parsedSummary,
+            heroBodyType = HeroBodyType.fromDbKey(heroBodyType),
+            heroAccentHex = HeroCustomizationPalette.sanitizeAccentHex(heroAccentHex),
         )
     }
 }
@@ -100,6 +106,12 @@ data class PlayerDto(
 @Serializable
 data class PlayerCombatGambitUpdateDto(
     @SerialName("combat_gambit") val combatGambit: CombatGambit,
+)
+
+@Serializable
+data class PlayerHeroCustomizationUpdateDto(
+    @SerialName("hero_body_type") val heroBodyType: String,
+    @SerialName("hero_accent_hex") val heroAccentHex: String,
 )
 
 @Serializable

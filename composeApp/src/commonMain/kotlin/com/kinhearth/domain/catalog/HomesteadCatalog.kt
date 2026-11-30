@@ -93,7 +93,8 @@ data class HomesteadFurnitureDefinition(
 
             HomesteadFurnitureType.PET_CUSHION -> {
                 val bondXp = safeLv * 15L
-                "+$bondXp Passive Bond XP per Step Sync"
+                val bondRatePct = (safeLv - 1) * 5
+                "+$bondXp Passive Bond XP/Sync • +$bondRatePct% Pet Bond Rate"
             }
         }
     }
@@ -112,6 +113,7 @@ data class HomesteadPerkBonuses(
     val potionPotencyBonusPct: Double = 0.0,
     val scoutingGainBonusPct: Double = 0.0,
     val passivePartnerBondXpPerSync: Long = 0L,
+    val petBondRateBonusPct: Double = 0.0,
 ) {
     fun summaryBadges(): List<String> = buildList {
         if (maxCampfireStaminaBonus > 0) {
@@ -131,6 +133,9 @@ data class HomesteadPerkBonuses(
         }
         if (passivePartnerBondXpPerSync > 0L) {
             add("+$passivePartnerBondXpPerSync Partner Bond/Sync")
+        }
+        if (petBondRateBonusPct > 0.0) {
+            add("+${(petBondRateBonusPct * 100.0).roundToInt()}% Pet Bond Rate")
         }
     }
 
@@ -223,6 +228,7 @@ object HomesteadCatalog {
             potionPotencyBonusPct = (shelfLv - 1) * 0.08,
             scoutingGainBonusPct = (deskLv - 1) * 0.06,
             passivePartnerBondXpPerSync = cushionLv.toLong() * 15L,
+            petBondRateBonusPct = (cushionLv - 1) * 0.05,
         )
     }
 }

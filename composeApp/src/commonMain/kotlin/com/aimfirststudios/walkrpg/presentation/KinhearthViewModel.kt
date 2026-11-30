@@ -30,6 +30,8 @@ import com.aimfirststudios.walkrpg.domain.model.FrontierHexPreview
 import com.aimfirststudios.walkrpg.domain.model.HatchedPetSummary
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
 import com.aimfirststudios.walkrpg.domain.model.HexCoordinate
+import com.aimfirststudios.walkrpg.domain.model.HeroBodyType
+import com.aimfirststudios.walkrpg.domain.model.HeroCustomizationPalette
 import com.aimfirststudios.walkrpg.domain.model.ItemDisplayResolver
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.PetCustodyRole
@@ -1769,6 +1771,28 @@ class KinhearthViewModel(
             _uiState.update {
                 it.copy(
                     statusMessage = "Saved Combat Tactics (Heal <= ${sanitized.healThresholdPercent}%, Auto-Potion: ${if (sanitized.autoDrinkPotion) "On" else "Off"}).",
+                )
+            }
+        }
+    }
+
+    fun updateHeroCustomization(
+        bodyType: HeroBodyType,
+        accentHex: String,
+    ) {
+        val state = _uiState.value
+        val player = state.player ?: return
+        val sanitizedHex = HeroCustomizationPalette.sanitizeAccentHex(accentHex)
+        runGuarded {
+            activeGameRepository.updateHeroCustomization(
+                playerId = player.id,
+                bodyType = bodyType,
+                accentHex = sanitizedHex,
+            )
+            refreshSnapshot(preferredTribeId = state.activeTribe?.id)
+            _uiState.update {
+                it.copy(
+                    statusMessage = "Updated hero look (${bodyType.displayName} • $sanitizedHex).",
                 )
             }
         }

@@ -8,6 +8,7 @@ import com.aimfirststudios.walkrpg.domain.model.CraftingJob
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
 import com.aimfirststudios.walkrpg.domain.model.HexCoordinate
+import com.aimfirststudios.walkrpg.domain.model.HeroBodyType
 import com.aimfirststudios.walkrpg.domain.model.InventoryMap
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.Pet
@@ -249,6 +250,12 @@ interface KinhearthRepository {
     suspend fun updateCombatGambit(
         playerId: String,
         gambit: CombatGambit,
+    )
+
+    suspend fun updateHeroCustomization(
+        playerId: String,
+        bodyType: HeroBodyType,
+        accentHex: String,
     )
 
     suspend fun upsertPlayerHomestead(

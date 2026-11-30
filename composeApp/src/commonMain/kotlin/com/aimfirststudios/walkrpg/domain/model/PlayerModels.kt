@@ -6,6 +6,55 @@ import com.kinhearth.domain.catalog.EquipmentSlot
 import com.kinhearth.domain.catalog.EquipmentStats
 import com.kinhearth.domain.catalog.SkillCatalog
 import com.kinhearth.domain.catalog.SkillType
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class HeroBodyType(
+    val dbKey: String,
+    val displayName: String,
+) {
+    @SerialName("boy")
+    BOY(dbKey = "boy", displayName = "Boy"),
+
+    @SerialName("girl")
+    GIRL(dbKey = "girl", displayName = "Girl");
+
+    companion object {
+        fun fromDbKey(raw: String?): HeroBodyType =
+            entries.firstOrNull { it.dbKey.equals(raw?.trim(), ignoreCase = true) } ?: BOY
+    }
+}
+
+data class HeroAccentOption(
+    val name: String,
+    val hex: String,
+)
+
+object HeroCustomizationPalette {
+    const val DEFAULT_ACCENT_HEX: String = "#3B82F6"
+
+    val options: List<HeroAccentOption> = listOf(
+        HeroAccentOption(name = "Cobalt", hex = "#3B82F6"),
+        HeroAccentOption(name = "Emerald", hex = "#22C55E"),
+        HeroAccentOption(name = "Hearth Amber", hex = "#E7A93D"),
+        HeroAccentOption(name = "Crimson", hex = "#EF4444"),
+        HeroAccentOption(name = "Amethyst", hex = "#A855F7"),
+        HeroAccentOption(name = "Glacier", hex = "#14B8A6"),
+        HeroAccentOption(name = "Briar Rose", hex = "#EC4899"),
+        HeroAccentOption(name = "Iron Slate", hex = "#94A3B8"),
+    )
+
+    fun sanitizeAccentHex(raw: String?): String {
+        val cleaned = raw?.trim()?.uppercase() ?: return DEFAULT_ACCENT_HEX
+        val normalized = if (cleaned.startsWith("#")) cleaned else "#$cleaned"
+        if (normalized.length != 7) return DEFAULT_ACCENT_HEX
+        val isValidHex = normalized.drop(1).all { ch ->
+            ch in '0'..'9' || ch in 'A'..'F'
+        }
+        return if (isValidHex) normalized else DEFAULT_ACCENT_HEX
+    }
+}
 
 data class Player(
     val id: String,
@@ -21,6 +70,8 @@ data class Player(
     val staminaUpdatedAtEpochMillis: Long = lastStepSyncEpochMillis,
     val autoMarchEndsAtEpochMillis: Long? = null,
     val lastAdventureSummary: AdventureSummary? = null,
+    val heroBodyType: HeroBodyType = HeroBodyType.BOY,
+    val heroAccentHex: String = HeroCustomizationPalette.DEFAULT_ACCENT_HEX,
 )
 
 data class PlayerSkill(

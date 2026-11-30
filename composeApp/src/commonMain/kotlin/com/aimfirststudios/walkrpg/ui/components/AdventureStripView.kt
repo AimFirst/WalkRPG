@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -62,7 +63,6 @@ import com.aimfirststudios.walkrpg.domain.model.ExploredHex
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
 import com.aimfirststudios.walkrpg.domain.model.ItemDisplayResolver
 import com.aimfirststudios.walkrpg.domain.model.Pet
-import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.Player
 import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
 import com.aimfirststudios.walkrpg.domain.steps.HealthSensorState
@@ -75,7 +75,6 @@ import com.kinhearth.domain.catalog.ResourceNodeCatalog
 import com.kinhearth.domain.catalog.SkillType
 import com.kinhearth.ui.sprites.AdventureSprites
 import com.kinhearth.ui.sprites.HeroAnimationState
-import com.kinhearth.ui.sprites.SpriteRegistry
 import com.kinhearth.ui.sprites.SpriteSpec
 import com.kinhearth.ui.sprites.VillagePropSprites
 import com.kinhearth.ui.sprites.drawSpriteFrame
@@ -280,12 +279,18 @@ fun AdventureStripView(
     val currentEncounterSpec = remember(currentEncounter?.id, currentEncounter?.targetSpriteKey, currentEncounter?.kind) {
         currentEncounter?.let(::resolveEncounterSpriteSpec)
     }
+    val heroSpriteSet = remember(player.heroBodyType) {
+        AdventureSprites.heroFor(player.heroBodyType)
+    }
+    val heroAccentColor = remember(player.heroAccentHex) {
+        parseHexColor(player.heroAccentHex)
+    }
     val partnerSpec = activePartnerPet?.resolvedStripSprite()
-    val sceneSpecs = remember(partnerSpec, currentEncounterSpec) {
+    val sceneSpecs = remember(heroSpriteSet, partnerSpec, currentEncounterSpec) {
         buildList {
-            add(AdventureSprites.HeroTrailblazer.idle)
-            add(AdventureSprites.HeroTrailblazer.walk)
-            add(AdventureSprites.HeroTrailblazer.act)
+            add(heroSpriteSet.idle)
+            add(heroSpriteSet.walk)
+            add(heroSpriteSet.act)
             add(VillagePropSprites.Campfire)
             partnerSpec?.let { add(it) }
             ResourceNodeCatalog.all.forEach { add(it.sprite) }
@@ -301,7 +306,7 @@ fun AdventureStripView(
         isActing -> HeroAnimationState.ACT
         else -> HeroAnimationState.WALK
     }
-    val heroSpec = AdventureSprites.HeroTrailblazer.spriteFor(heroState)
+    val heroSpec = heroSpriteSet.spriteFor(heroState)
 
     val popupPhase = if (isPlayingEncounter && playbackProgress >= IMPACT_FRACTION) {
         ((playbackProgress - IMPACT_FRACTION) / (0.98f - IMPACT_FRACTION)).coerceIn(0f, 1f)
@@ -405,6 +410,12 @@ fun AdventureStripView(
                         groundY = groundLineY - 3f,
                         width = 34f,
                     )
+                    drawOval(
+                        color = heroAccentColor.copy(alpha = 0.55f),
+                        topLeft = Offset(heroCenterX - 16f, groundLineY - 4f),
+                        size = Size(32f, 8f),
+                        style = Stroke(width = 1.6.dp.toPx()),
+                    )
                     drawSpriteFrame(
                         spec = heroSpec,
                         imageBitmap = sceneBitmaps[heroSpec.resourceKey],
@@ -414,7 +425,7 @@ fun AdventureStripView(
                             y = (groundLineY - heroSizePx - heroBobPx).roundToInt(),
                         ),
                         dstSize = IntSize(heroSizePx, heroSizePx),
-                        fallbackTint = KinhearthPalette.HearthAmber,
+                        fallbackTint = heroAccentColor,
                     )
 
                     // Resting Campfire OR Real Queued Encounter Target
@@ -775,16 +786,6 @@ fun AdventureStripView(
             }
         }
     }
-}
-
-private fun Pet.resolvedStripSprite(): SpriteSpec {
-    if (SpriteRegistry.hasAsset(sprite.resourceKey)) return sprite
-    if ((stage == PetStage.TEEN || stage == PetStage.ADULT) &&
-        SpriteRegistry.hasAsset(speciesInfo.sprite.resourceKey)
-    ) {
-        return speciesInfo.sprite
-    }
-    return sprite
 }
 
 private fun HexBiome.dioramaPalette(): BiomeDioramaPalette = when (this) {

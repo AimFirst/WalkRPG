@@ -13,6 +13,8 @@ import com.aimfirststudios.walkrpg.domain.model.EquippedItem
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
 import com.aimfirststudios.walkrpg.domain.model.HexCoordinate
+import com.aimfirststudios.walkrpg.domain.model.HeroBodyType
+import com.aimfirststudios.walkrpg.domain.model.HeroCustomizationPalette
 import com.aimfirststudios.walkrpg.domain.model.InventoryMap
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.Pet
@@ -1131,6 +1133,18 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
     ) {
         val existing = playersByUserId.values.firstOrNull { it.id == playerId } ?: return
         playersByUserId[existing.userId] = existing.copy(combatGambit = gambit.sanitized())
+    }
+
+    override suspend fun updateHeroCustomization(
+        playerId: String,
+        bodyType: HeroBodyType,
+        accentHex: String,
+    ) {
+        val existing = playersByUserId.values.firstOrNull { it.id == playerId } ?: return
+        playersByUserId[existing.userId] = existing.copy(
+            heroBodyType = bodyType,
+            heroAccentHex = HeroCustomizationPalette.sanitizeAccentHex(accentHex),
+        )
     }
 
     @OptIn(ExperimentalTime::class)

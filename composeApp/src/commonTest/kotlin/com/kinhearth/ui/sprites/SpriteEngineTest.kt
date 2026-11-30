@@ -1,5 +1,6 @@
 package com.kinhearth.ui.sprites
 
+import com.aimfirststudios.walkrpg.domain.model.HeroBodyType
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.Pet
@@ -88,6 +89,12 @@ class SpriteEngineTest {
             "hero_idle",
             "hero_walk",
             "hero_act",
+            "hero_boy_idle",
+            "hero_boy_walk",
+            "hero_boy_act",
+            "hero_girl_idle",
+            "hero_girl_walk",
+            "hero_girl_act",
             "node_oak_tree",
             "node_river_boulder",
             "node_sunberry_bush",
@@ -212,6 +219,17 @@ class SpriteEngineTest {
             assertEquals(32, spec.frameWidthPx)
             assertEquals(32, spec.frameHeightPx)
             assertEquals(128, spec.stripWidthPx)
+        }
+        HeroBodyType.entries.forEach { bodyType ->
+            val heroSet = AdventureSprites.heroFor(bodyType)
+            HeroAnimationState.entries.forEach { state ->
+                val spec = heroSet.spriteFor(state)
+                assertTrue(SpriteRegistry.hasAsset(spec.resourceKey), "Expected ${spec.resourceKey} registered")
+                assertEquals(4, spec.frameCount)
+                assertEquals(32, spec.frameWidthPx)
+                assertEquals(32, spec.frameHeightPx)
+                assertEquals(128, spec.stripWidthPx)
+            }
         }
         assertEquals(5, ResourceNodeCatalog.all.size)
         assertEquals(

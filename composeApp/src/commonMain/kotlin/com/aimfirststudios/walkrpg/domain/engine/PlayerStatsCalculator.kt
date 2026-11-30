@@ -137,6 +137,7 @@ object PlayerStatsCalculator {
             SkillCatalog.beastTamingBondBonusPct(beastTamingLv) +
             equip.petXpBonusPct +
             BuildingCatalog.petSanctuaryBondXpPct(sanctuaryLv) +
+            homesteadPerks.petBondRateBonusPct +
             achievementBonuses.petBondXpBonusPct
 
         val petHatchSpeedMultiplier = 1.0 +

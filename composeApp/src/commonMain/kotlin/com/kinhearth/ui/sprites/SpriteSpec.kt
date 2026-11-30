@@ -1,5 +1,6 @@
 package com.kinhearth.ui.sprites
 
+import com.aimfirststudios.walkrpg.domain.model.HeroBodyType
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
 import com.kinhearth.domain.catalog.ResourceNodeCatalog
 import kotlin.math.floor
@@ -128,6 +129,59 @@ object AdventureSprites {
             fps = 7,
         ),
     )
+
+    val HeroBoy = HeroSpriteSet(
+        idle = SpriteSpec(
+            resourceKey = "hero_boy_idle",
+            frameCount = 4,
+            frameWidthPx = 32,
+            frameHeightPx = 32,
+            fps = 4,
+        ),
+        walk = SpriteSpec(
+            resourceKey = "hero_boy_walk",
+            frameCount = 4,
+            frameWidthPx = 32,
+            frameHeightPx = 32,
+            fps = 8,
+        ),
+        act = SpriteSpec(
+            resourceKey = "hero_boy_act",
+            frameCount = 4,
+            frameWidthPx = 32,
+            frameHeightPx = 32,
+            fps = 7,
+        ),
+    )
+
+    val HeroGirl = HeroSpriteSet(
+        idle = SpriteSpec(
+            resourceKey = "hero_girl_idle",
+            frameCount = 4,
+            frameWidthPx = 32,
+            frameHeightPx = 32,
+            fps = 4,
+        ),
+        walk = SpriteSpec(
+            resourceKey = "hero_girl_walk",
+            frameCount = 4,
+            frameWidthPx = 32,
+            frameHeightPx = 32,
+            fps = 8,
+        ),
+        act = SpriteSpec(
+            resourceKey = "hero_girl_act",
+            frameCount = 4,
+            frameWidthPx = 32,
+            frameHeightPx = 32,
+            fps = 7,
+        ),
+    )
+
+    fun heroFor(bodyType: HeroBodyType): HeroSpriteSet = when (bodyType) {
+        HeroBodyType.BOY -> HeroBoy
+        HeroBodyType.GIRL -> HeroGirl
+    }
 
     val HeroTrailblazerIdle: SpriteSpec
         get() = HeroTrailblazer.idle

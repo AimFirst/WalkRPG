@@ -49,8 +49,8 @@ import com.aimfirststudios.walkrpg.presentation.ScreenStage
 import com.aimfirststudios.walkrpg.ui.components.SmartBannerActionTarget
 import com.aimfirststudios.walkrpg.ui.screens.AuthScreen
 import com.aimfirststudios.walkrpg.ui.screens.CampHomeScreen
-import com.aimfirststudios.walkrpg.ui.screens.CharacterSkillsScreen
 import com.aimfirststudios.walkrpg.ui.screens.ForgeCraftingScreen
+import com.aimfirststudios.walkrpg.ui.screens.HeroScreen
 import com.aimfirststudios.walkrpg.ui.screens.PersonalHomesteadScreen
 import com.aimfirststudios.walkrpg.ui.screens.QuestsAchievementsScreen
 import com.aimfirststudios.walkrpg.ui.screens.SanctuaryScreen
@@ -406,21 +406,23 @@ private fun KinhearthRootContent(
                                     }
                                     when (state.activeHeroSubTab) {
                                         HeroSubTab.GEAR_SKILLS -> {
-                                            CharacterSkillsScreen(
+                                            HeroScreen(
                                                 player = player,
                                                 playerSkills = state.playerSkills,
                                                 playerLoadout = state.playerLoadout,
                                                 tribeBuildings = state.tribeBuildings,
                                                 personalInventory = state.personalInventory,
                                                 exploredHexes = state.exploredHexes,
+                                                activeAdventureHex = state.activeAdventureHex,
                                                 activePartnerPet = state.activePartnerPet,
                                                 tribeMembers = state.tribeMembers,
-                                                achievementBonuses = state.achievementBonuses,
-                                                homesteadPerks = state.homesteadPerks,
+                                                playerHomestead = state.playerHomestead,
+                                                unlockedAchievements = state.unlockedAchievements,
                                                 isBusy = state.isBusy,
                                                 onEquipItem = viewModel::equipGearItem,
                                                 onUnequipSlot = viewModel::unequipGearSlot,
                                                 onUpdateCombatGambit = viewModel::updateCombatGambit,
+                                                onUpdateHeroCustomization = viewModel::updateHeroCustomization,
                                                 onSendGift = viewModel::sendTribeGift,
                                             )
                                         }

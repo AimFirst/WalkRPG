@@ -36,6 +36,7 @@ import com.aimfirststudios.walkrpg.data.dto.PlayerDailyChestClaimDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerEquipmentDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerEquipmentUpsertDto
+import com.aimfirststudios.walkrpg.data.dto.PlayerHeroCustomizationUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerHomesteadDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerHomesteadPointsUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerHomesteadUpsertDto
@@ -82,6 +83,8 @@ import com.aimfirststudios.walkrpg.domain.model.CraftingJob
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
 import com.aimfirststudios.walkrpg.domain.model.HexCoordinate
+import com.aimfirststudios.walkrpg.domain.model.HeroBodyType
+import com.aimfirststudios.walkrpg.domain.model.HeroCustomizationPalette
 import com.aimfirststudios.walkrpg.domain.model.InventoryMap
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.Pet
@@ -1727,6 +1730,25 @@ class SupabaseKinhearthRepository(
     ) {
         supabase.from("players")
             .update(PlayerCombatGambitUpdateDto(combatGambit = gambit.sanitized())) {
+                filter {
+                    eq("id", playerId)
+                }
+            }
+    }
+
+    override suspend fun updateHeroCustomization(
+        playerId: String,
+        bodyType: HeroBodyType,
+        accentHex: String,
+    ) {
+        val sanitizedHex = HeroCustomizationPalette.sanitizeAccentHex(accentHex)
+        supabase.from("players")
+            .update(
+                PlayerHeroCustomizationUpdateDto(
+                    heroBodyType = bodyType.dbKey,
+                    heroAccentHex = sanitizedHex,
+                )
+            ) {
                 filter {
                     eq("id", playerId)
                 }

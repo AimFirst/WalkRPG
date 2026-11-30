@@ -15,6 +15,12 @@ import com.kinhearth.generated.resources.enemy_bog_wisp
 import com.kinhearth.generated.resources.enemy_stone_golem
 import com.kinhearth.generated.resources.enemy_thorn_slime
 import com.kinhearth.generated.resources.hero_act
+import com.kinhearth.generated.resources.hero_boy_act
+import com.kinhearth.generated.resources.hero_boy_idle
+import com.kinhearth.generated.resources.hero_boy_walk
+import com.kinhearth.generated.resources.hero_girl_act
+import com.kinhearth.generated.resources.hero_girl_idle
+import com.kinhearth.generated.resources.hero_girl_walk
 import com.kinhearth.generated.resources.hero_idle
 import com.kinhearth.generated.resources.hero_walk
 import com.kinhearth.generated.resources.homestead_cabin_tier_1
@@ -61,6 +67,12 @@ object SpriteRegistry {
         "enemy_stone_golem" to Res.drawable.enemy_stone_golem,
         "enemy_thorn_slime" to Res.drawable.enemy_thorn_slime,
         "hero_act" to Res.drawable.hero_act,
+        "hero_boy_act" to Res.drawable.hero_boy_act,
+        "hero_boy_idle" to Res.drawable.hero_boy_idle,
+        "hero_boy_walk" to Res.drawable.hero_boy_walk,
+        "hero_girl_act" to Res.drawable.hero_girl_act,
+        "hero_girl_idle" to Res.drawable.hero_girl_idle,
+        "hero_girl_walk" to Res.drawable.hero_girl_walk,
         "hero_idle" to Res.drawable.hero_idle,
         "hero_walk" to Res.drawable.hero_walk,
         "homestead_cabin_tier_1" to Res.drawable.homestead_cabin_tier_1,
