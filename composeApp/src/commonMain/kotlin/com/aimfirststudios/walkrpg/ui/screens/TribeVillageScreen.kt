@@ -116,6 +116,8 @@ fun TribeVillageScreen(
     onAddSandboxDemoNeighbor: () -> Unit = {},
     activeAdventureHex: ExploredHex? = null,
     activeExpeditions: List<PetExpedition> = emptyList(),
+    recentBossDamage: Long = 0L,
+    recentBossDamageTriggerKey: Long = 0L,
     modifier: Modifier = Modifier,
 ) {
     var selection by remember { mutableStateOf<VillageSelection?>(null) }
@@ -398,6 +400,8 @@ fun TribeVillageScreen(
                     isBusy = isBusy,
                     onClaimChest = onClaimBossChest,
                     compact = false,
+                    recentDamageDealt = recentBossDamage,
+                    recentDamageTriggerKey = recentBossDamageTriggerKey,
                 )
                 Spacer(Modifier.height(16.dp))
             }

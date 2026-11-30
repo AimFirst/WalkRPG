@@ -787,6 +787,8 @@ fun CampHomeScreen(
                 isBusy = isBusy,
                 onClaimChest = onClaimBossChest,
                 compact = true,
+                recentDamageDealt = lastWalkReport?.worldBossDamageDealt ?: 0L,
+                recentDamageTriggerKey = lastWalkReport?.reportId ?: 0L,
             )
         }
 

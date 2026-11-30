@@ -473,6 +473,8 @@ private fun KinhearthRootContent(
                                     onAddSandboxDemoNeighbor = { viewModel.addSandboxFamilyNeighbor() },
                                     activeAdventureHex = state.activeAdventureHex,
                                     activeExpeditions = state.activeExpeditions,
+                                    recentBossDamage = state.lastWalkReport?.worldBossDamageDealt ?: 0L,
+                                    recentBossDamageTriggerKey = state.lastWalkReport?.reportId ?: 0L,
                                 )
                             }
                         }

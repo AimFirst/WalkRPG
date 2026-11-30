@@ -1,7 +1,11 @@
 package com.kinhearth.ui.sprites
 
 import com.kinhearth.generated.resources.Res
+import com.kinhearth.generated.resources.boss_astral_eclipse_owl
 import com.kinhearth.generated.resources.boss_blightbark_treant
+import com.kinhearth.generated.resources.boss_frostbound_leviathan
+import com.kinhearth.generated.resources.boss_magma_wyrm
+import com.kinhearth.generated.resources.boss_obsidian_colossus
 import com.kinhearth.generated.resources.building_alchemy_lab
 import com.kinhearth.generated.resources.building_blacksmith
 import com.kinhearth.generated.resources.building_pet_sanctuary
@@ -43,7 +47,11 @@ import org.jetbrains.compose.resources.DrawableResource
  */
 object SpriteRegistry {
     private val resourcesByKey: Map<String, DrawableResource> = mapOf(
+        "boss_astral_eclipse_owl" to Res.drawable.boss_astral_eclipse_owl,
         "boss_blightbark_treant" to Res.drawable.boss_blightbark_treant,
+        "boss_frostbound_leviathan" to Res.drawable.boss_frostbound_leviathan,
+        "boss_magma_wyrm" to Res.drawable.boss_magma_wyrm,
+        "boss_obsidian_colossus" to Res.drawable.boss_obsidian_colossus,
         "building_alchemy_lab" to Res.drawable.building_alchemy_lab,
         "building_blacksmith" to Res.drawable.building_blacksmith,
         "building_pet_sanctuary" to Res.drawable.building_pet_sanctuary,

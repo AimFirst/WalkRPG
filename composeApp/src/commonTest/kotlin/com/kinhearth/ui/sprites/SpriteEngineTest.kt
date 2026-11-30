@@ -94,7 +94,11 @@ class SpriteEngineTest {
             "enemy_thorn_slime",
             "enemy_stone_golem",
             "enemy_bog_wisp",
+            "boss_astral_eclipse_owl",
             "boss_blightbark_treant",
+            "boss_frostbound_leviathan",
+            "boss_magma_wyrm",
+            "boss_obsidian_colossus",
         )
         starterKeys.forEach { key ->
             assertTrue(SpriteRegistry.hasAsset(key), "Expected starter asset $key to be registered")
@@ -153,6 +157,14 @@ class SpriteEngineTest {
             assertEquals(48, boss.sprite.frameWidthPx)
             assertEquals(48, boss.sprite.frameHeightPx)
             assertEquals(192, boss.sprite.stripWidthPx)
+            assertTrue(
+                SpriteRegistry.hasAsset(boss.sprite.resourceKey),
+                "Expected ${boss.sprite.resourceKey} to be registered in SpriteRegistry",
+            )
+            assertNotNull(
+                SpriteRegistry.drawableOrNull(boss.sprite.resourceKey),
+                "Expected DrawableResource for ${boss.sprite.resourceKey}",
+            )
         }
         assertEquals(MonsterCatalog.all.size, EnemyCatalog.monsters.size)
         assertEquals(WorldBossCatalog.allBosses.size, EnemyCatalog.worldBosses.size)

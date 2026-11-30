@@ -2,12 +2,12 @@ package com.aimfirststudios.walkrpg.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -31,7 +32,6 @@ import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.catalog.WorldBossCatalog
-import com.kinhearth.ui.sprites.SpriteStripAnimator
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.delay
@@ -44,9 +44,26 @@ fun WorldBossCard(
     isBusy: Boolean,
     onClaimChest: () -> Unit,
     compact: Boolean = false,
+    recentDamageDealt: Long = 0L,
+    recentDamageTriggerKey: Long = 0L,
     modifier: Modifier = Modifier,
 ) {
     var nowEpochMillis by remember(boss.id) { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }
+    var hitPulseCount by remember(boss.id) { mutableIntStateOf(0) }
+    var lastObservedDamage by remember(boss.id) { mutableLongStateOf(boss.damageDealt) }
+
+    LaunchedEffect(boss.id, boss.damageDealt) {
+        if (boss.damageDealt > lastObservedDamage) {
+            hitPulseCount++
+        }
+        lastObservedDamage = boss.damageDealt
+    }
+
+    LaunchedEffect(boss.id, recentDamageTriggerKey, recentDamageDealt) {
+        if (recentDamageDealt > 0L) {
+            hitPulseCount++
+        }
+    }
 
     LaunchedEffect(boss.id, boss.defeated, boss.weekEndsAtEpochMillis) {
         nowEpochMillis = Clock.System.now().toEpochMilliseconds()
@@ -81,39 +98,94 @@ fun WorldBossCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            if (compact) {
                 Row(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val badgeSize = if (compact) 52.dp else 64.dp
-                    val bossMonogram = template.bossName
-                        .split(" ")
-                        .take(2)
-                        .mapNotNull { it.firstOrNull()?.uppercaseChar() }
-                        .joinToString("")
-                        .ifBlank { "WB" }
-                    Surface(
-                        color = template.element.badgeColor().copy(alpha = 0.22f),
-                        shape = RoundedCornerShape(12.dp),
+                    WorldBossAnimatedSprite(
+                        template = template,
+                        spriteSize = 96.dp,
+                        defeated = boss.defeated,
+                        hitPulseCount = hitPulseCount,
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        SpriteStripAnimator(
-                            entity = template,
-                            alpha = if (boss.defeated) 0.55f else 1f,
-                            fallbackTint = template.element.badgeColor(),
-                            fallbackBadgeText = bossMonogram,
-                            contentDescription = boss.bossName,
-                            modifier = Modifier
-                                .padding(4.dp)
-                                .size(badgeSize),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Weekly World Boss",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = KinhearthPalette.SunberryCoral,
+                            )
+                            Surface(
+                                color = KinhearthPalette.HearthAmberDark,
+                                shape = RoundedCornerShape(8.dp),
+                            ) {
+                                Text(
+                                    text = "Tier ${boss.tier}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = KinhearthPalette.HearthAmber,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = boss.bossName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = KinhearthPalette.Parchment,
                         )
+                        Text(
+                            text = "${template.title} • ${template.element.icon} ${template.element.displayName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = KinhearthPalette.MutedSage,
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = if (boss.defeated) "Defeated!" else WorldBossCatalog.formatRemainingTime(remainingSec),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (boss.defeated) KinhearthPalette.MossGreen else KinhearthPalette.HearthAmber,
+                            )
+                            if (recentDamageDealt > 0L) {
+                                Surface(
+                                    color = KinhearthPalette.ErrorCrimson.copy(alpha = 0.16f),
+                                    shape = RoundedCornerShape(6.dp),
+                                ) {
+                                    Text(
+                                        text = "-$recentDamageDealt HP",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = KinhearthPalette.ErrorCrimson,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
-                    Column {
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
                         Text(
                             text = "Weekly World Boss",
                             style = MaterialTheme.typography.labelSmall,
@@ -132,34 +204,61 @@ fun WorldBossCard(
                             color = KinhearthPalette.MutedSage,
                         )
                     }
+
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Surface(
+                            color = KinhearthPalette.HearthAmberDark,
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Text(
+                                text = "Tier ${boss.tier}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = KinhearthPalette.HearthAmber,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                        Text(
+                            text = if (boss.defeated) "Defeated!" else WorldBossCatalog.formatRemainingTime(remainingSec),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (boss.defeated) KinhearthPalette.MossGreen else KinhearthPalette.HearthAmber,
+                        )
+                    }
                 }
 
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
+                    WorldBossAnimatedSprite(
+                        template = template,
+                        spriteSize = 128.dp,
+                        defeated = boss.defeated,
+                        hitPulseCount = hitPulseCount,
+                    )
+                }
+
+                if (recentDamageDealt > 0L) {
                     Surface(
-                        color = KinhearthPalette.HearthAmberDark,
+                        color = KinhearthPalette.ErrorCrimson.copy(alpha = 0.16f),
                         shape = RoundedCornerShape(8.dp),
                     ) {
                         Text(
-                            text = "Tier ${boss.tier}",
-                            style = MaterialTheme.typography.labelMedium,
+                            text = "Recent Strike: -$recentDamageDealt HP",
+                            style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = KinhearthPalette.HearthAmber,
+                            color = KinhearthPalette.ErrorCrimson,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         )
                     }
-                    Text(
-                        text = if (boss.defeated) "Defeated!" else WorldBossCatalog.formatRemainingTime(remainingSec),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (boss.defeated) KinhearthPalette.MossGreen else KinhearthPalette.HearthAmber,
-                    )
                 }
-            }
 
-            if (!compact) {
                 Text(
                     text = template.lore,
                     style = MaterialTheme.typography.bodySmall,

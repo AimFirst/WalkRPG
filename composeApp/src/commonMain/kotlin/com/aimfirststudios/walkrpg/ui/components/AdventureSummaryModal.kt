@@ -37,7 +37,9 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -182,6 +184,7 @@ fun AdventureSummaryModal(
             if (summary.worldBossDamage > 0) {
                 val shownBossDmg = (summary.worldBossDamage.toDouble() * countAnim.value).roundToInt()
                 WorldBossSpotlightCard(
+                    summaryId = summary.summaryId,
                     bossName = summary.worldBossName ?: "World Boss",
                     bossKey = summary.worldBossKey.orEmpty(),
                     shownDamage = shownBossDmg,
@@ -720,6 +723,7 @@ private fun RareEggSpotlightCard(
 
 @Composable
 private fun WorldBossSpotlightCard(
+    summaryId: String,
     bossName: String,
     bossKey: String,
     shownDamage: Int,
@@ -728,6 +732,11 @@ private fun WorldBossSpotlightCard(
 ) {
     val template = WorldBossCatalog.byKey(bossKey)
     val accent = if (defeated) KinhearthPalette.MossGreen else KinhearthPalette.SunberryCoral
+    var hitPulseCount by remember(summaryId) { mutableIntStateOf(0) }
+    LaunchedEffect(summaryId) {
+        hitPulseCount++
+    }
+
     Surface(
         color = accent.copy(alpha = 0.14f),
         shape = RoundedCornerShape(16.dp),
@@ -739,16 +748,16 @@ private fun WorldBossSpotlightCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SpriteStripAnimator(
-                entity = template,
-                fallbackTint = accent,
-                fallbackBadgeText = "BOSS",
-                contentDescription = bossName,
-                modifier = Modifier.size(52.dp),
+            WorldBossAnimatedSprite(
+                template = template,
+                spriteSize = 96.dp,
+                defeated = defeated,
+                hitPulseCount = hitPulseCount,
+                hitDelayMillis = 180L,
             )
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
                     text = if (defeated) "WORLD BOSS DEFEATED!" else "WORLD BOSS STRIKE",
@@ -762,17 +771,17 @@ private fun WorldBossSpotlightCard(
                     fontWeight = FontWeight.Bold,
                     color = KinhearthPalette.Parchment,
                 )
-            }
-            OutlinedButton(
-                onClick = onViewWorldBoss,
-                border = BorderStroke(1.dp, accent),
-            ) {
-                Text(
-                    text = if (defeated) "Claim Chest" else "View Boss",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = accent,
-                )
+                OutlinedButton(
+                    onClick = onViewWorldBoss,
+                    border = BorderStroke(1.dp, accent),
+                ) {
+                    Text(
+                        text = if (defeated) "Claim Chest" else "View Boss",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = accent,
+                    )
+                }
             }
         }
     }
