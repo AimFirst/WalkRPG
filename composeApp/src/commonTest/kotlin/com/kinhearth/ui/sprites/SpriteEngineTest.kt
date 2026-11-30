@@ -2,6 +2,7 @@ package com.kinhearth.ui.sprites
 
 import com.aimfirststudios.walkrpg.domain.model.HeroBodyType
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
+import com.aimfirststudios.walkrpg.domain.model.ItemDisplayResolver
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetStage
@@ -194,6 +195,19 @@ class SpriteEngineTest {
         }
         EquipmentCatalog.all.forEach { item ->
             assertEquals("item_${item.id}", item.sprite.resourceKey)
+            assertEquals(2, item.sprite.frameCount)
+            assertEquals(24, item.sprite.frameWidthPx)
+            assertEquals(24, item.sprite.frameHeightPx)
+            assertEquals(48, item.sprite.stripWidthPx)
+            assertTrue(
+                SpriteRegistry.hasAsset(item.sprite.resourceKey),
+                "Expected ${item.sprite.resourceKey} to be registered in SpriteRegistry",
+            )
+            assertNotNull(
+                SpriteRegistry.drawableOrNull(item.sprite.resourceKey),
+                "Expected DrawableResource for ${item.sprite.resourceKey}",
+            )
+            assertEquals(item.sprite, ItemDisplayResolver.resolve(item.id).sprite)
         }
         ConsumableCatalog.allTreats.forEach { treat ->
             assertEquals("item_${treat.id}", treat.sprite.resourceKey)

@@ -86,6 +86,12 @@ data class InventoryMap(
     fun ownedEquipmentForSlot(slot: EquipmentSlot): List<EquipmentItem> =
         EquipmentCatalog.bySlot(slot).filter { quantityOf(it.id) > 0L }
 
+    fun ownedEquipment(): List<Pair<EquipmentItem, Long>> =
+        EquipmentCatalog.all.mapNotNull { item ->
+            val qty = quantityOf(item.id)
+            if (qty > 0L) item to qty else null
+        }
+
     fun ownedTreats(): List<PetTreatItem> =
         ConsumableCatalog.allTreats.filter { quantityOf(it.id) > 0L }
 

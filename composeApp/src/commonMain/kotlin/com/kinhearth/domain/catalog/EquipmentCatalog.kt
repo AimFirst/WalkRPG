@@ -70,10 +70,10 @@ sealed class EquipmentItem(
     override val sprite: SpriteSpec
         get() = SpriteSpec(
             resourceKey = "item_$id",
-            frameCount = 1,
-            frameWidthPx = 32,
-            frameHeightPx = 32,
-            fps = 1,
+            frameCount = 2,
+            frameWidthPx = 24,
+            frameHeightPx = 24,
+            fps = 2,
         )
     // Weapons
     data object OakClub : EquipmentItem(

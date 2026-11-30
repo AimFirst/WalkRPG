@@ -2,6 +2,7 @@ package com.aimfirststudios.walkrpg.domain.model
 
 import com.kinhearth.domain.catalog.ConsumableCatalog
 import com.kinhearth.domain.catalog.EquipmentCatalog
+import com.kinhearth.ui.sprites.SpriteSpec
 
 data class TribeGift(
     val id: String,
@@ -20,6 +21,7 @@ data class ItemDisplayInfo(
     val displayName: String,
     val categoryLabel: String,
     val icon: String,
+    val sprite: SpriteSpec? = null,
 )
 
 object ItemDisplayResolver {
@@ -45,6 +47,7 @@ object ItemDisplayResolver {
                 displayName = gear.displayName,
                 categoryLabel = "Tier ${gear.tier} ${gear.slot.displayName}",
                 icon = gear.slot.icon,
+                sprite = gear.sprite,
             )
         }
 

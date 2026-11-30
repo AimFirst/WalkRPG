@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -44,6 +45,8 @@ import com.aimfirststudios.walkrpg.domain.model.ItemDisplayResolver
 import com.aimfirststudios.walkrpg.domain.model.TribeGift
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberProfile
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
+import com.kinhearth.ui.sprites.SpriteRegistry
+import com.kinhearth.ui.sprites.SpriteStripAnimator
 
 @Composable
 fun MailboxBadgeButton(
@@ -172,14 +175,27 @@ fun TribeMailboxBottomSheet(
                                 .padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
+                            val giftSprite = info.sprite?.takeIf { SpriteRegistry.hasAsset(it.resourceKey) }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                if (giftSprite != null) {
+                                    SpriteStripAnimator(
+                                        spec = giftSprite,
+                                        modifier = Modifier.size(34.dp),
+                                        fallbackTint = KinhearthPalette.HearthAmber,
+                                        contentDescription = info.displayName,
+                                    )
+                                }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "${info.icon} ${gift.quantity}x ${info.displayName}",
+                                        text = if (giftSprite != null) {
+                                            "${gift.quantity}x ${info.displayName}"
+                                        } else {
+                                            "${info.icon} ${gift.quantity}x ${info.displayName}"
+                                        },
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = KinhearthPalette.Parchment,
@@ -353,17 +369,31 @@ fun SendGiftBottomSheet(
                                 selectedQuantity = 1L
                             },
                     ) {
+                        val itemSprite = info.sprite?.takeIf { SpriteRegistry.hasAsset(it.resourceKey) }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp, vertical = 9.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            if (itemSprite != null) {
+                                SpriteStripAnimator(
+                                    spec = itemSprite,
+                                    modifier = Modifier.size(28.dp),
+                                    fallbackTint = KinhearthPalette.HearthAmber,
+                                    contentDescription = info.displayName,
+                                )
+                            }
                             Text(
-                                text = "${info.icon} ${info.displayName} (${info.categoryLabel})",
+                                text = if (itemSprite != null) {
+                                    "${info.displayName} (${info.categoryLabel})"
+                                } else {
+                                    "${info.icon} ${info.displayName} (${info.categoryLabel})"
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
                             )
                             Text(
                                 text = "x$qty",

@@ -28,6 +28,18 @@ import com.kinhearth.generated.resources.homestead_cabin_tier_2
 import com.kinhearth.generated.resources.homestead_cabin_tier_3
 import com.kinhearth.generated.resources.homestead_cabin_tier_4
 import com.kinhearth.generated.resources.homestead_cabin_tier_5
+import com.kinhearth.generated.resources.item_barkskin_vest
+import com.kinhearth.generated.resources.item_beastcaller_bell
+import com.kinhearth.generated.resources.item_flint_dagger
+import com.kinhearth.generated.resources.item_hearthstone_charm
+import com.kinhearth.generated.resources.item_ironshod_greaves
+import com.kinhearth.generated.resources.item_oak_club
+import com.kinhearth.generated.resources.item_packweaver_cloak
+import com.kinhearth.generated.resources.item_stoneguard_plate
+import com.kinhearth.generated.resources.item_sunfire_blade
+import com.kinhearth.generated.resources.item_swiftleaf_boots
+import com.kinhearth.generated.resources.item_wayfinder_lantern
+import com.kinhearth.generated.resources.item_windstrider_sandals
 import com.kinhearth.generated.resources.node_oak_tree
 import com.kinhearth.generated.resources.node_river_boulder
 import com.kinhearth.generated.resources.node_sunberry_bush
@@ -80,6 +92,18 @@ object SpriteRegistry {
         "homestead_cabin_tier_3" to Res.drawable.homestead_cabin_tier_3,
         "homestead_cabin_tier_4" to Res.drawable.homestead_cabin_tier_4,
         "homestead_cabin_tier_5" to Res.drawable.homestead_cabin_tier_5,
+        "item_barkskin_vest" to Res.drawable.item_barkskin_vest,
+        "item_beastcaller_bell" to Res.drawable.item_beastcaller_bell,
+        "item_flint_dagger" to Res.drawable.item_flint_dagger,
+        "item_hearthstone_charm" to Res.drawable.item_hearthstone_charm,
+        "item_ironshod_greaves" to Res.drawable.item_ironshod_greaves,
+        "item_oak_club" to Res.drawable.item_oak_club,
+        "item_packweaver_cloak" to Res.drawable.item_packweaver_cloak,
+        "item_stoneguard_plate" to Res.drawable.item_stoneguard_plate,
+        "item_sunfire_blade" to Res.drawable.item_sunfire_blade,
+        "item_swiftleaf_boots" to Res.drawable.item_swiftleaf_boots,
+        "item_wayfinder_lantern" to Res.drawable.item_wayfinder_lantern,
+        "item_windstrider_sandals" to Res.drawable.item_windstrider_sandals,
         "node_oak_tree" to Res.drawable.node_oak_tree,
         "node_river_boulder" to Res.drawable.node_river_boulder,
         "node_sunberry_bush" to Res.drawable.node_sunberry_bush,

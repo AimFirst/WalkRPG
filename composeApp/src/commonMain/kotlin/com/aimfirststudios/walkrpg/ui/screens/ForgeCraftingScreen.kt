@@ -3,6 +3,7 @@ package com.aimfirststudios.walkrpg.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -49,6 +51,7 @@ import com.kinhearth.domain.catalog.HomesteadPerkBonuses
 import com.kinhearth.domain.catalog.RecipeCatalog
 import com.kinhearth.domain.catalog.RecipeCategory
 import com.kinhearth.domain.catalog.SkillType
+import com.kinhearth.ui.sprites.SpriteStripAnimator
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.delay
@@ -303,9 +306,26 @@ private fun CraftingQueueJobRow(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (recipe is CraftRecipe.EquipmentRecipe) {
+                    Surface(
+                        color = KinhearthPalette.DeepForestBg,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            SpriteStripAnimator(
+                                entity = recipe.equipment,
+                                modifier = Modifier.size(34.dp),
+                                fallbackTint = KinhearthPalette.HearthAmber,
+                                fallbackBadgeText = "T${recipe.equipment.tier}",
+                                contentDescription = recipe.displayName,
+                            )
+                        }
+                    }
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = recipe?.let { "${it.outputQuantity}x ${it.displayName}" } ?: job.recipeKey,
@@ -366,9 +386,26 @@ private fun RecipeCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (recipe is CraftRecipe.EquipmentRecipe) {
+                    Surface(
+                        color = KinhearthPalette.DeepForestBg,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.size(46.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            SpriteStripAnimator(
+                                entity = recipe.equipment,
+                                modifier = Modifier.size(38.dp),
+                                fallbackTint = KinhearthPalette.HearthAmber,
+                                fallbackBadgeText = "T${recipe.equipment.tier}",
+                                contentDescription = recipe.displayName,
+                            )
+                        }
+                    }
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = if (recipe.outputQuantity > 1L) {

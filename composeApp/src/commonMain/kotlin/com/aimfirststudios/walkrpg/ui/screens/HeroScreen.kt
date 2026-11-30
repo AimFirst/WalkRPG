@@ -53,6 +53,7 @@ import com.aimfirststudios.walkrpg.domain.model.UnlockedAchievement
 import com.aimfirststudios.walkrpg.ui.components.CombatTacticsCard
 import com.aimfirststudios.walkrpg.ui.components.EquipmentSlotDrawer
 import com.aimfirststudios.walkrpg.ui.components.HeroCustomizationSheet
+import com.aimfirststudios.walkrpg.ui.components.HeroGearInventoryCard
 import com.aimfirststudios.walkrpg.ui.components.HeroPaperDollSection
 import com.aimfirststudios.walkrpg.ui.components.HeroStatBreakdownGrid
 import com.aimfirststudios.walkrpg.ui.components.SendGiftBottomSheet
@@ -150,7 +151,15 @@ fun HeroScreen(
             onSelectStat = { breakdown -> selectedStatBreakdown = breakdown },
         )
 
-        // 4. Collapsible Combat Gambit Settings
+        // 4. Owned Equipment Inventory Grid
+        HeroGearInventoryCard(
+            personalInventory = personalInventory,
+            playerLoadout = playerLoadout,
+            accentColor = accentColor,
+            onSelectSlot = { slot -> selectedSlotForSwap = slot },
+        )
+
+        // 5. Collapsible Combat Gambit Settings
         CollapsibleCombatGambitCard(
             savedGambit = player.combatGambit,
             expanded = gambitsExpanded,

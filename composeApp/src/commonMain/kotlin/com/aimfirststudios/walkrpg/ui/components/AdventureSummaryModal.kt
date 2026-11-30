@@ -57,6 +57,7 @@ import com.aimfirststudios.walkrpg.domain.model.LootStack
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.SkillProgressDelta
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
+import com.kinhearth.domain.catalog.EquipmentCatalog
 import com.kinhearth.domain.catalog.PetSpeciesCatalog
 import com.kinhearth.domain.catalog.ResourceNodeCatalog
 import com.kinhearth.domain.catalog.SkillType
@@ -804,6 +805,9 @@ private fun LevelUpPill() {
 }
 
 private fun resolveLootVisuals(stack: LootStack): Triple<SpriteSpec, Color, String> {
+    EquipmentCatalog.byId(stack.itemKey)?.let { gear ->
+        return Triple(gear.sprite, KinhearthPalette.HearthAmber, "T${gear.tier}")
+    }
     val itemKey = ItemKey.fromDbKey(stack.itemKey)
     val tint = when (itemKey) {
         ItemKey.OAK_WOOD -> KinhearthPalette.HearthAmber
