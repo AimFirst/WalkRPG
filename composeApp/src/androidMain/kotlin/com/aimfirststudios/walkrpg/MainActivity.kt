@@ -7,10 +7,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.lifecycleScope
 import com.aimfirststudios.walkrpg.steps.HealthConnectStepSource
-import com.aimfirststudios.walkrpg.wear.PhoneWearSyncBridge
+import com.aimfirststudios.walkrpg.wear.WearSyncPublisher
 import com.aimfirststudios.walkrpg.wear.WearSyncSignalBus
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -40,19 +39,23 @@ class MainActivity : ComponentActivity() {
             },
         )
 
-        val wearSyncBridge = PhoneWearSyncBridge(applicationContext)
+        val wearSyncPublisher = WearSyncPublisher(applicationContext)
 
         setContent {
             App(
                 platformStepSource = healthConnectStepSource,
-                wearSyncBridge = wearSyncBridge,
-                externalSyncTrigger = merge(WearSyncSignalBus.syncRequests, foregroundResumeSignals),
+                wearSyncBridge = wearSyncPublisher,
+                externalSyncTrigger = foregroundResumeSignals,
+                wearCommands = WearSyncSignalBus.commands,
             )
         }
     }
 
     override fun onResume() {
         super.onResume()
+        if (WearSyncSignalBus.consumePendingAutoMarchRequest()) {
+            WearSyncSignalBus.notifyAutoMarchRequested()
+        }
         if (::healthConnectStepSource.isInitialized) {
             lifecycleScope.launch {
                 healthConnectStepSource.refreshStatus()

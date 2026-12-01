@@ -11,12 +11,17 @@ class WearSnapshotCodecTest {
     @Test
     fun roundTripsWearStateSnapshotWithAllFields() {
         val original = WearStateSnapshot(
+            todaySteps = 4_250,
+            stepGoal = 6_000,
+            activeHexName = "Whispering Woods",
             partnerPetName = "Bramble",
             partnerPetSpecies = "Mosskit",
             partnerPetStage = "Juvenile",
-            currentHexName = "Tier 2 Whispering Woods",
+            campfireStamina = 80,
+            maxCampfireStamina = 100,
+            isAutoMarching = true,
+            masteryStars = 2,
             overdriveRemaining = 1_250,
-            todaySyncedSteps = 4_820L,
             updatedAtEpochMillis = 1_760_000_000_000L,
         )
 
@@ -25,13 +30,22 @@ class WearSnapshotCodecTest {
 
         assertEquals(original, decoded)
         assertTrue(original.hasActiveOverdrive)
+        assertEquals(2, original.clampedMasteryStars)
+        assertEquals("★★☆", original.masteryStarTrack)
+        assertEquals("Whispering Woods ★★☆", original.hexTitleWithStars)
+        assertEquals(4_250f / 6_000f, original.stepProgressFraction)
     }
 
     @Test
-    fun decodesInvalidOrBlankJsonSafelyAsNull() {
+    fun clampsMasteryStarsAndDecodesInvalidOrBlankJsonSafelyAsNull() {
         assertNull(WearSnapshotCodec.decode(""))
         assertNull(WearSnapshotCodec.decode("   "))
         assertNull(WearSnapshotCodec.decode("{not-valid-json"))
         assertFalse(WearStateSnapshot(overdriveRemaining = 0).hasActiveOverdrive)
+
+        val overflowStars = WearStateSnapshot(activeHexName = "Mossy Quarry", masteryStars = 9)
+        assertEquals(3, overflowStars.clampedMasteryStars)
+        assertEquals("★★★", overflowStars.masteryStarTrack)
+        assertEquals("Mossy Quarry ★★★", overflowStars.hexTitleWithStars)
     }
 }

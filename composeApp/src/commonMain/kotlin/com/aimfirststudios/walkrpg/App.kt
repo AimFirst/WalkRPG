@@ -39,6 +39,7 @@ import com.aimfirststudios.walkrpg.domain.model.PlayerHomestead
 import com.aimfirststudios.walkrpg.domain.steps.StepSource
 import com.aimfirststudios.walkrpg.domain.steps.createDefaultStepSource
 import com.aimfirststudios.walkrpg.domain.wear.NoOpWearSyncBridge
+import com.aimfirststudios.walkrpg.domain.wear.WearCommand
 import com.aimfirststudios.walkrpg.domain.wear.WearSyncBridge
 import com.aimfirststudios.walkrpg.presentation.CampSubTab
 import com.aimfirststudios.walkrpg.presentation.HeroSubTab
@@ -68,12 +69,14 @@ fun App(
     appConfig: PlatformAppConfig = getPlatformAppConfig(),
     wearSyncBridge: WearSyncBridge = NoOpWearSyncBridge,
     externalSyncTrigger: Flow<Unit> = emptyFlow(),
+    wearCommands: Flow<WearCommand> = emptyFlow(),
     kinhearthViewModel: KinhearthViewModel = viewModel {
         KinhearthViewModel(
             appConfig = appConfig,
             platformStepSource = platformStepSource,
             wearSyncBridge = wearSyncBridge,
             externalSyncTrigger = externalSyncTrigger,
+            wearCommands = wearCommands,
         )
     },
 ) {

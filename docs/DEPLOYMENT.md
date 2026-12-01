@@ -2,9 +2,9 @@
 
 Every push to `main` (or manual **Actions -> Run workflow** trigger) runs [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml):
 
-1. **`test`** — Checks out full git history (`fetch-depth: 0`) and runs `./gradlew :composeApp:testDebugUnitTest --stacktrace` (including `commonTest` and `SpriteRegistryVerificationTest`).
+1. **`test`** — Checks out full git history (`fetch-depth: 0`) and runs `./gradlew :wearContract:jvmTest :composeApp:testDebugUnitTest :wearApp:testDebugUnitTest --stacktrace` (including `commonTest` and `SpriteRegistryVerificationTest`).
 2. **`deploy-web`** *(after `test`)* — Runs `./gradlew :composeApp:wasmJsBrowserDistribution --stacktrace` with `BUILD_NUMBER=${{ github.run_number }}` and `GIT_SHA=${{ github.sha }}`, and deploys `composeApp/build/dist/wasmJs/productionExecutable` to **GitHub Pages**.
-3. **`deploy-play-store`** *(after `test`)* — Decodes the upload keystore, builds a signed release `.aab` with `BUILD_NUMBER=${{ github.run_number }}` and `GIT_SHA=${{ github.sha }}`, and uploads `composeApp/build/outputs/bundle/release/composeApp-release.aab` to Google Play Console's **Internal testing** track (`com.aimfirststudios.kinhearth`).
+3. **`deploy-play-store`** *(after `test`)* — Decodes the upload keystore, builds signed Mobile & Wear OS release `.aab`s with `BUILD_NUMBER=${{ github.run_number }}` and `GIT_SHA=${{ github.sha }}` (`./gradlew :composeApp:bundleRelease :wearApp:bundleRelease`), verifies both release signatures, and uploads both `composeApp/build/outputs/bundle/release/composeApp-release.aab` and `wearApp/build/outputs/bundle/release/wearApp-release.aab` together to Google Play Console's **Internal testing** track (`com.aimfirststudios.kinhearth`).
 
 ---
 
@@ -18,7 +18,8 @@ Kinhearth computes one shared version in `composeApp/build.gradle.kts` so Androi
 - **Derived Version Name:** `<app.versionPrefix>.<BUILD_NUMBER>` (for example, `1.0.42`).
 
 Applied automatically to every target:
-- **Android (`defaultConfig`):** `applicationId = "com.aimfirststudios.kinhearth"`, `versionCode = buildNumber`, `versionName = appVersionName`.
+- **Mobile Android (`composeApp`):** `applicationId = "com.aimfirststudios.kinhearth"`, `versionCode = buildNumber * 10 + 1`, `versionName = appVersionName`.
+- **Wear OS (`wearApp`):** `applicationId = "com.aimfirststudios.kinhearth"`, `versionCode = buildNumber * 10 + 2`, `versionName = appVersionName`.
 - **Desktop (`nativeDistributions`):** `packageVersion = appVersionName`.
 - **Shared UI Constant (`AppBuildInfo.kt`):** The `generateAppBuildInfo` Gradle task generates `com.aimfirststudios.walkrpg.config.AppBuildInfo` (`VERSION_NAME`, `BUILD_NUMBER`, `GIT_SHA`) into `composeApp/build/generated/kinhearth/commonMain`, rendered subtly in-app via `AppVersionFooter` on the Camp and Hero screens.
 
@@ -73,9 +74,10 @@ base64 -w 0 kinhearth-upload.jks
 
 Google Play requires the **first** `.aab` on an app to be uploaded manually through Play Console before the Google Play Developer API allows automated CI uploads.
 
-1. In **Google Play Console**, create the app with package name **`com.aimfirststudios.kinhearth`** (matching `android.defaultConfig.applicationId` in `composeApp/build.gradle.kts`).
-2. Link your Google Cloud service account under **Play Console -> Users and permissions** (granting **Release apps to testing tracks** / **Manage testing tracks** access for Kinhearth) and save its JSON key as `PLAY_STORE_SERVICE_ACCOUNT_JSON`.
-3. Build the initial signed release bundle locally with `BUILD_NUMBER=1` (producing `versionCode = 1`, `versionName = "1.0.1"`):
+1. In **Google Play Console**, create the app with package name **`com.aimfirststudios.kinhearth`** (matching `android.defaultConfig.applicationId` in `composeApp/build.gradle.kts` and `wearApp/build.gradle.kts`).
+2. Enable the **Wear OS** form factor in Google Play Console before the first multi-AAB upload (**Test and release -> Advanced settings -> Form factors -> Add form factor -> Wear OS**).
+3. Link your Google Cloud service account under **Play Console -> Users and permissions** (granting **Release apps to testing tracks** / **Manage testing tracks** access for Kinhearth) and save its JSON key as `PLAY_STORE_SERVICE_ACCOUNT_JSON`.
+4. Build the initial signed release bundles locally with `BUILD_NUMBER=1` (producing Mobile `versionCode = 11`, Wear OS `versionCode = 12`, and `versionName = "1.0.1"`):
 
    ```bash
    KEYSTORE_PATH=/path/to/kinhearth-upload.jks \
@@ -83,13 +85,14 @@ Google Play requires the **first** `.aab` on an app to be uploaded manually thro
    KEY_ALIAS="kinhearth-upload" \
    KEY_PASSWORD="your-key-password" \
    BUILD_NUMBER=1 \
-   ./gradlew :composeApp:bundleRelease
+   ./gradlew :composeApp:bundleRelease :wearApp:bundleRelease
    ```
 
-4. Upload the generated bundle at:
-   `composeApp/build/outputs/bundle/release/composeApp-release.aab`
+5. Upload both generated bundles:
+   - `composeApp/build/outputs/bundle/release/composeApp-release.aab`
+   - `wearApp/build/outputs/bundle/release/wearApp-release.aab`
    to **Play Console -> Testing -> Internal testing**, create the initial release, and roll it out.
-5. After that first manual upload, every CI run on `main` automatically increments `BUILD_NUMBER` (`versionCode`) using `${{ github.run_number }}`. Ensure `github.run_number` is greater than `1` (or the highest previously uploaded `versionCode`).
+6. After that first manual upload, every CI run on `main` automatically increments `BUILD_NUMBER` (`versionCode`) using `${{ github.run_number }}` (`* 10 + 1` for Mobile and `* 10 + 2` for Wear OS). Ensure `buildNumber * 10 + 1` is greater than the highest previously uploaded `versionCode`.
 
 > **Initial Draft App Note:**
 > `.github/workflows/deploy.yml` uses `status: completed` for `r0adkll/upload-google-play@v1`. While a brand-new app in Play Console is still in **Draft** state (before store listing, content rating, and app access declarations are completed), the Play Developer API rejects `status: completed`. If CI fails with a draft-app error, temporarily change `status: completed` to `status: draft` in `.github/workflows/deploy.yml`, then switch it back to `completed` once the app leaves draft state.

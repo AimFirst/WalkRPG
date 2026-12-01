@@ -54,6 +54,7 @@ import com.aimfirststudios.walkrpg.domain.steps.MockStepSource
 import com.aimfirststudios.walkrpg.domain.steps.PlatformStepBridge
 import com.aimfirststudios.walkrpg.domain.steps.StepSource
 import com.aimfirststudios.walkrpg.domain.wear.NoOpWearSyncBridge
+import com.aimfirststudios.walkrpg.domain.wear.WearCommand
 import com.aimfirststudios.walkrpg.domain.wear.WearSyncBridge
 import com.aimfirststudios.walkrpg.wear.contract.WearStateSnapshot
 import com.kinhearth.domain.adventure.AdventureEncounter
@@ -63,6 +64,7 @@ import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.ConsumableCatalog
 import com.kinhearth.domain.catalog.CraftingCalculator
 import com.kinhearth.domain.catalog.DailyChallengeCatalog
+import com.kinhearth.domain.catalog.DailyChallengeSlot
 import com.kinhearth.domain.catalog.EquipmentCatalog
 import com.kinhearth.domain.catalog.EquipmentSlot
 import com.kinhearth.domain.catalog.HomesteadCatalog
@@ -103,6 +105,7 @@ class KinhearthViewModel(
     private val stepResolver: StepResolver = StepResolver(eventBus = gameEventBus),
     private val wearSyncBridge: WearSyncBridge = NoOpWearSyncBridge,
     private val externalSyncTrigger: Flow<Unit> = emptyFlow(),
+    private val wearCommands: Flow<WearCommand> = emptyFlow(),
 ) : ViewModel() {
 
     private val sandboxBackend = InMemorySandboxBackend()
@@ -164,6 +167,7 @@ class KinhearthViewModel(
         observeDebugWorkoutMinutes()
         observeHealthSensor()
         observeExternalSyncTrigger()
+        observeWearCommands()
         if (appConfig.isConfigured) {
             bindAuthSessionObserver(supabaseAuthRepository, isSandbox = false)
         }
@@ -175,6 +179,25 @@ class KinhearthViewModel(
                 val current = _uiState.value
                 if (current.stage == ScreenStage.MAIN_GAME) {
                     syncAdventureProgress(source = AdventureSource.AUTO_SYNC, silentWhenEmpty = true)
+                }
+            }
+        }
+    }
+
+    private fun observeWearCommands() {
+        viewModelScope.launch {
+            wearCommands.collect { command ->
+                val current = _uiState.value
+                if (current.stage != ScreenStage.MAIN_GAME) return@collect
+                when (command) {
+                    WearCommand.SyncSteps -> {
+                        syncAdventureProgress(source = AdventureSource.AUTO_SYNC, silentWhenEmpty = true)
+                        publishWearSnapshot()
+                    }
+                    WearCommand.TriggerAutoMarch -> {
+                        startAutoMarch(AutoMarchOption.SHORT_15M)
+                        publishWearSnapshot()
+                    }
                 }
             }
         }
@@ -2252,15 +2275,36 @@ class KinhearthViewModel(
         val player = state.player ?: return
         val partner = state.activePartnerPet
         val hex = state.activeAdventureHex
+        val nowMillis = Clock.System.now().toEpochMilliseconds()
+        val staminaSnapshot = CampfireStaminaEngine.computeCurrentStamina(
+            storedStamina = player.campfireStamina,
+            staminaUpdatedAtEpochMillis = player.staminaUpdatedAtEpochMillis,
+            nowEpochMillis = nowMillis,
+            cozyBedLevel = state.cozyBedLevel,
+        )
+        val isAutoMarching = player.autoMarchEndsAtEpochMillis != null &&
+            player.autoMarchEndsAtEpochMillis > nowMillis
+        val stepGoal = state.dailyChallenges
+            .firstOrNull { it.slot == DailyChallengeSlot.WALKING }
+            ?.target
+            ?.toInt()
+            ?.takeIf { it > 0 }
+            ?: WearStateSnapshot.DEFAULT_STEP_GOAL
+
         wearSyncBridge.pushStateSnapshot(
             WearStateSnapshot(
+                todaySteps = state.todaySyncedSteps.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+                stepGoal = stepGoal,
+                activeHexName = hex?.displayTitle ?: "Whispering Woods",
                 partnerPetName = partner?.name ?: "No Partner",
                 partnerPetSpecies = partner?.speciesInfo?.displayName ?: "Sanctuary",
                 partnerPetStage = partner?.stage?.displayName ?: "Sanctuary",
-                currentHexName = hex?.displayTitle ?: "Whispering Woods",
+                campfireStamina = staminaSnapshot.currentStamina,
+                maxCampfireStamina = staminaSnapshot.maxStamina,
+                isAutoMarching = isAutoMarching,
+                masteryStars = hex?.effectiveMasteryStars ?: 0,
                 overdriveRemaining = player.overdriveStepsRemaining.coerceAtLeast(0),
-                todaySyncedSteps = state.todaySyncedSteps,
-                updatedAtEpochMillis = Clock.System.now().toEpochMilliseconds(),
+                updatedAtEpochMillis = nowMillis,
             )
         )
     }

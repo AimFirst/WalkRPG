@@ -31,6 +31,7 @@ fun escapeBuildConfigString(value: String): String =
     "\"${value.replace("\\", "\\\\").replace("\"", "\\\"")}\""
 
 val buildNumber = System.getenv("BUILD_NUMBER")?.toIntOrNull()?.takeIf { it > 0 } ?: 1
+val mobileVersionCode = buildNumber * 10 + 1
 val versionPrefix = project.findProperty("app.versionPrefix")?.toString()?.takeIf { it.isNotBlank() } ?: "1.0"
 val appVersionName = "$versionPrefix.$buildNumber"
 val appGitSha = System.getenv("GIT_SHA")?.trim()?.takeIf { it.isNotBlank() }?.take(7) ?: "local"
@@ -235,7 +236,7 @@ android {
         applicationId = "com.aimfirststudios.kinhearth"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = buildNumber
+        versionCode = mobileVersionCode
         versionName = appVersionName
 
         buildConfigField("String", "SUPABASE_URL", escapeBuildConfigString(supabaseUrl))

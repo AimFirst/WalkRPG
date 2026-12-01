@@ -1,0 +1,31 @@
+package com.aimfirststudios.kinhearth.wear.tile
+
+import com.aimfirststudios.walkrpg.wear.contract.WearStateSnapshot
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class WearTileFormattingTest {
+
+    @Test
+    fun formatsStepsPartnerAndStaminaForGlanceableTile() {
+        val snapshot = WearStateSnapshot(
+            todaySteps = 4_250,
+            stepGoal = 6_000,
+            activeHexName = "Whispering Woods",
+            partnerPetName = "Bramble",
+            partnerPetStage = "Juvenile",
+            campfireStamina = 80,
+            maxCampfireStamina = 100,
+            masteryStars = 2,
+        )
+
+        assertEquals("Whispering Woods ★★☆", snapshot.hexTitleWithStars)
+        assertEquals("4,250 steps", WearTileFormatter.formatStepCount(snapshot.todaySteps))
+        assertEquals(
+            "4,250 / 6,000 steps",
+            WearTileFormatter.formatStepsAgainstGoal(snapshot.todaySteps, snapshot.stepGoal),
+        )
+        assertEquals("Bramble • Juvenile", WearTileFormatter.formatPartnerLine(snapshot))
+        assertEquals("Campfire 80 / 100", WearTileFormatter.formatStaminaLine(snapshot))
+    }
+}

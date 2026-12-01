@@ -13,13 +13,17 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
-class PhoneWearSyncBridge(
+/**
+ * Pushes compact JSON [WearStateSnapshot] updates to the paired Wear OS watch via `/kinhearth/status`.
+ */
+class WearSyncPublisher(
     private val context: Context,
 ) : WearSyncBridge {
 
+    private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val prefs by lazy {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
 
     override fun pushStateSnapshot(snapshot: WearStateSnapshot) {
@@ -28,12 +32,12 @@ class PhoneWearSyncBridge(
 
         scope.launch {
             runCatching {
-                val request = PutDataMapRequest.create(WearSyncPaths.STATE_DATA_PATH).apply {
-                    dataMap.putString(WearSyncPaths.STATE_JSON_KEY, encoded)
-                    dataMap.putLong(WearSyncPaths.STATE_TIMESTAMP_KEY, snapshot.updatedAtEpochMillis)
+                val request = PutDataMapRequest.create(WearSyncPaths.STATUS_DATA_PATH).apply {
+                    dataMap.putString(WearSyncPaths.STATUS_JSON_KEY, encoded)
+                    dataMap.putLong(WearSyncPaths.STATUS_TIMESTAMP_KEY, snapshot.updatedAtEpochMillis)
                 }.asPutDataRequest().setUrgent()
 
-                Wearable.getDataClient(context).putDataItem(request).await()
+                Wearable.getDataClient(appContext).putDataItem(request).await()
             }
         }
     }
