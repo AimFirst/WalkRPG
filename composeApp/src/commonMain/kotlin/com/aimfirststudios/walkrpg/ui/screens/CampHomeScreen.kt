@@ -69,6 +69,7 @@ import com.aimfirststudios.walkrpg.presentation.WalkReport
 import com.kinhearth.domain.adventure.AdventureEncounter
 import com.aimfirststudios.walkrpg.ui.components.AdventureStripView
 import com.aimfirststudios.walkrpg.ui.components.AdventureSummaryModal
+import com.aimfirststudios.walkrpg.ui.components.AppVersionFooter
 import com.aimfirststudios.walkrpg.ui.components.CompanionCanvasWidget
 import com.aimfirststudios.walkrpg.ui.components.MailboxBadgeButton
 import com.aimfirststudios.walkrpg.ui.components.PetAvatarCanvas
@@ -800,6 +801,8 @@ fun CampHomeScreen(
             maxVisibleCount = 5,
             maxListHeight = 190.dp,
         )
+
+        AppVersionFooter()
 
         Spacer(Modifier.height(12.dp))
     }

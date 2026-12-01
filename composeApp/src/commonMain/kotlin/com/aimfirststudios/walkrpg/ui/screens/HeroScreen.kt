@@ -50,6 +50,7 @@ import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberProfile
 import com.aimfirststudios.walkrpg.domain.model.UnlockedAchievement
+import com.aimfirststudios.walkrpg.ui.components.AppVersionFooter
 import com.aimfirststudios.walkrpg.ui.components.CombatTacticsCard
 import com.aimfirststudios.walkrpg.ui.components.EquipmentSlotDrawer
 import com.aimfirststudios.walkrpg.ui.components.HeroCustomizationSheet
@@ -179,6 +180,8 @@ fun HeroScreen(
             expanded = skillsExpanded,
             onToggleExpanded = { skillsExpanded = !skillsExpanded },
         )
+
+        AppVersionFooter()
 
         Spacer(Modifier.height(12.dp))
     }

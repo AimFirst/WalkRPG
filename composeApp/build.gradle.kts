@@ -30,6 +30,40 @@ val supabaseAnonKey = readLocalOrEnv("SUPABASE_ANON_KEY", "your-supabase-anon-ke
 fun escapeBuildConfigString(value: String): String =
     "\"${value.replace("\\", "\\\\").replace("\"", "\\\"")}\""
 
+val buildNumber = System.getenv("BUILD_NUMBER")?.toIntOrNull()?.takeIf { it > 0 } ?: 1
+val versionPrefix = project.findProperty("app.versionPrefix")?.toString()?.takeIf { it.isNotBlank() } ?: "1.0"
+val appVersionName = "$versionPrefix.$buildNumber"
+val appGitSha = System.getenv("GIT_SHA")?.trim()?.takeIf { it.isNotBlank() }?.take(7) ?: "local"
+
+val generatedAppBuildInfoDir = layout.buildDirectory.dir("generated/kinhearth/commonMain")
+
+val generateAppBuildInfo = tasks.register("generateAppBuildInfo") {
+    val outputDir = generatedAppBuildInfoDir
+    val versionNameLiteral = escapeBuildConfigString(appVersionName)
+    val gitShaLiteral = escapeBuildConfigString(appGitSha)
+    val buildNumberValue = buildNumber
+    inputs.property("versionName", versionNameLiteral)
+    inputs.property("buildNumber", buildNumberValue)
+    inputs.property("gitSha", gitShaLiteral)
+    outputs.dir(outputDir)
+
+    doLast {
+        val targetFile = outputDir.get().file("com/aimfirststudios/walkrpg/config/AppBuildInfo.kt").asFile
+        targetFile.parentFile.mkdirs()
+        targetFile.writeText(
+            """
+            package com.aimfirststudios.walkrpg.config
+
+            object AppBuildInfo {
+                const val VERSION_NAME: String = $versionNameLiteral
+                const val BUILD_NUMBER: Int = $buildNumberValue
+                const val GIT_SHA: String = $gitShaLiteral
+            }
+            """.trimIndent() + "\n"
+        )
+    }
+}
+
 val generatedWasmConfigDir = layout.buildDirectory.dir("generated/wasmConfig/kotlin")
 
 val generateWasmAppSecrets = tasks.register("generateWasmAppSecrets") {
@@ -89,6 +123,9 @@ kotlin {
     }
 
     sourceSets {
+        commonMain.configure {
+            kotlin.srcDir(generateAppBuildInfo.map { generatedAppBuildInfoDir })
+        }
         commonMain.dependencies {
             implementation(projects.wearContract)
 
@@ -165,7 +202,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "Kinhearth"
-            packageVersion = "1.0.0"
+            packageVersion = appVersionName
 
             macOS {
                 iconFile.set(project.file("src/desktopMain/resources/icon.icns"))
@@ -195,14 +232,35 @@ android {
     compileSdk = libs.versions.android.compileSdk.get().toInt()
 
     defaultConfig {
-        applicationId = "com.aimfirststudios.walkrpg"
+        applicationId = "com.aimfirststudios.kinhearth"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = buildNumber
+        versionName = appVersionName
 
         buildConfigField("String", "SUPABASE_URL", escapeBuildConfigString(supabaseUrl))
         buildConfigField("String", "SUPABASE_ANON_KEY", escapeBuildConfigString(supabaseAnonKey))
+    }
+
+    val releaseKeystorePath = System.getenv("KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+    val releaseKeystorePassword = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+    val releaseKeyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() }
+    val releaseKeyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+
+    signingConfigs {
+        if (
+            releaseKeystorePath != null &&
+            releaseKeystorePassword != null &&
+            releaseKeyAlias != null &&
+            releaseKeyPassword != null
+        ) {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildFeatures {
@@ -219,6 +277,8 @@ android {
     buildTypes {
         getByName("release") {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
+                ?: signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -234,6 +294,10 @@ android {
 
 dependencies {
     debugImplementation(libs.compose.ui.tooling)
+}
+
+tasks.matching { it.name == "compileKotlinMetadata" || it.name == "preBuild" }.configureEach {
+    dependsOn(generateAppBuildInfo)
 }
 
 configurations.configureEach {
