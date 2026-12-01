@@ -6,7 +6,7 @@
       "type": "node-terminal",
       "request": "launch",
       "cwd": "${workspaceFolder}",
-      "command": "./gradlew :composeApp:installDebug && adb shell am start -n com.aimfirststudios.walkrpg/.MainActivity"
+      "command": "./gradlew :composeApp:installDebug && adb shell am start -n com.aimfirststudios.kinhearth/com.aimfirststudios.walkrpg.MainActivity"
     },
     {
       "name": "Android: Build Debug APK Only",
