@@ -38,6 +38,7 @@ object ItemDisplayResolver {
                 displayName = resource.displayName,
                 categoryLabel = "Material",
                 icon = icon,
+                sprite = resource.sprite,
             )
         }
 
@@ -57,6 +58,7 @@ object ItemDisplayResolver {
                 displayName = treat.displayName,
                 categoryLabel = "Pet Treat",
                 icon = "🍪",
+                sprite = treat.sprite,
             )
         }
 
@@ -66,6 +68,7 @@ object ItemDisplayResolver {
                 displayName = potion.displayName,
                 categoryLabel = "Combat Potion",
                 icon = "🧪",
+                sprite = potion.sprite,
             )
         }
 
@@ -75,6 +78,7 @@ object ItemDisplayResolver {
                 displayName = meal.displayName,
                 categoryLabel = "Campfire Meal",
                 icon = "🍲",
+                sprite = meal.sprite,
             )
         }
 

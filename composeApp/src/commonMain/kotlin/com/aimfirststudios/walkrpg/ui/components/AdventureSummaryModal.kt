@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.aimfirststudios.walkrpg.domain.engine.HexMasteryRules
 import com.aimfirststudios.walkrpg.domain.model.AdventureSummary
 import com.aimfirststudios.walkrpg.domain.model.HatchedPetSummary
+import com.aimfirststudios.walkrpg.domain.model.ItemDisplayResolver
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.LootStack
 import com.aimfirststudios.walkrpg.domain.model.PetStage
@@ -823,9 +824,14 @@ private fun resolveLootVisuals(stack: LootStack): Triple<SpriteSpec, Color, Stri
         ItemKey.SCOUTING_POINTS -> "SCOUT"
         null -> stack.displayName.take(4).uppercase()
     }
+    ItemDisplayResolver.resolve(stack.itemKey).sprite?.let { resolvedSprite ->
+        if (SpriteRegistry.hasAsset(resolvedSprite.resourceKey)) {
+            return Triple(resolvedSprite.copy(fps = 0), tint, badge)
+        }
+    }
     if (SpriteRegistry.hasAsset(stack.spriteKey)) {
         return Triple(
-            SpriteSpec(stack.spriteKey, frameCount = 1, frameWidthPx = 32, frameHeightPx = 32, fps = 0),
+            SpriteSpec(stack.spriteKey, frameCount = 2, frameWidthPx = 24, frameHeightPx = 24, fps = 0),
             tint,
             badge,
         )
@@ -836,7 +842,7 @@ private fun resolveLootVisuals(stack: LootStack): Triple<SpriteSpec, Color, Stri
         }
     }
     val spec = fallbackNode?.sprite?.copy(fps = 0)
-        ?: SpriteSpec(stack.spriteKey, frameCount = 1, frameWidthPx = 32, frameHeightPx = 32, fps = 0)
+        ?: SpriteSpec(stack.spriteKey, frameCount = 2, frameWidthPx = 24, frameHeightPx = 24, fps = 0)
     return Triple(spec, tint, badge)
 }
 

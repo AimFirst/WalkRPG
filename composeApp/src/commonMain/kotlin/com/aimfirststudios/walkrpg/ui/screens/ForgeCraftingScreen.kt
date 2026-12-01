@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aimfirststudios.walkrpg.domain.model.CraftingJob
 import com.aimfirststudios.walkrpg.domain.model.InventoryMap
+import com.aimfirststudios.walkrpg.domain.model.ItemDisplayResolver
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
@@ -309,20 +310,27 @@ private fun CraftingQueueJobRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (recipe is CraftRecipe.EquipmentRecipe) {
-                    Surface(
-                        color = KinhearthPalette.DeepForestBg,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.size(40.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            SpriteStripAnimator(
-                                entity = recipe.equipment,
-                                modifier = Modifier.size(34.dp),
-                                fallbackTint = KinhearthPalette.HearthAmber,
-                                fallbackBadgeText = "T${recipe.equipment.tier}",
-                                contentDescription = recipe.displayName,
-                            )
+                recipe?.let { resolvedRecipe ->
+                    val displayInfo = ItemDisplayResolver.resolve(resolvedRecipe.outputItemId)
+                    displayInfo.sprite?.let { outputSprite ->
+                        Surface(
+                            color = KinhearthPalette.DeepForestBg,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                SpriteStripAnimator(
+                                    spec = outputSprite,
+                                    modifier = Modifier.size(34.dp),
+                                    fallbackTint = KinhearthPalette.HearthAmber,
+                                    fallbackBadgeText = if (resolvedRecipe is CraftRecipe.EquipmentRecipe) {
+                                        "T${resolvedRecipe.equipment.tier}"
+                                    } else {
+                                        displayInfo.icon
+                                    },
+                                    contentDescription = resolvedRecipe.displayName,
+                                )
+                            }
                         }
                     }
                 }
@@ -389,7 +397,8 @@ private fun RecipeCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (recipe is CraftRecipe.EquipmentRecipe) {
+                val displayInfo = ItemDisplayResolver.resolve(recipe.outputItemId)
+                displayInfo.sprite?.let { outputSprite ->
                     Surface(
                         color = KinhearthPalette.DeepForestBg,
                         shape = RoundedCornerShape(12.dp),
@@ -397,10 +406,14 @@ private fun RecipeCard(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             SpriteStripAnimator(
-                                entity = recipe.equipment,
+                                spec = outputSprite,
                                 modifier = Modifier.size(38.dp),
                                 fallbackTint = KinhearthPalette.HearthAmber,
-                                fallbackBadgeText = "T${recipe.equipment.tier}",
+                                fallbackBadgeText = if (recipe is CraftRecipe.EquipmentRecipe) {
+                                    "T${recipe.equipment.tier}"
+                                } else {
+                                    displayInfo.icon
+                                },
                                 contentDescription = recipe.displayName,
                             )
                         }

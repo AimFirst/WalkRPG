@@ -51,10 +51,10 @@ enum class ItemKey(
     override val sprite: SpriteSpec
         get() = SpriteSpec(
             resourceKey = "item_$dbKey",
-            frameCount = 1,
-            frameWidthPx = 32,
-            frameHeightPx = 32,
-            fps = 1,
+            frameCount = 2,
+            frameWidthPx = 24,
+            frameHeightPx = 24,
+            fps = 2,
         )
 
     companion object {

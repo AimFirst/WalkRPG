@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aimfirststudios.walkrpg.domain.model.CraftingJob
+import com.aimfirststudios.walkrpg.domain.model.ItemDisplayResolver
 import com.aimfirststudios.walkrpg.domain.model.PetExpedition
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.PlayerDailyChallenge
@@ -129,7 +130,8 @@ object SmartHomeBannerResolver {
                     subtitle = "Finished at the ${recipe.station.displayName}. Claim it to earn +${recipe.craftingXpReward} Crafting XP!",
                     actionLabel = "Go to Forge",
                     target = SmartBannerActionTarget.HERO_FORGE,
-                    spriteSpec = SpriteSpec("item_${recipe.outputItemId}", 1, 32, 32, 1),
+                    spriteSpec = ItemDisplayResolver.resolve(recipe.outputItemId).sprite
+                        ?: SpriteSpec("item_${recipe.outputItemId}", 2, 24, 24, 2),
                     badgeText = "⚒️",
                     accentColor = KinhearthPalette.HearthAmber,
                     progressCurrent = 1L,

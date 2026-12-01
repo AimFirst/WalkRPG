@@ -12,10 +12,10 @@ sealed class PetTreatItem(
     override val sprite: SpriteSpec
         get() = SpriteSpec(
             resourceKey = "item_$id",
-            frameCount = 1,
-            frameWidthPx = 32,
-            frameHeightPx = 32,
-            fps = 1,
+            frameCount = 2,
+            frameWidthPx = 24,
+            frameHeightPx = 24,
+            fps = 2,
         )
     data object RawSunberry : PetTreatItem(
         id = "sunberry",
@@ -76,10 +76,10 @@ sealed class HealingPotionItem(
     override val sprite: SpriteSpec
         get() = SpriteSpec(
             resourceKey = "item_$id",
-            frameCount = 1,
-            frameWidthPx = 32,
-            frameHeightPx = 32,
-            fps = 1,
+            frameCount = 2,
+            frameWidthPx = 24,
+            frameHeightPx = 24,
+            fps = 2,
         )
     data object HealingDraught : HealingPotionItem(
         id = "healing_draught",
@@ -107,10 +107,10 @@ sealed class StaminaConsumableItem(
     override val sprite: SpriteSpec
         get() = SpriteSpec(
             resourceKey = "item_$id",
-            frameCount = 1,
-            frameWidthPx = 32,
-            frameHeightPx = 32,
-            fps = 1,
+            frameCount = 2,
+            frameWidthPx = 24,
+            frameHeightPx = 24,
+            fps = 2,
         )
 
     data object TrailblazersStew : StaminaConsumableItem(

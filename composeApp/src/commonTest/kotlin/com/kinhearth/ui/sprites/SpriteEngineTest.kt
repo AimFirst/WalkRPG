@@ -114,11 +114,8 @@ class SpriteEngineTest {
         }
 
         listOf(
-            "node_crystal_vein",
-            "node_frost_herb",
-            "enemy_prism_golem",
-            "enemy_frostfang_stalker",
             "nonexistent_sprite",
+            "unregistered_test_placeholder",
         ).forEach { pendingKey ->
             assertFalse(SpriteRegistry.hasAsset(pendingKey), "Expected $pendingKey to remain unregistered")
             assertNull(SpriteRegistry.drawableOrNull(pendingKey), "Expected null DrawableResource for $pendingKey")
