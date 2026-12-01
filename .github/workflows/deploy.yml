@@ -138,9 +138,7 @@ jobs:
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_STORE_SERVICE_ACCOUNT_JSON }}
           packageName: com.aimfirststudios.kinhearth
-          releaseFiles: |
-            composeApp/build/outputs/bundle/release/composeApp-release.aab
-            wearApp/build/outputs/bundle/release/wearApp-release.aab
+          releaseFiles: composeApp/build/outputs/bundle/release/composeApp-release.aab,wearApp/build/outputs/bundle/release/wearApp-release.aab
           track: internal
           status: completed
 
