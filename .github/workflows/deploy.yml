@@ -106,14 +106,23 @@ jobs:
       - name: Build signed Android release AAB
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/kinhearth-upload.jks
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           BUILD_NUMBER: ${{ github.run_number }}
           GIT_SHA: ${{ github.sha }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: ./gradlew :composeApp:bundleRelease --stacktrace
+
+      - name: Verify release AAB signature
+        run: |
+          CERT_OWNER=$(keytool -printcert -jarfile composeApp/build/outputs/bundle/release/composeApp-release.aab | grep "Owner:")
+          echo "$CERT_OWNER"
+          if [[ "$CERT_OWNER" == *"CN=Android Debug"* ]]; then
+            echo "::error::AAB was signed with Android Debug instead of the release keystore!"
+            exit 1
+          fi
 
       - name: Upload AAB to Google Play Internal Testing
         uses: r0adkll/upload-google-play@v1

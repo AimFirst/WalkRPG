@@ -3,7 +3,6 @@
 .kotlin/
 build/
 **/build/
-local.properties
 .DS_Store
 captures/
 .externalNativeBuild/
@@ -14,3 +13,10 @@ captures/
 .idea/workspace.xml
 .idea/navEditor.xml
 .idea/assetWizardSettings.xml
+
+# Secrets & Local Config
+local.properties
+*.jks
+*.keystore
+.env
+*service-account*.json
