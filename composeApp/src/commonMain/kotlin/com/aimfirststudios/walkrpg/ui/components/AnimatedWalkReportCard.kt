@@ -89,36 +89,12 @@ fun AnimatedWalkReportCard(
                 )
 
                 val levelTag = report.leveledUpTo?.let { " • LEVEL UP → Lv. $it!" } ?: ""
-                val monsterTag = if (report.monstersDefeated > 0) " • ${report.monstersDefeated} foes defeated" else ""
+                val staminaTag = if (report.staminaRecharged > 0) " • +${report.staminaRecharged} 🔥 Stamina" else ""
                 Text(
-                    text = "$shownSteps steps → $shownActions actions • +$shownXp XP$monsterTag$levelTag",
+                    text = "$shownSteps steps → $shownActions actions • +$shownXp XP$staminaTag$levelTag",
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
                 )
-
-                // Combat Gambit Highlights (Tier II+ potions & runes)
-                if (report.potionsConsumedCount > 0 || report.elementalRuneActivations > 0 || report.defeatPenaltiesTriggered > 0) {
-                    val parts = buildList {
-                        if (report.elementalRuneActivations > 0) {
-                            add("✨ ${report.elementalRuneActivations}x Rune Focus")
-                        }
-                        if (report.potionsConsumedCount > 0) {
-                            add("🧪 ${report.potionsConsumedCount}x Auto-Potion (${report.defeatPenaltiesAvoided} saves)")
-                        }
-                        if (report.defeatPenaltiesTriggered > 0) {
-                            add("⚠️ ${report.defeatPenaltiesTriggered}x Retreat Penalty")
-                        }
-                    }
-                    Text(
-                        text = "Tactics: ${parts.joinToString(" • ")}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (report.defeatPenaltiesTriggered > 0) {
-                            KinhearthPalette.SunberryCoral
-                        } else {
-                            KinhearthPalette.MossGreen
-                        },
-                    )
-                }
 
                 if (report.partnerElementMatched) {
                     Text(

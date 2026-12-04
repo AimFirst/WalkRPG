@@ -22,5 +22,8 @@ internal object WearTileFormatter {
         "${snapshot.partnerPetName} • ${snapshot.partnerPetStage}"
 
     fun formatStaminaLine(snapshot: WearStateSnapshot): String =
-        "Campfire ${snapshot.campfireStamina} / ${snapshot.maxCampfireStamina}"
+        "Stamina ${snapshot.currentStamina}/${snapshot.maxStamina} • ${snapshot.bountiesReady} Bounties"
+
+    fun formatBountiesLine(snapshot: WearStateSnapshot): String =
+        "${snapshot.bountiesReady} ${if (snapshot.bountiesReady == 1) "Bounty" else "Bounties"} Ready"
 }

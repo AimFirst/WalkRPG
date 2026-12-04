@@ -35,7 +35,6 @@ data class EffectivePlayerStats(
     val rareEggChanceBonusPct: Double = 0.0,
     val scoutingGainMultiplier: Double = 1.0,
     val worldBossDamageBonusPct: Double = 0.0,
-    val potionPotencyBonusPct: Double = 0.0,
     val passivePartnerBondXpPerSync: Long = 0L,
     val maxCampfireStamina: Int = BASE_CAMPFIRE_STAMINA,
     val campfireRestRegenBonusPct: Double = 0.0,
@@ -175,13 +174,12 @@ object PlayerStatsCalculator {
             blacksmithSpeedReductionPct = blacksmithSpeedRed,
             alchemySpeedReductionPct = alchemySpeedRed,
             alchemyTreatBonusPct = BuildingCatalog.alchemyTreatBonusPct(alchemyLv) +
-                homesteadPerks.potionPotencyBonusPct,
+                homesteadPerks.alchemyTreatBonusPct,
             rareEggChanceBonusPct = achievementBonuses.rareEggChanceBonusPct,
             scoutingGainMultiplier = 1.0 +
                 achievementBonuses.scoutingGainBonusPct +
                 homesteadPerks.scoutingGainBonusPct,
             worldBossDamageBonusPct = achievementBonuses.worldBossDamageBonusPct,
-            potionPotencyBonusPct = homesteadPerks.potionPotencyBonusPct,
             passivePartnerBondXpPerSync = homesteadPerks.passivePartnerBondXpPerSync,
             maxCampfireStamina = EffectivePlayerStats.BASE_CAMPFIRE_STAMINA + homesteadPerks.maxCampfireStaminaBonus,
             campfireRestRegenBonusPct = homesteadPerks.campfireRestRegenBonusPct,

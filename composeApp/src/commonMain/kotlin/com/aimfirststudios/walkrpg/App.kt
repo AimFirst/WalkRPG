@@ -48,6 +48,7 @@ import com.aimfirststudios.walkrpg.presentation.KinhearthViewModel
 import com.aimfirststudios.walkrpg.presentation.MainDestination
 import com.aimfirststudios.walkrpg.presentation.ScreenStage
 import com.aimfirststudios.walkrpg.ui.components.SmartBannerActionTarget
+import com.aimfirststudios.walkrpg.ui.screens.ArenaScreen
 import com.aimfirststudios.walkrpg.ui.screens.AuthScreen
 import com.aimfirststudios.walkrpg.ui.screens.CampHomeScreen
 import com.aimfirststudios.walkrpg.ui.screens.ForgeCraftingScreen
@@ -268,8 +269,11 @@ private fun KinhearthRootContent(
                                                 activeExpeditions = state.activeExpeditions,
                                                 achievementBonuses = state.achievementBonuses,
                                                 homesteadPerks = state.homesteadPerks,
+                                                playerHomestead = state.playerHomestead,
+                                                unlockedAchievements = state.unlockedAchievements,
                                                 cozyBedLevel = state.cozyBedLevel,
                                                 encounterQueue = state.pendingAdventureEncounters,
+                                                lastMarchVignette = state.lastMarchVignette,
                                                 lastAdventureSummary = state.lastAdventureSummary,
                                                 isAdventureSummaryModalVisible = state.isAdventureSummaryModalVisible,
                                                 strideRemainderSteps = state.strideRemainderSteps,
@@ -296,10 +300,10 @@ private fun KinhearthRootContent(
                                                     }
                                                 },
                                                 onSelectAdventureHex = viewModel::selectAdventureHex,
+                                                onOpenArena = { viewModel.selectDestination(MainDestination.ARENA) },
                                                 onOpenWorldMap = { viewModel.selectDestination(MainDestination.MAP) },
                                                 onOpenSanctuary = { viewModel.selectDestination(MainDestination.SANCTUARY) },
                                                 onOpenVillage = { viewModel.selectDestination(MainDestination.VILLAGE) },
-                                                onStartAutoMarch = viewModel::startAutoMarch,
                                                 onConsumeStew = viewModel::consumeTrailblazersStew,
                                                 onOpenLastAdventureSummary = viewModel::openLastAdventureSummary,
                                                 onDismissAdventureSummary = viewModel::dismissAdventureSummary,
@@ -349,6 +353,26 @@ private fun KinhearthRootContent(
                                         }
                                     }
                                 }
+                            }
+
+                            MainDestination.ARENA -> {
+                                ArenaScreen(
+                                    player = player,
+                                    playerSkills = state.playerSkills,
+                                    playerLoadout = state.playerLoadout,
+                                    tribeBuildings = state.tribeBuildings,
+                                    personalInventory = state.personalInventory,
+                                    exploredHexes = state.exploredHexes,
+                                    unlockedAchievements = state.unlockedAchievements,
+                                    activePartnerPet = state.activePartnerPet,
+                                    cozyBedLevel = state.cozyBedLevel,
+                                    activeSkirmish = state.activeSkirmish,
+                                    isBusy = state.isBusy,
+                                    onStartBounty = viewModel::startBountySkirmish,
+                                    onStartWarden = viewModel::startApexWardenSkirmish,
+                                    onConsumeStew = viewModel::consumeTrailblazersStew,
+                                    onDismissSkirmish = viewModel::dismissActiveSkirmish,
+                                )
                             }
 
                             MainDestination.MAP -> {

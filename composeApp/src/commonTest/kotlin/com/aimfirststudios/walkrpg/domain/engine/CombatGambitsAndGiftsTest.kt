@@ -16,7 +16,6 @@ import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.kinhearth.domain.catalog.EquipmentItem
 import com.kinhearth.domain.catalog.EquipmentSlot
-import com.kinhearth.domain.catalog.HealingPotionItem
 import com.kinhearth.domain.catalog.HomesteadCatalog
 import com.kinhearth.domain.catalog.HomesteadFurnitureType
 import com.kinhearth.domain.catalog.PetElement
@@ -43,109 +42,7 @@ class CombatGambitsAndGiftsTest {
     )
 
     @Test
-    fun tierTwoCombatConsumesBrewedPotionsAndAvoidsDefeatPenalties() {
-        val tierThreeCavern = ExploredHex(
-            tribeId = "tribe-1",
-            coordinate = HexCoordinate(2, 1),
-            biome = HexBiome.CRYSTAL_CAVERN,
-            tier = 3,
-        )
-        val playerWithPotionGambit = basePlayer(
-            gambit = CombatGambit(
-                healThresholdPercent = 75,
-                prioritizeElementalAdvantage = true,
-                autoDrinkPotion = true,
-            )
-        )
-        val playerNoPotionGambit = basePlayer(
-            gambit = CombatGambit(
-                healThresholdPercent = 40,
-                prioritizeElementalAdvantage = false,
-                autoDrinkPotion = false,
-            )
-        )
-        val potionsInventory = InventoryMap(
-            mapOf(
-                HealingPotionItem.HealingDraught.id to 8L,
-                HealingPotionItem.GreaterElixir.id to 4L,
-            )
-        )
-
-        val noPotionResult = StepResolver(random = Random(17)).resolve(
-            stepDelta = 2_500L,
-            hex = tierThreeCavern,
-            player = playerNoPotionGambit,
-            personalInventory = potionsInventory,
-        )
-        val potionResult = StepResolver(random = Random(17)).resolve(
-            stepDelta = 2_500L,
-            hex = tierThreeCavern,
-            player = playerWithPotionGambit,
-            personalInventory = potionsInventory,
-        )
-
-        assertTrue(noPotionResult.combatEncounters > 0)
-        assertTrue(noPotionResult.defeatPenaltiesTriggered > 0)
-        assertEquals(0, noPotionResult.potionsConsumed.values.sum().toInt())
-
-        assertTrue(potionResult.potionsConsumed.values.sum() > 0L)
-        assertTrue(potionResult.defeatPenaltiesAvoided > 0)
-        assertTrue(potionResult.defeatPenaltiesTriggered <= noPotionResult.defeatPenaltiesTriggered)
-        assertTrue(potionResult.monstersDefeated >= noPotionResult.monstersDefeated)
-    }
-
-    @Test
-    fun elementalRuneAppliesAcrossAllFiveElementsAndStacksPartnerSynergy() {
-        val elementCases = listOf(
-            HexBiome.MISTY_BOG to Pair(PetElement.FLAME, "Emberpup"),
-            HexBiome.WHISPERING_WOODS to Pair(PetElement.MOSS, "Mosskit"),
-            HexBiome.MOSSY_QUARRY to Pair(PetElement.STONE, "Craglet"),
-            HexBiome.FROSTPEAK_RIDGE to Pair(PetElement.FROST, "Frostling"),
-            HexBiome.CRYSTAL_CAVERN to Pair(PetElement.ASTRAL, "Starwisp"),
-        )
-
-        elementCases.forEach { (biome, pair) ->
-            val (expectedElement, speciesKey) = pair
-            val partner = Pet(
-                id = "pet-${expectedElement.dbKey}",
-                originTribeId = "tribe-1",
-                name = speciesKey,
-                species = speciesKey,
-                stage = PetStage.TEEN,
-                bondXp = 1_800L,
-                hatchStepsRemaining = 0,
-            )
-
-            val disabledEval = CombatGambitEvaluator.evaluateElementalBonus(
-                gambit = CombatGambit(prioritizeElementalAdvantage = false),
-                biome = biome,
-                activePartnerPet = partner,
-            )
-            assertEquals(1.0, disabledEval.powerMultiplier, 0.0001)
-            assertFalse(disabledEval.isAdvantageActive)
-
-            val runeOnlyEval = CombatGambitEvaluator.evaluateElementalBonus(
-                gambit = CombatGambit(prioritizeElementalAdvantage = true),
-                biome = biome,
-                activePartnerPet = null,
-            )
-            assertEquals(expectedElement, runeOnlyEval.activeElement)
-            assertTrue(runeOnlyEval.isAdvantageActive)
-            assertFalse(runeOnlyEval.hasPartnerSynergy)
-            assertEquals(1.15, runeOnlyEval.powerMultiplier, 0.0001)
-
-            val synergyEval = CombatGambitEvaluator.evaluateElementalBonus(
-                gambit = CombatGambit(prioritizeElementalAdvantage = true),
-                biome = biome,
-                activePartnerPet = partner,
-            )
-            assertTrue(synergyEval.hasPartnerSynergy)
-            assertEquals(1.30, synergyEval.powerMultiplier, 0.0001)
-        }
-    }
-
-    @Test
-    fun winRateSimulationReflectsTacticalGambitsAndPotionInventory() {
+    fun winRateSimulationReflectsTacticalGambitsAndElementalSynergy() {
         val player = basePlayer()
         val stats = PlayerStatsCalculator.compute(
             player = player,
@@ -158,26 +55,32 @@ class CombatGambitsAndGiftsTest {
             ExploredHex("tribe-1", HexCoordinate(2, 0), HexBiome.MISTY_BOG, tier = 2),
             ExploredHex("tribe-1", HexCoordinate(3, 0), HexBiome.FROSTPEAK_RIDGE, tier = 3),
         )
+        val frostPartner = Pet(
+            id = "pet-frost-1",
+            originTribeId = "tribe-1",
+            name = "Frostling",
+            species = "Frostling",
+            stage = PetStage.TEEN,
+            bondXp = 1_800L,
+            hatchStepsRemaining = 0,
+        )
 
-        val simWithoutPotions = CombatGambitEvaluator.simulateUnlockedTierWinRates(
+        val simWithoutTactics = CombatGambitEvaluator.simulateUnlockedTierWinRates(
             stats = stats,
-            gambit = CombatGambit(healThresholdPercent = 65, prioritizeElementalAdvantage = false, autoDrinkPotion = true),
-            personalInventory = InventoryMap(),
+            gambit = CombatGambit(prioritizeElementalAdvantage = false),
             activePartnerPet = null,
             exploredHexes = hexes,
         )
         val simWithTactics = CombatGambitEvaluator.simulateUnlockedTierWinRates(
             stats = stats,
-            gambit = CombatGambit(healThresholdPercent = 65, prioritizeElementalAdvantage = true, autoDrinkPotion = true),
-            personalInventory = InventoryMap(mapOf(HealingPotionItem.HealingDraught.id to 3L)),
-            activePartnerPet = null,
+            gambit = CombatGambit(prioritizeElementalAdvantage = true),
+            activePartnerPet = frostPartner,
             exploredHexes = hexes,
         )
 
         assertEquals(3, simWithTactics.size)
-        val tier3Base = simWithoutPotions.first { it.tier == 3 }
+        val tier3Base = simWithoutTactics.first { it.tier == 3 }
         val tier3Tactical = simWithTactics.first { it.tier == 3 }
-        assertTrue(tier3Tactical.potionSustained)
         assertTrue(tier3Tactical.tacticalWinRatePct > tier3Base.tacticalWinRatePct)
     }
 

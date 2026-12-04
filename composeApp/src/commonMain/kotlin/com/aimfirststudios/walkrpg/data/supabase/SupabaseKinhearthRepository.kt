@@ -27,7 +27,7 @@ import com.aimfirststudios.walkrpg.data.dto.PetProgressUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.PetRenameUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerActiveHexUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerAdventureSummaryUpdateDto
-import com.aimfirststudios.walkrpg.data.dto.PlayerAutoMarchEndUpdateDto
+import com.aimfirststudios.walkrpg.data.dto.PlayerArenaUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerCombatGambitUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerDailyChallengeClaimUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerDailyChallengeDto
@@ -49,7 +49,7 @@ import com.aimfirststudios.walkrpg.data.dto.PlayerStepSyncUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerXpUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.SendTribeGiftParamsDto
 import com.aimfirststudios.walkrpg.data.dto.SetActivePartnerPetParamsDto
-import com.aimfirststudios.walkrpg.data.dto.StartCouchAutoMarchParamsDto
+import com.aimfirststudios.walkrpg.data.dto.SpendCampfireStaminaParamsDto
 import com.aimfirststudios.walkrpg.data.dto.TribeActivityLogDto
 import com.aimfirststudios.walkrpg.data.dto.TribeActivityLogInsertDto
 import com.aimfirststudios.walkrpg.data.dto.TribeBuildingDto
@@ -72,8 +72,10 @@ import com.aimfirststudios.walkrpg.data.dto.toPlayerLoadout
 import com.aimfirststudios.walkrpg.data.dto.toPlayerSkillsMap
 import com.aimfirststudios.walkrpg.data.dto.toTribeBuildingsMap
 import com.aimfirststudios.walkrpg.data.dto.toTribeInventoryMap
-import com.aimfirststudios.walkrpg.domain.engine.CampfireStaminaEngine
+import com.aimfirststudios.walkrpg.domain.engine.LevelProgression
 import com.aimfirststudios.walkrpg.domain.engine.PetProgression
+import com.aimfirststudios.walkrpg.domain.engine.StaminaCalculator
+import com.aimfirststudios.walkrpg.domain.engine.StaminaUpdateResult
 import com.aimfirststudios.walkrpg.domain.engine.StepResolutionResult
 import com.aimfirststudios.walkrpg.domain.engine.WorldMapGenerator
 import com.aimfirststudios.walkrpg.domain.model.AdventureSummary
@@ -120,6 +122,7 @@ import com.kinhearth.domain.catalog.PetSpeciesCatalog
 import com.kinhearth.domain.catalog.PetTraitCatalog
 import com.kinhearth.domain.catalog.SkillType
 import com.kinhearth.domain.catalog.WorldBossCatalog
+import com.kinhearth.domain.combat.ArenaSkirmishResolution
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
@@ -881,9 +884,15 @@ class SupabaseKinhearthRepository(
         result: StepResolutionResult,
         resolvedHexCoordinate: HexCoordinate?,
         adventureSummary: AdventureSummary?,
-        clearAutoMarchEndsAt: Boolean,
+        staminaUpdate: StaminaUpdateResult?,
     ) {
         val nowIso = Clock.System.now().toString()
+        val staminaAfter = staminaUpdate?.staminaAfter ?: player.campfireStamina
+        val staminaUpdatedIso = staminaUpdate?.updatedAtEpochMillis?.let {
+            Instant.fromEpochMilliseconds(it).toString()
+        } ?: Instant.fromEpochMilliseconds(player.staminaUpdatedAtEpochMillis).toString()
+        val nextRemainder = staminaUpdate?.nextStepRemainder ?: player.staminaStepRemainder
+
         supabase.from("players")
             .update(
                 PlayerStepSyncUpdateDto(
@@ -891,6 +900,9 @@ class SupabaseKinhearthRepository(
                     xp = result.updatedPlayer.xp,
                     lastStepSyncAt = nowIso,
                     overdriveStepsRemaining = result.updatedPlayer.overdriveStepsRemaining,
+                    campfireStamina = staminaAfter,
+                    staminaUpdatedAt = staminaUpdatedIso,
+                    staminaStepRemainder = nextRemainder,
                 )
             ) {
                 filter {
@@ -901,15 +913,6 @@ class SupabaseKinhearthRepository(
         if (adventureSummary != null) {
             supabase.from("players")
                 .update(PlayerAdventureSummaryUpdateDto(lastAdventureSummary = adventureSummary)) {
-                    filter {
-                        eq("id", player.id)
-                    }
-                }
-        }
-
-        if (clearAutoMarchEndsAt) {
-            supabase.from("players")
-                .update(PlayerAutoMarchEndUpdateDto(autoMarchEndsAt = null)) {
                     filter {
                         eq("id", player.id)
                     }
@@ -944,19 +947,15 @@ class SupabaseKinhearthRepository(
                 }
         }
 
-        if (result.resourceDrops.isNotEmpty() || result.potionsConsumed.isNotEmpty()) {
+        if (result.resourceDrops.isNotEmpty()) {
             val inventoryAfterDrops = result.resourceDrops.entries.fold(currentPersonalInventory) { inv, (itemKey, delta) ->
                 inv.withDelta(itemKey, delta)
             }
-            val inventoryAfterPotions = result.potionsConsumed.entries.fold(inventoryAfterDrops) { inv, (potionId, consumed) ->
-                inv.withDelta(potionId, -consumed)
-            }
-            val changedKeys = result.resourceDrops.keys.map { it.dbKey } + result.potionsConsumed.keys
-            val rowsToUpsert = changedKeys.distinct().map { itemKey ->
+            val rowsToUpsert = result.resourceDrops.keys.map { it.dbKey }.distinct().map { itemKey ->
                 PlayerInventoryRowDto(
                     playerId = player.id,
                     itemKey = itemKey,
-                    quantity = inventoryAfterPotions.quantityOf(itemKey),
+                    quantity = inventoryAfterDrops.quantityOf(itemKey),
                 )
             }
             supabase.from("player_inventory")
@@ -1038,25 +1037,6 @@ class SupabaseKinhearthRepository(
             }
     }
 
-    @OptIn(ExperimentalTime::class)
-    override suspend fun startCouchAutoMarch(
-        playerId: String,
-        staminaCost: Int,
-        durationMinutes: Int,
-        maxStamina: Int,
-        cozyBedLevel: Int,
-    ): Long {
-        val marchEndIso = supabase.postgrest.rpc(
-            function = "start_couch_auto_march",
-            parameters = StartCouchAutoMarchParamsDto(
-                staminaCost = staminaCost,
-                durationMinutes = durationMinutes,
-                maxStamina = maxStamina,
-            ),
-        ).decodeAs<String>()
-        return Instant.parse(marchEndIso).toEpochMilliseconds()
-    }
-
     override suspend fun consumeTrailblazersStew(
         playerId: String,
         cozyBedLevel: Int,
@@ -1064,9 +1044,73 @@ class SupabaseKinhearthRepository(
         function = "consume_campfire_stew",
         parameters = ConsumeCampfireStewParamsDto(
             stewItemKey = "trailblazers_stew",
-            restoreAmount = CampfireStaminaEngine.TRAILBLAZERS_STEW_RESTORE,
+            restoreAmount = StaminaCalculator.TRAILBLAZERS_STEW_RESTORE,
         ),
     ).decodeAs<Int>()
+
+    override suspend fun persistArenaSkirmish(
+        player: Player,
+        resolution: ArenaSkirmishResolution,
+        staminaCost: Int,
+        maxStamina: Int,
+        cozyBedLevel: Int,
+        currentPersonalInventory: InventoryMap,
+        updatedCombatSkill: PlayerSkill,
+    ): Int {
+        val remainingStamina = supabase.postgrest.rpc(
+            function = "spend_campfire_stamina",
+            parameters = SpendCampfireStaminaParamsDto(
+                cost = staminaCost,
+                maxStamina = maxStamina,
+            ),
+        ).decodeAs<Int>()
+
+        val newXp = player.xp + resolution.xpGained
+        val newLevel = LevelProgression.levelForTotalXp(newXp)
+        supabase.from("players")
+            .update(
+                PlayerArenaUpdateDto(
+                    level = newLevel,
+                    xp = newXp,
+                    arenaProgress = resolution.updatedArenaProgress,
+                )
+            ) {
+                filter {
+                    eq("id", player.id)
+                }
+            }
+
+        supabase.from("player_skills")
+            .upsert(
+                PlayerSkillDto(
+                    playerId = player.id,
+                    skillKey = SkillType.COMBAT.dbKey,
+                    level = updatedCombatSkill.level,
+                    xp = updatedCombatSkill.xp,
+                )
+            ) {
+                onConflict = "player_id,skill_key"
+            }
+
+        if (resolution.rawItemDrops.isNotEmpty()) {
+            val updatedInventory = resolution.rawItemDrops.entries.fold(currentPersonalInventory) { inv, (itemKey, delta) ->
+                inv.withDelta(itemKey, delta)
+            }
+            val rows = resolution.rawItemDrops.keys.distinct().map { itemKey ->
+                PlayerInventoryRowDto(
+                    playerId = player.id,
+                    itemKey = itemKey,
+                    quantity = updatedInventory.quantityOf(itemKey),
+                )
+            }
+            supabase.from("player_inventory")
+                .upsert(rows) {
+                    onConflict = "player_id,item_key"
+                }
+        }
+
+        return remainingStamina
+    }
 
     override suspend fun equipPartnerPet(tribeId: String, petId: String) {
         supabase.postgrest.rpc(

@@ -166,7 +166,6 @@ fun HeroScreen(
             expanded = gambitsExpanded,
             onToggleExpanded = { gambitsExpanded = !gambitsExpanded },
             effectiveStats = statSummary.effectiveStats,
-            personalInventory = personalInventory,
             activePartnerPet = activePartnerPet,
             exploredHexes = exploredHexes,
             isBusy = isBusy,
@@ -337,16 +336,16 @@ private fun CollapsibleCombatGambitCard(
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
     effectiveStats: com.aimfirststudios.walkrpg.domain.engine.EffectivePlayerStats,
-    personalInventory: InventoryMap,
     activePartnerPet: Pet?,
     exploredHexes: List<ExploredHex>,
     isBusy: Boolean,
     onSaveGambit: (CombatGambit) -> Unit,
 ) {
-    val summaryText = buildString {
-        append(if (savedGambit.autoDrinkPotion) "Auto-Potion ≤${savedGambit.healThresholdPercent}%" else "Potions Manual")
-        append(" • ")
-        append(if (savedGambit.prioritizeElementalAdvantage) "Elemental Focus" else "Standard Strikes")
+    val summaryText = if (savedGambit.prioritizeElementalAdvantage) {
+        val rune = savedGambit.preferredRuneElement?.displayName ?: "Auto Match"
+        "Elemental Focus ($rune)"
+    } else {
+        "Standard Strikes"
     }
 
     Card(
@@ -388,7 +387,6 @@ private fun CollapsibleCombatGambitCard(
                 CombatTacticsCard(
                     savedGambit = savedGambit,
                     effectiveStats = effectiveStats,
-                    personalInventory = personalInventory,
                     activePartnerPet = activePartnerPet,
                     exploredHexes = exploredHexes,
                     isBusy = isBusy,

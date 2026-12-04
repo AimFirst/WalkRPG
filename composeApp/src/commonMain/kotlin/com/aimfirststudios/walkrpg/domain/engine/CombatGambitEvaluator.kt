@@ -3,10 +3,8 @@ package com.aimfirststudios.walkrpg.domain.engine
 import com.aimfirststudios.walkrpg.domain.model.CombatGambit
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
-import com.aimfirststudios.walkrpg.domain.model.InventoryMap
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.kinhearth.domain.catalog.PetElement
-import kotlin.math.max
 import kotlin.math.roundToInt
 
 data class ElementalRuneResult(
@@ -24,14 +22,12 @@ data class TierWinRateSimulation(
     val tacticalWinRatePct: Int,
     val activeRuneElement: PetElement?,
     val hasPartnerSynergy: Boolean,
-    val potionSustained: Boolean,
 )
 
 object CombatGambitEvaluator {
     private const val ELEMENTAL_ADVANTAGE_BONUS: Double = 0.15
     private const val PARTNER_SYNERGY_BONUS: Double = 0.15
     private const val NEUTRAL_RUNE_BONUS: Double = 0.05
-    private const val POTION_WIN_RATE_BOOST: Double = 0.18
 
     fun evaluateElementalBonus(
         gambit: CombatGambit,
@@ -71,28 +67,16 @@ object CombatGambitEvaluator {
         }
     }
 
-    fun estimateEncounterDamage(
-        monsterPower: Int,
-        effectiveDefense: Int,
-        tier: Int,
-    ): Int {
-        val tierScale = 1.0 + (tier.coerceAtLeast(1) - 1) * 0.20
-        val raw = (monsterPower.toDouble() * tierScale) - (effectiveDefense.toDouble() * 0.55)
-        return max(12, raw.roundToInt())
-    }
-
     fun combatWinProbability(
         attack: Int,
         defense: Int,
         monsterPower: Int,
         tier: Int,
         elementalMultiplier: Double = 1.0,
-        drankPotion: Boolean = false,
     ): Double {
         val basePlayerPower = (attack.toDouble() + (defense.toDouble() * 0.65)) *
             elementalMultiplier.coerceAtLeast(1.0)
-        val raw = (basePlayerPower / (basePlayerPower + monsterPower.toDouble())) +
-            if (drankPotion) POTION_WIN_RATE_BOOST else 0.0
+        val raw = basePlayerPower / (basePlayerPower + monsterPower.toDouble())
         val minFloor = if (tier <= 1) 0.35 else 0.15
         return raw.coerceIn(minFloor, 0.96)
     }
@@ -100,7 +84,6 @@ object CombatGambitEvaluator {
     fun simulateUnlockedTierWinRates(
         stats: EffectivePlayerStats,
         gambit: CombatGambit,
-        personalInventory: InventoryMap,
         activePartnerPet: Pet?,
         exploredHexes: List<ExploredHex>,
     ): List<TierWinRateSimulation> {
@@ -112,8 +95,6 @@ object CombatGambitEvaluator {
             wildHexes.groupBy { it.tier.coerceAtLeast(1) }
                 .mapValues { (_, list) -> list.map { it.biome } }
         }
-
-        val hasPotions = personalInventory.totalPotionCount() > 0L
 
         return groupedByTier.entries
             .sortedBy { it.key }
@@ -132,34 +113,13 @@ object CombatGambitEvaluator {
                 )
 
                 val runeEval = evaluateElementalBonus(sanitized, sampleBiome, activePartnerPet)
-                val estimatedDamage = estimateEncounterDamage(monsterPower, defense, tier)
-                val thresholdHp = (stats.maxHp * sanitized.healThresholdPercent) / 100
-                // Check if two Tier II+ skirmishes would bring HP into threshold range (or 1 heavy hit)
-                val projectedHpAfterSkirmish = (stats.maxHp - (estimatedDamage * 2)).coerceAtLeast(0)
-                val potionSustained = tier >= 2 &&
-                    sanitized.autoDrinkPotion &&
-                    hasPotions &&
-                    projectedHpAfterSkirmish <= thresholdHp
-
-                val tacticalProb = if (tier >= 2) {
-                    combatWinProbability(
-                        attack = attack,
-                        defense = defense,
-                        monsterPower = monsterPower,
-                        tier = tier,
-                        elementalMultiplier = runeEval.powerMultiplier,
-                        drankPotion = potionSustained,
-                    )
-                } else {
-                    combatWinProbability(
-                        attack = attack,
-                        defense = defense,
-                        monsterPower = monsterPower,
-                        tier = tier,
-                        elementalMultiplier = runeEval.powerMultiplier,
-                        drankPotion = false,
-                    )
-                }
+                val tacticalProb = combatWinProbability(
+                    attack = attack,
+                    defense = defense,
+                    monsterPower = monsterPower,
+                    tier = tier,
+                    elementalMultiplier = runeEval.powerMultiplier,
+                )
 
                 TierWinRateSimulation(
                     tier = tier,
@@ -169,7 +129,6 @@ object CombatGambitEvaluator {
                     tacticalWinRatePct = (tacticalProb * 100.0).roundToInt(),
                     activeRuneElement = runeEval.activeElement,
                     hasPartnerSynergy = runeEval.hasPartnerSynergy,
-                    potionSustained = potionSustained,
                 )
             }
     }

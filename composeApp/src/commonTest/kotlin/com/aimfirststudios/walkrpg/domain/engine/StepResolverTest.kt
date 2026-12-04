@@ -154,7 +154,9 @@ class StepResolverTest {
         assertTrue(result.resourceDrops.values.sum() >= 11L)
         assertTrue(result.resourceDrops.keys.all { it in ItemKey.personalResources })
         assertTrue((result.skillXpGained[SkillType.WOODCUTTING] ?: 0L) > 0L)
-        assertTrue((result.skillXpGained[SkillType.COMBAT] ?: 0L) > 0L)
+        assertEquals(0, result.combatEncounters)
+        assertEquals(0, result.monstersDefeated)
+        assertEquals(0L, result.skillXpGained[SkillType.COMBAT] ?: 0L)
     }
 
     @Test
@@ -298,7 +300,7 @@ class StepResolverTest {
     }
 
     @Test
-    fun higherTierHexIncreasesLootXpScoutingAndCombatDifficulty() {
+    fun higherTierHexIncreasesLootXpAndScoutingWithZeroCombatOnSteps() {
         val player = basePlayer()
         val tierOneWoods = ExploredHex(
             tribeId = "tribe-1",
@@ -318,32 +320,20 @@ class StepResolverTest {
             hex = tierOneWoods,
             player = player,
         )
-        val tier3Naked = StepResolver(random = Random(101)).resolve(
+        val tier3Result = StepResolver(random = Random(101)).resolve(
             stepDelta = 2_000L,
             hex = tierThreeRidge,
             player = player,
-        )
-        val tier3Geared = StepResolver(random = Random(101)).resolve(
-            stepDelta = 2_000L,
-            hex = tierThreeRidge,
-            player = player,
-            playerSkills = PlayerSkillsMap(
-                mapOf(
-                    SkillType.COMBAT to PlayerSkill(player.id, SkillType.COMBAT, level = 8, xp = 5_000L),
-                )
-            ),
-            loadout = loadoutWith(EquipmentItem.SunfireBlade, EquipmentItem.StoneguardPlate),
         )
 
         assertEquals(2_000L, tier1Result.scoutingPointsEarned)
-        assertEquals(2_000L, tier3Naked.scoutingPointsEarned)
-        assertTrue(tier3Naked.resourceDrops.values.sum() > tier1Result.resourceDrops.values.sum())
-        assertTrue(tier3Naked.xpGained > tier1Result.xpGained)
-        assertTrue(tier3Naked.skillXpGained.values.sum() > tier1Result.skillXpGained.values.sum())
-        assertTrue(
-            tier3Geared.monstersDefeated >= tier3Naked.monstersDefeated,
-            "Expected weapon+armor+combat skill (${tier3Geared.monstersDefeated}) >= naked (${tier3Naked.monstersDefeated})",
-        )
+        assertEquals(2_000L, tier3Result.scoutingPointsEarned)
+        assertTrue(tier3Result.resourceDrops.values.sum() > tier1Result.resourceDrops.values.sum())
+        assertTrue(tier3Result.xpGained > tier1Result.xpGained)
+        assertTrue(tier3Result.skillXpGained.values.sum() > tier1Result.skillXpGained.values.sum())
+        assertEquals(0, tier1Result.combatEncounters)
+        assertEquals(0, tier3Result.combatEncounters)
+        assertEquals(0, tier3Result.monstersDefeated)
     }
 
     @Test

@@ -30,8 +30,11 @@ import com.kinhearth.domain.catalog.DailyChallengeSlot
 import com.kinhearth.domain.catalog.HomesteadCatalog
 import com.kinhearth.domain.catalog.HomesteadFurnitureType
 import com.kinhearth.domain.catalog.OnboardingCatalog
+import com.kinhearth.domain.catalog.OnboardingObjectiveType
+import com.kinhearth.domain.catalog.OnboardingReward
 import com.kinhearth.domain.catalog.PetTreatItem
 import com.kinhearth.domain.catalog.RecipeCategory
+import com.kinhearth.domain.combat.ArenaMode
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -221,7 +224,7 @@ class ProgressionOverhaulTest {
         val perks = HomesteadCatalog.computePerkBonuses(homestead)
         assertEquals(50, perks.maxCampfireStaminaBonus)
         assertEquals(0.10, perks.alchemyCraftSpeedReductionPct, 1e-6)
-        assertEquals(0.16, perks.potionPotencyBonusPct, 1e-6)
+        assertEquals(0.16, perks.alchemyTreatBonusPct, 1e-6)
         assertEquals(0.12, perks.scoutingGainBonusPct, 1e-6)
         assertEquals(45L, perks.passivePartnerBondXpPerSync)
 
@@ -345,5 +348,51 @@ class ProgressionOverhaulTest {
         )
         assertEquals(SmartBannerActionTarget.HERO_FORGE, banner3?.target)
         assertTrue(banner3?.eyebrow?.contains("STEP 4/10") == true)
+    }
+
+    @Test
+    fun arenaSkirmishCompletedIncrementsMonstersDefeatedDailyAndMonsterHunterAchievement() {
+        val playerId = "player-arena-1"
+        val defeatChallenge = PlayerDailyChallenge(
+            id = "dc-defeat-6",
+            playerId = playerId,
+            challengeDate = "2026-12-04",
+            slot = DailyChallengeSlot.WALKING,
+            challengeKey = "defeat_6_monsters",
+            progress = 0L,
+            target = 6L,
+        )
+
+        val events = (1..5).map {
+            GameEvent.ArenaSkirmishCompleted(
+                mode = ArenaMode.BOUNTY,
+                victory = true,
+                damageDealt = 100L,
+            )
+        } + GameEvent.ArenaSkirmishCompleted(
+            mode = ArenaMode.APEX_WARDEN,
+            victory = false,
+            damageDealt = 90L,
+        )
+
+        val result = ProgressionTracker.processEvents(
+            playerId = playerId,
+            tribeId = "tribe-1",
+            currentOnboarding = PlayerOnboardingProgress(playerId = playerId, completed = true),
+            currentDailyChallenges = listOf(defeatChallenge),
+            currentUnlockedAchievements = emptyList(),
+            currentCounters = ProgressionCounters(),
+            events = events,
+            nowEpochMillis = 10_000L,
+        )
+
+        assertEquals(5L, result.updatedCounters.monstersDefeated)
+        assertEquals(5L, result.updatedDailyChallenges.first().progress)
+        assertTrue(
+            result.newlyUnlockedAchievements.any {
+                it.achievementKey == "monster_hunter" && it.tier == AchievementTier.BRONZE
+            },
+            "Expected Monster Hunter Bronze to unlock at 5 Arena victories",
+        )
     }
 }

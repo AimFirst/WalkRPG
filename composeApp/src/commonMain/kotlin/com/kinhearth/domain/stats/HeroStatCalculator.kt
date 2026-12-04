@@ -550,7 +550,7 @@ object HeroStatCalculator {
             statKey = "max_campfire_stamina",
             label = "Campfire Stamina",
             icon = "🔥",
-            shortDescription = "Maximum Campfire Stamina capacity for Couch-Mode Auto-Marches.",
+            shortDescription = "Maximum Campfire Stamina capacity for Arena Bounties & Apex Warden skirmishes.",
             baseValue = EffectivePlayerStats.BASE_CAMPFIRE_STAMINA,
             unitSuffix = "",
             lowerIsBetter = false,

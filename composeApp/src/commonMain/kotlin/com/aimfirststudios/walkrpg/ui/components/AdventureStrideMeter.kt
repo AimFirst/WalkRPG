@@ -49,33 +49,13 @@ fun resolveNextActionPreview(
 ): StrideNextActionPreview {
     val queuedNext = encounterQueue.getOrNull(1) ?: encounterQueue.firstOrNull()
     if (queuedNext != null) {
-        val isCombat = queuedNext.kind == EncounterKind.COMBAT
         return StrideNextActionPreview(
-            kind = queuedNext.kind,
-            label = if (isCombat) "Monster" else "Harvest",
+            kind = EncounterKind.HARVEST,
+            label = "Harvest",
             spriteSpec = resolveEncounterSpriteSpec(queuedNext).copy(fps = 0),
-            accentColor = if (isCombat) KinhearthPalette.SunberryCoral else KinhearthPalette.MossGreen,
-            fallbackBadge = if (isCombat) "FOE" else "LOOT",
+            accentColor = KinhearthPalette.MossGreen,
+            fallbackBadge = "LOOT",
         )
-    }
-
-    val safeThreshold = stepsPerAction.coerceAtLeast(1).toLong()
-    val encounterChance = WorldMapGenerator.scaledEncounterChance(activeHex.biome, activeHex.tier)
-    val nextActionIdx = (activeHex.stepsInvested.coerceAtLeast(0L) / safeThreshold) + 1L
-    val hashFraction = (((nextActionIdx * 2654435761L) and 0xFFFFL).toDouble() / 65536.0)
-    val isCombat = encounterChance > 0.0 && hashFraction < encounterChance
-
-    if (isCombat) {
-        val enemy = EnemyCatalog.primaryMonsterForBiome(activeHex.biome)
-        if (enemy != null) {
-            return StrideNextActionPreview(
-                kind = EncounterKind.COMBAT,
-                label = "Monster",
-                spriteSpec = enemy.sprite.copy(fps = 0),
-                accentColor = KinhearthPalette.SunberryCoral,
-                fallbackBadge = "FOE",
-            )
-        }
     }
 
     val node = ResourceNodeCatalog.byBiome(activeHex.biome) ?: ResourceNodeCatalog.OakTree

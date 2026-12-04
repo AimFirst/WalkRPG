@@ -66,38 +66,6 @@ sealed class PetTreatItem(
     )
 }
 
-sealed class HealingPotionItem(
-    override val id: String,
-    override val displayName: String,
-    override val description: String,
-    val healPercent: Int,
-    val tier: Int,
-) : ItemDefinition {
-    override val sprite: SpriteSpec
-        get() = SpriteSpec(
-            resourceKey = "item_$id",
-            frameCount = 2,
-            frameWidthPx = 24,
-            frameHeightPx = 24,
-            fps = 2,
-        )
-    data object HealingDraught : HealingPotionItem(
-        id = "healing_draught",
-        displayName = "Healing Draught",
-        description = "Restores 45% Max HP automatically during Tier II+ monster encounters.",
-        healPercent = 45,
-        tier = 1,
-    )
-
-    data object GreaterElixir : HealingPotionItem(
-        id = "greater_elixir",
-        displayName = "Greater Hearth Elixir",
-        description = "Potent amber-herbal tonic restoring 75% Max HP in perilous high-tier combat.",
-        healPercent = 75,
-        tier = 2,
-    )
-}
-
 sealed class StaminaConsumableItem(
     override val id: String,
     override val displayName: String,
@@ -116,7 +84,7 @@ sealed class StaminaConsumableItem(
     data object TrailblazersStew : StaminaConsumableItem(
         id = "trailblazers_stew",
         displayName = "Trailblazer's Stew",
-        description = "Hearty fireside stew that immediately restores +50 Campfire Stamina for Couch Auto-Marches.",
+        description = "Hearty fireside stew that immediately restores +50 Campfire Stamina for Arena skirmishes.",
         staminaRestore = 50,
     )
 }
@@ -139,25 +107,14 @@ object ConsumableCatalog {
         PetTreatItem.AmberNectarTreat,
     )
 
-    val allPotions: List<HealingPotionItem> = listOf(
-        HealingPotionItem.HealingDraught,
-        HealingPotionItem.GreaterElixir,
-    )
-
     val allStaminaConsumables: List<StaminaConsumableItem> = listOf(
         StaminaConsumableItem.TrailblazersStew,
     )
 
     private val treatsById: Map<String, PetTreatItem> = allTreats.associateBy { it.id }
-    private val potionsById: Map<String, HealingPotionItem> = allPotions.associateBy { it.id }
     private val staminaById: Map<String, StaminaConsumableItem> = allStaminaConsumables.associateBy { it.id }
 
     fun byId(id: String): PetTreatItem? = treatsById[id]
 
-    fun potionById(id: String): HealingPotionItem? = potionsById[id]
-
     fun staminaConsumableById(id: String): StaminaConsumableItem? = staminaById[id]
-
-    fun nextAvailablePotion(quantities: Map<String, Long>): HealingPotionItem? =
-        allPotions.firstOrNull { (quantities[it.id] ?: 0L) > 0L }
 }

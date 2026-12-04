@@ -4,7 +4,6 @@ import com.kinhearth.domain.catalog.ConsumableCatalog
 import com.kinhearth.domain.catalog.EquipmentCatalog
 import com.kinhearth.domain.catalog.EquipmentItem
 import com.kinhearth.domain.catalog.EquipmentSlot
-import com.kinhearth.domain.catalog.HealingPotionItem
 import com.kinhearth.domain.catalog.ItemDefinition
 import com.kinhearth.domain.catalog.PetTreatItem
 import com.kinhearth.ui.sprites.SpriteSpec
@@ -94,12 +93,6 @@ data class InventoryMap(
 
     fun ownedTreats(): List<PetTreatItem> =
         ConsumableCatalog.allTreats.filter { quantityOf(it.id) > 0L }
-
-    fun ownedPotions(): List<HealingPotionItem> =
-        ConsumableCatalog.allPotions.filter { quantityOf(it.id) > 0L }
-
-    fun totalPotionCount(): Long =
-        ConsumableCatalog.allPotions.sumOf { quantityOf(it.id) }
 
     fun giftableItems(): List<Pair<String, Long>> =
         quantities.entries

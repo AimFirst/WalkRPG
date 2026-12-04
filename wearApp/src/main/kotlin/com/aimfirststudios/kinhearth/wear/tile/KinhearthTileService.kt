@@ -15,7 +15,6 @@ import androidx.wear.protolayout.material3.materialScope
 import androidx.wear.protolayout.material3.primaryLayout
 import androidx.wear.protolayout.material3.text
 import androidx.wear.protolayout.material3.textEdgeButton
-import androidx.wear.protolayout.modifiers.clickable
 import androidx.wear.protolayout.types.argb
 import androidx.wear.protolayout.types.layoutString
 import androidx.wear.tiles.RequestBuilders
@@ -40,9 +39,9 @@ class KinhearthTileService : TileService() {
         requestParams: RequestBuilders.TileRequest,
     ): ListenableFuture<TileBuilders.Tile> = serviceScope.future {
         val lastClicked = requestParams.currentState.lastClickableId
-        val autoMarchFeedback = if (lastClicked == CLICK_ID_TRIGGER_AUTO_MARCH) {
-            val delivered = WatchPhoneMessenger.triggerAutoMarch(applicationContext)
-            if (delivered) "March Sent!" else "Connect Phone"
+        val syncFeedback = if (lastClicked == CLICK_ID_SYNC_STEPS) {
+            val delivered = WatchPhoneMessenger.requestPhoneSync(applicationContext)
+            if (delivered) "Sync Sent!" else "Connect Phone"
         } else {
             null
         }
@@ -53,7 +52,7 @@ class KinhearthTileService : TileService() {
         val layout = buildTileLayout(
             deviceParameters = requestParams.deviceConfiguration,
             snapshot = snapshot,
-            autoMarchFeedback = autoMarchFeedback,
+            syncFeedback = syncFeedback,
         )
 
         TileBuilders.Tile.Builder()
@@ -87,7 +86,7 @@ class KinhearthTileService : TileService() {
     private fun buildTileLayout(
         deviceParameters: DeviceParametersBuilders.DeviceParameters,
         snapshot: WearStateSnapshot,
-        autoMarchFeedback: String?,
+        syncFeedback: String?,
     ): LayoutElementBuilders.LayoutElement {
         val openAppAction = ActionBuilders.LaunchAction.Builder()
             .setAndroidActivity(
@@ -103,8 +102,8 @@ class KinhearthTileService : TileService() {
             .setOnClick(openAppAction)
             .build()
 
-        val autoMarchAction = ModifiersBuilders.Clickable.Builder()
-            .setId(CLICK_ID_TRIGGER_AUTO_MARCH)
+        val syncStepsAction = ModifiersBuilders.Clickable.Builder()
+            .setId(CLICK_ID_SYNC_STEPS)
             .setOnClick(ActionBuilders.LoadAction.Builder().build())
             .build()
 
@@ -171,40 +170,22 @@ class KinhearthTileService : TileService() {
                         .build()
                 },
                 bottomSlot = {
-                    if (snapshot.isAutoMarching) {
-                        textEdgeButton(
-                            onClick = openAppClickable,
-                            colors = ButtonColors(
-                                containerColor = COLOR_MOSS_GREEN.argb,
-                                labelColor = COLOR_DARK_INK.argb,
-                            ),
-                            labelContent = {
-                                text(
-                                    text = "Auto-Marching".layoutString,
-                                    typography = Typography.LABEL_MEDIUM,
-                                    color = COLOR_DARK_INK.argb,
-                                    maxLines = 1,
-                                )
-                            },
-                        )
-                    } else {
-                        val buttonText = autoMarchFeedback ?: "Auto-March"
-                        textEdgeButton(
-                            onClick = autoMarchAction,
-                            colors = ButtonColors(
-                                containerColor = COLOR_HEARTH_AMBER.argb,
-                                labelColor = COLOR_DARK_INK.argb,
-                            ),
-                            labelContent = {
-                                text(
-                                    text = buttonText.layoutString,
-                                    typography = Typography.LABEL_MEDIUM,
-                                    color = COLOR_DARK_INK.argb,
-                                    maxLines = 1,
-                                )
-                            },
-                        )
-                    }
+                    val buttonText = syncFeedback ?: "Sync Steps"
+                    textEdgeButton(
+                        onClick = syncStepsAction,
+                        colors = ButtonColors(
+                            containerColor = COLOR_HEARTH_AMBER.argb,
+                            labelColor = COLOR_DARK_INK.argb,
+                        ),
+                        labelContent = {
+                            text(
+                                text = buttonText.layoutString,
+                                typography = Typography.LABEL_MEDIUM,
+                                color = COLOR_DARK_INK.argb,
+                                maxLines = 1,
+                            )
+                        },
+                    )
                 },
                 onClick = openAppClickable,
                 margins = PrimaryLayoutMargins.MAX_PRIMARY_LAYOUT_MARGIN,
@@ -216,7 +197,7 @@ class KinhearthTileService : TileService() {
         private const val RESOURCES_VERSION = "1"
         private const val FRESHNESS_INTERVAL_MILLIS = 15L * 60L * 1000L
         private const val CLICK_ID_OPEN_APP = "kinhearth_open_companion"
-        private const val CLICK_ID_TRIGGER_AUTO_MARCH = "kinhearth_trigger_auto_march"
+        private const val CLICK_ID_SYNC_STEPS = "kinhearth_sync_steps"
 
         private const val COLOR_HEARTH_AMBER = 0xFFE8A444.toInt()
         private const val COLOR_MOSS_GREEN = 0xFF79C27B.toInt()

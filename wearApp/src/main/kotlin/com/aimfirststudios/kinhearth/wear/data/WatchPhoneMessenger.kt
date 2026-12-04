@@ -11,9 +11,6 @@ import kotlinx.coroutines.tasks.await
 
 object WatchPhoneMessenger {
 
-    suspend fun triggerAutoMarch(context: Context): Boolean =
-        sendMessageToConnectedNodes(context, WearSyncPaths.TRIGGER_AUTO_MARCH_MESSAGE_PATH)
-
     suspend fun requestPhoneSync(context: Context): Boolean =
         sendMessageToConnectedNodes(context, WearSyncPaths.SYNC_REQUEST_MESSAGE_PATH)
 

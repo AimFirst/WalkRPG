@@ -479,17 +479,9 @@ private fun RecipeCard(
                     )
                 }
 
-                is CraftRecipe.PotionRecipe -> {
-                    Text(
-                        text = "Auto-heals +${recipe.potion.healPercent}% Max HP in Tier II+ Combat (Tier ${recipe.potion.tier})",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = KinhearthPalette.MossGreen,
-                    )
-                }
-
                 is CraftRecipe.StaminaRecipe -> {
                     Text(
-                        text = "Restores +${recipe.consumable.staminaRestore} Campfire Stamina immediately for Auto-Marches",
+                        text = "Restores +${recipe.consumable.staminaRestore} Campfire Stamina immediately for Arena Skirmishes",
                         style = MaterialTheme.typography.labelSmall,
                         color = KinhearthPalette.HearthAmber,
                     )

@@ -289,6 +289,12 @@ object ProgressionTracker {
             counters
         }
 
+        is GameEvent.ArenaSkirmishCompleted -> if (event.victory) {
+            counters.copy(monstersDefeated = counters.monstersDefeated + 1L)
+        } else {
+            counters
+        }
+
         is GameEvent.PartnerPetEquipped,
         is GameEvent.ResourceDonated,
         is GameEvent.ExpeditionDispatched,
@@ -341,8 +347,11 @@ object ProgressionTracker {
         DailyChallengeMetric.STEPS_WALKED ->
             if (event is GameEvent.StepsResolved) event.stepsWalked.coerceAtLeast(0L) else 0L
 
-        DailyChallengeMetric.MONSTERS_DEFEATED ->
-            if (event is GameEvent.StepsResolved) event.monstersDefeated.coerceAtLeast(0).toLong() else 0L
+        DailyChallengeMetric.MONSTERS_DEFEATED -> when (event) {
+            is GameEvent.ArenaSkirmishCompleted -> if (event.victory) 1L else 0L
+            is GameEvent.StepsResolved -> event.monstersDefeated.coerceAtLeast(0).toLong()
+            else -> 0L
+        }
 
         DailyChallengeMetric.ITEMS_CRAFTED ->
             if (event is GameEvent.ItemCrafted) 1L else 0L

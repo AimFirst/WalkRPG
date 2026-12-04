@@ -14,8 +14,9 @@ class WearTileFormattingTest {
             activeHexName = "Whispering Woods",
             partnerPetName = "Bramble",
             partnerPetStage = "Juvenile",
-            campfireStamina = 80,
-            maxCampfireStamina = 100,
+            currentStamina = 80,
+            maxStamina = 100,
+            bountiesReady = 3,
             masteryStars = 2,
         )
 
@@ -26,6 +27,7 @@ class WearTileFormattingTest {
             WearTileFormatter.formatStepsAgainstGoal(snapshot.todaySteps, snapshot.stepGoal),
         )
         assertEquals("Bramble • Juvenile", WearTileFormatter.formatPartnerLine(snapshot))
-        assertEquals("Campfire 80 / 100", WearTileFormatter.formatStaminaLine(snapshot))
+        assertEquals("Stamina 80/100 • 3 Bounties", WearTileFormatter.formatStaminaLine(snapshot))
+        assertEquals("3 Bounties Ready", WearTileFormatter.formatBountiesLine(snapshot))
     }
 }

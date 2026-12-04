@@ -3,7 +3,7 @@ package com.kinhearth.domain.catalog
 import com.kinhearth.ui.sprites.HasSprite
 
 /**
- * Shared contract for inventory resources, gear, treats, and potions.
+ * Shared contract for inventory resources, gear, treats, meals, and Arena rewards.
  */
 interface ItemDefinition : HasSprite {
     val id: String

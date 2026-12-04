@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,7 +44,6 @@ import com.aimfirststudios.walkrpg.domain.engine.PetProgression
 import com.aimfirststudios.walkrpg.domain.engine.PlayerStatsCalculator
 import com.aimfirststudios.walkrpg.domain.engine.WorldMapGenerator
 import com.aimfirststudios.walkrpg.domain.model.AdventureSummary
-import com.aimfirststudios.walkrpg.domain.model.AutoMarchOption
 import com.aimfirststudios.walkrpg.domain.model.CraftingJob
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
@@ -53,6 +54,7 @@ import com.aimfirststudios.walkrpg.domain.model.PetExpedition
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.Player
 import com.aimfirststudios.walkrpg.domain.model.PlayerDailyChallenge
+import com.aimfirststudios.walkrpg.domain.model.PlayerHomestead
 import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
 import com.aimfirststudios.walkrpg.domain.model.PlayerOnboardingProgress
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
@@ -63,10 +65,13 @@ import com.aimfirststudios.walkrpg.domain.model.TribeGift
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberProfile
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
 import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
+import com.aimfirststudios.walkrpg.domain.model.UnlockedAchievement
 import com.aimfirststudios.walkrpg.domain.steps.HealthSensorState
 import com.aimfirststudios.walkrpg.presentation.CompanionReaction
+import com.aimfirststudios.walkrpg.presentation.MarchVignetteState
 import com.aimfirststudios.walkrpg.presentation.WalkReport
 import com.kinhearth.domain.adventure.AdventureEncounter
+import com.kinhearth.domain.stats.HeroStatCalculator
 import com.aimfirststudios.walkrpg.ui.components.AdventureStripView
 import com.aimfirststudios.walkrpg.ui.components.AdventureSummaryModal
 import com.aimfirststudios.walkrpg.ui.components.AppVersionFooter
@@ -87,6 +92,7 @@ import com.kinhearth.domain.catalog.PetTreatItem
 import com.kinhearth.domain.catalog.StaminaConsumableItem
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CampHomeScreen(
     player: Player,
@@ -118,8 +124,11 @@ fun CampHomeScreen(
     activeExpeditions: List<PetExpedition> = emptyList(),
     achievementBonuses: AchievementStatBonuses = AchievementStatBonuses.NONE,
     homesteadPerks: HomesteadPerkBonuses = HomesteadPerkBonuses.NONE,
+    playerHomestead: PlayerHomestead? = null,
+    unlockedAchievements: List<UnlockedAchievement> = emptyList(),
     cozyBedLevel: Int = 1,
     encounterQueue: List<AdventureEncounter> = emptyList(),
+    lastMarchVignette: MarchVignetteState? = null,
     lastAdventureSummary: AdventureSummary? = null,
     isAdventureSummaryModalVisible: Boolean = false,
     strideRemainderSteps: Int = 0,
@@ -130,10 +139,10 @@ fun CampHomeScreen(
     onConsumeAdventureEncounter: (String) -> Unit = {},
     onSmartBannerAction: (SmartBannerActionTarget) -> Unit = {},
     onSelectAdventureHex: (HexCoordinate) -> Unit,
+    onOpenArena: () -> Unit = {},
     onOpenWorldMap: () -> Unit,
     onOpenSanctuary: () -> Unit,
     onOpenVillage: () -> Unit = {},
-    onStartAutoMarch: (AutoMarchOption) -> Unit = {},
     onConsumeStew: () -> Unit = {},
     onOpenLastAdventureSummary: () -> Unit = {},
     onDismissAdventureSummary: () -> Unit = {},
@@ -174,6 +183,27 @@ fun CampHomeScreen(
     val sunberryCount = personalInventory.quantityOf(ItemKey.SUNBERRY)
     val stewCount = personalInventory.quantityOf(StaminaConsumableItem.TrailblazersStew.id)
     val availableTreats = ConsumableCatalog.allTreats.filter { personalInventory.quantityOf(it.id) > 0L }
+    val heroStatSummary = remember(
+        player,
+        playerSkills,
+        playerLoadout,
+        tribeBuildings,
+        playerHomestead,
+        unlockedAchievements,
+        activePartner,
+        currentHex.biome,
+    ) {
+        HeroStatCalculator.compute(
+            player = player,
+            skills = playerSkills,
+            loadout = playerLoadout,
+            tribeBuildings = tribeBuildings,
+            playerHomestead = playerHomestead,
+            unlockedAchievements = unlockedAchievements,
+            activePartnerPet = activePartner,
+            activeBiome = currentHex.biome,
+        )
+    }
 
     Column(
         modifier = modifier
@@ -218,20 +248,20 @@ fun CampHomeScreen(
             }
         }
 
-        // Animated Pixel-Art Adventure Strip + Campfire Stamina / Couch Auto-March Controls + Stride Meter
+        // Animated Pixel-Art Adventure Strip + Campfire Stamina + March Vignette + Stride Meter
         AdventureStripView(
             player = player,
             activeHex = currentHex,
             activePartnerPet = activePartner,
-            playerLoadout = playerLoadout,
             cozyBedLevel = cozyBedLevel,
             stewCount = stewCount,
             healthSensorState = healthSensorState,
             encounterQueue = encounterQueue,
+            lastMarchVignette = lastMarchVignette,
             isAutoSyncing = isAutoSyncing,
             isBusy = isBusy,
             onEncounterConsumed = onConsumeAdventureEncounter,
-            onStartAutoMarch = onStartAutoMarch,
+            onOpenArena = onOpenArena,
             onConsumeStew = onConsumeStew,
             strideRemainderSteps = strideRemainderSteps,
             pendingDebugSteps = pendingDebugSteps,
@@ -383,7 +413,9 @@ fun CampHomeScreen(
                 // Current Hex Summary Card
                 val lootPct = ((WorldMapGenerator.tierLootMultiplier(currentHex.tier) - 1.0) * 100.0).roundToInt()
                 val xpPct = ((WorldMapGenerator.tierXpMultiplier(currentHex.tier) - 1.0) * 100.0).roundToInt()
-                val foePower = WorldMapGenerator.scaledMonsterPower(currentHex.biome, currentHex.tier)
+                val totalYieldBonusPct = (heroStatSummary.resourceYield.totalValue - 100) +
+                    (HexMasteryRules.resourceYieldBonusPct(currentHex.effectiveMasteryStars) * 100.0).roundToInt()
+                val strideSpeedPct = ((50 - effectiveStepsPerAction).coerceAtLeast(0) * 100) / 50
                 Surface(
                     color = KinhearthPalette.MossGreenDark,
                     shape = RoundedCornerShape(14.dp),
@@ -392,7 +424,7 @@ fun CampHomeScreen(
                 ) {
                     Column(
                         modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -411,6 +443,27 @@ fun CampHomeScreen(
                                 color = KinhearthPalette.HearthAmber,
                             )
                         }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            InlineStatPerkBadge(
+                                text = "🧺 +${totalYieldBonusPct.coerceAtLeast(0)}% Resource Yield",
+                                accent = KinhearthPalette.MossGreen,
+                            )
+                            InlineStatPerkBadge(
+                                text = if (strideSpeedPct > 0) {
+                                    "🥾 +$strideSpeedPct% Step Stride ($effectiveStepsPerAction stp/act)"
+                                } else {
+                                    "🥾 $effectiveStepsPerAction stp/act"
+                                },
+                                accent = KinhearthPalette.HearthAmber,
+                            )
+                            InlineStatPerkBadge(
+                                text = "🔥 +1 Stam / 75 Steps",
+                                accent = KinhearthPalette.HearthAmber,
+                            )
+                        }
                         Text(
                             text = currentHex.biome.subtitle,
                             style = MaterialTheme.typography.bodySmall,
@@ -425,7 +478,7 @@ fun CampHomeScreen(
                             ""
                         }
                         Text(
-                            text = "Foes: ${currentHex.biome.encounterSummary} (Pwr $foePower) • +$lootPct% Loot • +$xpPct% XP",
+                            text = "Exploration: +$lootPct% Tier Loot • +$xpPct% Tier XP • Wild Eggs",
                             style = MaterialTheme.typography.labelSmall,
                             color = KinhearthPalette.MutedSage,
                         )
@@ -592,7 +645,7 @@ fun CampHomeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             text = activePartner?.name ?: "No Active Partner Equipped",
                             style = MaterialTheme.typography.titleMedium,
@@ -613,6 +666,30 @@ fun CampHomeScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = KinhearthPalette.MutedSage,
                         )
+                        if (activePartner != null) {
+                            val bondBonusPct = (heroStatSummary.petBondRate.totalValue - 100).coerceAtLeast(0)
+                            val hatchBonusPct = ((effectiveStats.petHatchSpeedMultiplier - 1.0) * 100.0).roundToInt().coerceAtLeast(0)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                InlineStatPerkBadge(
+                                    text = "🐾 +$bondBonusPct% Bond XP",
+                                    accent = KinhearthPalette.MossGreen,
+                                )
+                                if (activePartner.isEgg && hatchBonusPct > 0) {
+                                    InlineStatPerkBadge(
+                                        text = "🥚 +$hatchBonusPct% Hatch Speed",
+                                        accent = KinhearthPalette.HearthAmber,
+                                    )
+                                } else if (!activePartner.isEgg) {
+                                    InlineStatPerkBadge(
+                                        text = "${activePartner.element.icon} ${activePartner.element.displayName}",
+                                        accent = KinhearthPalette.HearthAmber,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -886,6 +963,26 @@ private fun HealthSensorBadge(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun InlineStatPerkBadge(
+    text: String,
+    accent: androidx.compose.ui.graphics.Color,
+) {
+    Surface(
+        color = KinhearthPalette.DeepForestBg.copy(alpha = 0.72f),
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = accent,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+        )
     }
 }
 

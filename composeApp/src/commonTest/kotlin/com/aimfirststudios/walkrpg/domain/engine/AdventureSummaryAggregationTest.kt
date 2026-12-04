@@ -171,7 +171,7 @@ class AdventureSummaryAggregationTest {
     fun aggregatorMergesMultiTickLootSkillsMasteryAndBossDamage() {
         val first = AdventureSummary(
             summaryId = "tick-1",
-            source = AdventureSource.AUTO_MARCH,
+            source = AdventureSource.AUTO_SYNC,
             hexName = "Whispering Woods",
             stepsWalked = 300,
             overdriveStepsUsed = 150,
@@ -206,7 +206,7 @@ class AdventureSummaryAggregationTest {
 
         val second = AdventureSummary(
             summaryId = "tick-2",
-            source = AdventureSource.AUTO_MARCH,
+            source = AdventureSource.AUTO_SYNC,
             hexName = "Whispering Woods",
             stepsWalked = 450,
             overdriveStepsUsed = 100,

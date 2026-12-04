@@ -4,7 +4,6 @@ import com.aimfirststudios.walkrpg.wear.contract.WearStateSnapshot
 
 sealed interface WearCommand {
     data object SyncSteps : WearCommand
-    data object TriggerAutoMarch : WearCommand
 }
 
 interface WearSyncBridge {

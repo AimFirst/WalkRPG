@@ -22,8 +22,6 @@ import com.aimfirststudios.walkrpg.domain.model.ZoneBiome
 import com.kinhearth.domain.adventure.AdventureEncounter
 import com.kinhearth.domain.adventure.EncounterKind
 import com.kinhearth.domain.catalog.AchievementStatBonuses
-import com.kinhearth.domain.catalog.ConsumableCatalog
-import com.kinhearth.domain.catalog.EnemyCatalog
 import com.kinhearth.domain.catalog.HomesteadPerkBonuses
 import com.kinhearth.domain.catalog.ResourceNodeCatalog
 import com.kinhearth.domain.catalog.SkillCatalog
@@ -179,8 +177,6 @@ class StepResolver(
         val hexTier = hex.tier.coerceAtLeast(1)
         val tierLootMult = WorldMapGenerator.tierLootMultiplier(hexTier)
         val tierXpMult = WorldMapGenerator.tierXpMultiplier(hexTier)
-        val encounterChance = WorldMapGenerator.scaledEncounterChance(biome, hexTier)
-        val monsterPower = WorldMapGenerator.scaledMonsterPower(biome, hexTier)
         val hexStepsBefore = hex.stepsInvested.coerceAtLeast(0L)
         val hexMasteryStarsBefore = hex.effectiveMasteryStars
         val hexStepsAfter = if (hex.isCitadel) hexStepsBefore else hexStepsBefore + safeSteps
@@ -198,22 +194,10 @@ class StepResolver(
         val effectiveDefense = (stats.effectiveDefenseInMonsterEncounter.toDouble() *
             (1.0 + petMods.defenseBonusPct)).roundToInt()
 
-        var monstersDefeated = 0
-        var combatEncounters = 0
         var totalActionPlayerXp = 0L
-        var bonusCombatPlayerXp = 0L
         var overdriveActionsResolved = 0
         var rareDropsTriggered = 0
 
-        val gambit = player.combatGambit.sanitized()
-        var simulatedHp = stats.maxHp
-        val remainingPotions = ConsumableCatalog.allPotions
-            .associate { it.id to personalInventory.quantityOf(it.id) }
-            .toMutableMap()
-        val potionsConsumed = mutableMapOf<String, Long>()
-        var defeatPenaltiesTriggered = 0
-        var defeatPenaltiesAvoided = 0
-        var elementalRuneActivations = 0
         val resolvedEncounters = mutableListOf<AdventureEncounter>()
 
         fun addSkillXp(skill: SkillType, baseAmount: Long, xpMult: Double) {
@@ -222,7 +206,6 @@ class StepResolver(
         }
 
         val baseActionPlayerXp = (BASE_XP_PER_ACTION.toDouble() * tierXpMult).roundToLong()
-        val victoryPlayerXp = (COMBAT_VICTORY_PLAYER_XP.toDouble() * tierXpMult).roundToLong()
 
         repeat(actionsResolved) { actionIndex ->
             val isOverdriveAction = actionIndex.toLong() * stepsPerAction.toLong() < overdriveStepsUsed.toLong()
@@ -297,161 +280,18 @@ class StepResolver(
             val resourceNode = ResourceNodeCatalog.forItem(rolledItem, biome)
                 ?: ResourceNodeCatalog.byBiome(biome)
                 ?: ResourceNodeCatalog.OakTree
-            var harvestXpForEncounter = actionPlayerXp
-            var combatEncounterForAction: AdventureEncounter? = null
-
-            // Tier-scaled monster encounter check (weapon + armor + combat skill + Tier II+ Combat Gambits)
-            if (monsterPower > 0 && random.nextDouble() < encounterChance) {
-                combatEncounters += 1
-                val enemy = EnemyCatalog.primaryMonsterForBiome(biome)
-                if (hexTier <= 1) {
-                    val winProbability = CombatGambitEvaluator.combatWinProbability(
-                        attack = effectiveAttack,
-                        defense = effectiveDefense,
-                        monsterPower = monsterPower,
-                        tier = hexTier,
-                    )
-                    if (random.nextDouble() < winProbability) {
-                        monstersDefeated += 1
-                        val combatXp = (victoryPlayerXp.toDouble() * xpMult).roundToLong()
-                        bonusCombatPlayerXp += combatXp
-                        addSkillXp(SkillType.COMBAT, COMBAT_VICTORY_SKILL_XP, xpMult)
-                        val trophyDrop = rollBiomeItem(biome)
-                        val trophyQty = max(1L, floor(tierLootMult).toLong())
-                        drops[trophyDrop] = (drops[trophyDrop] ?: 0L) + trophyQty
-                        if (enemy != null) {
-                            combatEncounterForAction = AdventureEncounter(
-                                id = "$encounterBatchId-c-$actionIndex",
-                                kind = EncounterKind.COMBAT,
-                                targetSpriteKey = enemy.sprite.resourceKey,
-                                targetDisplayName = enemy.displayName,
-                                xpGained = combatXp.toInt(),
-                                skillKey = SkillType.COMBAT.dbKey,
-                                lootItemKey = trophyDrop.dbKey,
-                                lootQuantity = trophyQty.toInt(),
-                                damageDealt = max(monsterPower, effectiveAttack),
-                            )
-                        }
-                    } else {
-                        addSkillXp(SkillType.COMBAT, COMBAT_SKIRMISH_SKILL_XP, xpMult)
-                        if (enemy != null) {
-                            combatEncounterForAction = AdventureEncounter(
-                                id = "$encounterBatchId-c-$actionIndex",
-                                kind = EncounterKind.COMBAT,
-                                targetSpriteKey = enemy.sprite.resourceKey,
-                                targetDisplayName = enemy.displayName,
-                                xpGained = 0,
-                                skillKey = SkillType.COMBAT.dbKey,
-                                lootItemKey = null,
-                                lootQuantity = 0,
-                                damageDealt = max(1, effectiveAttack / 2),
-                            )
-                        }
-                    }
-                } else {
-                    val runeEval = CombatGambitEvaluator.evaluateElementalBonus(
-                        gambit = gambit,
-                        biome = biome,
-                        activePartnerPet = activePartnerPet,
-                    )
-                    if (runeEval.isAdvantageActive) {
-                        elementalRuneActivations += 1
-                    }
-
-                    val incomingDamage = CombatGambitEvaluator.estimateEncounterDamage(
-                        monsterPower = monsterPower,
-                        effectiveDefense = effectiveDefense,
-                        tier = hexTier,
-                    )
-                    simulatedHp = (simulatedHp - incomingDamage).coerceAtLeast(0)
-                    val thresholdHp = (stats.maxHp * gambit.healThresholdPercent) / 100
-
-                    var drankPotion = false
-                    if (gambit.autoDrinkPotion && simulatedHp <= thresholdHp) {
-                        val potion = ConsumableCatalog.nextAvailablePotion(remainingPotions)
-                        if (potion != null) {
-                            remainingPotions[potion.id] = ((remainingPotions[potion.id] ?: 0L) - 1L).coerceAtLeast(0L)
-                            potionsConsumed[potion.id] = (potionsConsumed[potion.id] ?: 0L) + 1L
-                            val effectiveHealPercent = (potion.healPercent.toDouble() * (1.0 + stats.potionPotencyBonusPct))
-                                .roundToInt()
-                                .coerceAtMost(100)
-                            val healAmount = (stats.maxHp * effectiveHealPercent) / 100
-                            simulatedHp = (simulatedHp + healAmount).coerceAtMost(stats.maxHp)
-                            drankPotion = true
-                            defeatPenaltiesAvoided += 1
-                        }
-                    }
-
-                    val winProbability = CombatGambitEvaluator.combatWinProbability(
-                        attack = effectiveAttack,
-                        defense = effectiveDefense,
-                        monsterPower = monsterPower,
-                        tier = hexTier,
-                        elementalMultiplier = runeEval.powerMultiplier,
-                        drankPotion = drankPotion,
-                    )
-                    if (random.nextDouble() < winProbability) {
-                        monstersDefeated += 1
-                        val combatXp = (victoryPlayerXp.toDouble() * xpMult).roundToLong()
-                        bonusCombatPlayerXp += combatXp
-                        addSkillXp(SkillType.COMBAT, COMBAT_VICTORY_SKILL_XP, xpMult)
-                        val trophyDrop = rollBiomeItem(biome)
-                        val trophyQty = max(1L, floor(tierLootMult).toLong())
-                        drops[trophyDrop] = (drops[trophyDrop] ?: 0L) + trophyQty
-                        simulatedHp = (simulatedHp + (stats.maxHp / 10)).coerceAtMost(stats.maxHp)
-                        if (enemy != null) {
-                            combatEncounterForAction = AdventureEncounter(
-                                id = "$encounterBatchId-c-$actionIndex",
-                                kind = EncounterKind.COMBAT,
-                                targetSpriteKey = enemy.sprite.resourceKey,
-                                targetDisplayName = enemy.displayName,
-                                xpGained = combatXp.toInt(),
-                                skillKey = SkillType.COMBAT.dbKey,
-                                lootItemKey = trophyDrop.dbKey,
-                                lootQuantity = trophyQty.toInt(),
-                                damageDealt = max(monsterPower, (effectiveAttack.toDouble() * runeEval.powerMultiplier).roundToInt()),
-                            )
-                        }
-                    } else {
-                        addSkillXp(SkillType.COMBAT, COMBAT_SKIRMISH_SKILL_XP, xpMult)
-                        if (!drankPotion && simulatedHp <= 0) {
-                            defeatPenaltiesTriggered += 1
-                            val penalty = (baseActionPlayerXp.toDouble() * 0.15).roundToLong()
-                            val beforeTotal = totalActionPlayerXp
-                            totalActionPlayerXp = (totalActionPlayerXp - penalty).coerceAtLeast(0L)
-                            val actualPenalty = beforeTotal - totalActionPlayerXp
-                            harvestXpForEncounter = (harvestXpForEncounter - actualPenalty).coerceAtLeast(0L)
-                            simulatedHp = (stats.maxHp / 2).coerceAtLeast(1)
-                        }
-                        if (enemy != null) {
-                            combatEncounterForAction = AdventureEncounter(
-                                id = "$encounterBatchId-c-$actionIndex",
-                                kind = EncounterKind.COMBAT,
-                                targetSpriteKey = enemy.sprite.resourceKey,
-                                targetDisplayName = enemy.displayName,
-                                xpGained = 0,
-                                skillKey = SkillType.COMBAT.dbKey,
-                                lootItemKey = null,
-                                lootQuantity = 0,
-                                damageDealt = max(1, (effectiveAttack.toDouble() * runeEval.powerMultiplier * 0.5).roundToInt()),
-                            )
-                        }
-                    }
-                }
-            }
 
             resolvedEncounters += AdventureEncounter(
                 id = "$encounterBatchId-h-$actionIndex",
                 kind = EncounterKind.HARVEST,
                 targetSpriteKey = resourceNode.sprite.resourceKey,
                 targetDisplayName = resourceNode.displayName,
-                xpGained = harvestXpForEncounter.toInt(),
+                xpGained = actionPlayerXp.toInt(),
                 skillKey = gatherSkill.dbKey,
                 lootItemKey = rolledItem.dbKey,
                 lootQuantity = amount.toInt(),
                 damageDealt = 0,
             )
-            combatEncounterForAction?.let { resolvedEncounters += it }
         }
 
         var homesteadPassiveBondXp = 0L
@@ -511,7 +351,7 @@ class StepResolver(
             }
         }
 
-        val xpGained = totalActionPlayerXp + bonusCombatPlayerXp
+        val xpGained = totalActionPlayerXp
         val newTotalXp = player.xp + xpGained
         val newLevel = LevelProgression.levelForTotalXp(newTotalXp)
         val updatedPlayer = player.copy(
@@ -542,7 +382,7 @@ class StepResolver(
                     GameEvent.StepsResolved(
                         stepsWalked = safeSteps,
                         biome = biome,
-                        monstersDefeated = monstersDefeated,
+                        monstersDefeated = 0,
                     )
                 )
             }
@@ -630,8 +470,8 @@ class StepResolver(
             lootStacks = lootStacks,
             scoutingPointsEarned = scoutingEarned,
             petUpdate = petUpdate,
-            monstersDefeated = monstersDefeated,
-            combatEncounters = combatEncounters,
+            monstersDefeated = 0,
+            combatEncounters = 0,
             skillXpGained = skillXpEarned.toMap(),
             skillProgressDeltas = skillProgressDeltas,
             updatedSkills = updatedSkills,
@@ -643,10 +483,6 @@ class StepResolver(
             rareDropsTriggered = rareDropsTriggered,
             bonusEggDiscovered = bonusEggDiscovered,
             worldBossDamage = worldBossDamage,
-            potionsConsumed = potionsConsumed.toMap(),
-            defeatPenaltiesTriggered = defeatPenaltiesTriggered,
-            defeatPenaltiesAvoided = defeatPenaltiesAvoided,
-            elementalRuneActivations = elementalRuneActivations,
             partnerElementMatched = petMods.elementMatched,
             partnerElementYieldBonusPct = (petMods.elementYieldBonusPct * 100.0).roundToInt(),
             partnerBondBonusPct = (petMods.elementBondBonusPct * 100.0).roundToInt(),
@@ -742,10 +578,6 @@ data class StepResolutionResult(
     val rareDropsTriggered: Int = 0,
     val bonusEggDiscovered: Boolean = false,
     val worldBossDamage: Long = 0L,
-    val potionsConsumed: Map<String, Long> = emptyMap(),
-    val defeatPenaltiesTriggered: Int = 0,
-    val defeatPenaltiesAvoided: Int = 0,
-    val elementalRuneActivations: Int = 0,
     val partnerElementMatched: Boolean = false,
     val partnerElementYieldBonusPct: Int = 0,
     val partnerBondBonusPct: Int = 0,

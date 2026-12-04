@@ -19,7 +19,7 @@ enum class RecipeCategory(val label: String) {
     BOOTS("Boots"),
     RELIC("Relics"),
     TREAT("Treats"),
-    POTION("Potions"),
+    MEAL("Meals"),
 }
 
 sealed class CraftRecipe(
@@ -81,27 +81,6 @@ sealed class CraftRecipe(
         craftingXpReward = craftingXpReward,
     )
 
-    sealed class PotionRecipe(
-        val potion: HealingPotionItem,
-        outputQuantity: Long,
-        requiredBuildingLevel: Int,
-        materialCosts: Map<ItemKey, Long>,
-        baseDurationSeconds: Long,
-        craftingXpReward: Long,
-    ) : CraftRecipe(
-        id = potion.id,
-        outputItemId = potion.id,
-        outputQuantity = outputQuantity,
-        displayName = potion.displayName,
-        description = potion.description,
-        category = RecipeCategory.POTION,
-        station = CraftingStation.ALCHEMY_LAB,
-        requiredBuildingLevel = requiredBuildingLevel,
-        materialCosts = materialCosts,
-        baseDurationSeconds = baseDurationSeconds,
-        craftingXpReward = craftingXpReward,
-    )
-
     sealed class StaminaRecipe(
         val consumable: StaminaConsumableItem,
         outputQuantity: Long,
@@ -115,7 +94,7 @@ sealed class CraftRecipe(
         outputQuantity = outputQuantity,
         displayName = consumable.displayName,
         description = consumable.description,
-        category = RecipeCategory.POTION,
+        category = RecipeCategory.MEAL,
         station = CraftingStation.ALCHEMY_LAB,
         requiredBuildingLevel = requiredBuildingLevel,
         materialCosts = materialCosts,
@@ -268,25 +247,7 @@ sealed class CraftRecipe(
         craftingXpReward = 60L,
     )
 
-    // Alchemy Lab Combat Potions
-    data object CraftHealingDraught : PotionRecipe(
-        potion = HealingPotionItem.HealingDraught,
-        outputQuantity = 2L,
-        requiredBuildingLevel = 1,
-        materialCosts = mapOf(ItemKey.SUNBERRY to 3L, ItemKey.OAK_WOOD to 2L),
-        baseDurationSeconds = 20L,
-        craftingXpReward = 30L,
-    )
-
-    data object CraftGreaterElixir : PotionRecipe(
-        potion = HealingPotionItem.GreaterElixir,
-        outputQuantity = 2L,
-        requiredBuildingLevel = 2,
-        materialCosts = mapOf(ItemKey.SUNBERRY to 6L, ItemKey.RIVER_STONE to 4L),
-        baseDurationSeconds = 50L,
-        craftingXpReward = 65L,
-    )
-
+    // Alchemy Lab Campfire Meals
     data object CraftTrailblazersStew : StaminaRecipe(
         consumable = StaminaConsumableItem.TrailblazersStew,
         outputQuantity = 2L,
@@ -316,8 +277,6 @@ object RecipeCatalog {
         CraftRecipe.CraftFrostmintWafer,
         CraftRecipe.CraftStarlightHoneyDrop,
         CraftRecipe.CraftAmberNectarTreat,
-        CraftRecipe.CraftHealingDraught,
-        CraftRecipe.CraftGreaterElixir,
         CraftRecipe.CraftTrailblazersStew,
     )
 

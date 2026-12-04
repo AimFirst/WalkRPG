@@ -53,9 +53,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (WearSyncSignalBus.consumePendingAutoMarchRequest()) {
-            WearSyncSignalBus.notifyAutoMarchRequested()
-        }
         if (::healthConnectStepSource.isInitialized) {
             lifecycleScope.launch {
                 healthConnectStepSource.refreshStatus()

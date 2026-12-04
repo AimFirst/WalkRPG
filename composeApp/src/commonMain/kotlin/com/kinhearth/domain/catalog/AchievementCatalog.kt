@@ -159,7 +159,7 @@ object AchievementCatalog {
             key = "master_artisan",
             scope = AchievementScope.PLAYER,
             title = "Master Artisan",
-            description = "Craft equipment, potions, and treats at the Forge and Alchemy Lab.",
+            description = "Craft equipment, meals, and treats at the Forge and Alchemy Lab.",
             metric = AchievementMetric.ITEMS_CRAFTED,
             bonusType = PermanentStatBonusType.CRAFT_DURATION_REDUCTION_PCT,
             tiers = listOf(
@@ -174,7 +174,7 @@ object AchievementCatalog {
             key = "monster_hunter",
             scope = AchievementScope.PLAYER,
             title = "Monster Hunter",
-            description = "Vanquish wild monsters lurking in frontier biomes.",
+            description = "Vanquish Bounties and Apex Wardens in the Arena.",
             metric = AchievementMetric.MONSTERS_DEFEATED,
             bonusType = PermanentStatBonusType.COMBAT_ATTACK_PCT,
             tiers = listOf(

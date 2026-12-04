@@ -6,6 +6,7 @@ import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.ui.components.BuildingVisualTier
 import com.kinhearth.domain.catalog.AchievementCatalog
+import com.kinhearth.domain.catalog.ArenaRewardCatalog
 import com.kinhearth.domain.catalog.BuildingCatalog
 import com.kinhearth.domain.catalog.ConsumableCatalog
 import com.kinhearth.domain.catalog.DailyChallengeCatalog
@@ -97,11 +98,11 @@ class SpriteRegistryVerificationTest {
         ConsumableCatalog.allTreats.forEach { treat ->
             add(CatalogSpriteEntry("ConsumableCatalog.treat", treat.id, treat.sprite))
         }
-        ConsumableCatalog.allPotions.forEach { potion ->
-            add(CatalogSpriteEntry("ConsumableCatalog.potion", potion.id, potion.sprite))
-        }
         ConsumableCatalog.allStaminaConsumables.forEach { meal ->
             add(CatalogSpriteEntry("ConsumableCatalog.stamina", meal.id, meal.sprite))
+        }
+        ArenaRewardCatalog.all.forEach { reward ->
+            add(CatalogSpriteEntry("ArenaRewardCatalog", reward.id, reward.sprite))
         }
         EquipmentCatalog.all.forEach { gear ->
             add(CatalogSpriteEntry("EquipmentCatalog", gear.id, gear.sprite))
@@ -208,8 +209,8 @@ class SpriteRegistryVerificationTest {
             "HomesteadCatalog.furniture" to HomesteadCatalog.allFurniture.map { it.sprite.resourceKey },
             "ItemKey" to ItemKey.entries.map { it.sprite.resourceKey },
             "ConsumableCatalog.treat" to ConsumableCatalog.allTreats.map { it.sprite.resourceKey },
-            "ConsumableCatalog.potion" to ConsumableCatalog.allPotions.map { it.sprite.resourceKey },
             "ConsumableCatalog.stamina" to ConsumableCatalog.allStaminaConsumables.map { it.sprite.resourceKey },
+            "ArenaRewardCatalog" to ArenaRewardCatalog.all.map { it.sprite.resourceKey },
             "EquipmentCatalog" to EquipmentCatalog.all.map { it.sprite.resourceKey },
             "ResourceNodeCatalog" to ResourceNodeCatalog.all.map { it.sprite.resourceKey },
             "MonsterCatalog" to MonsterCatalog.all.map { it.sprite.resourceKey },
@@ -263,8 +264,8 @@ class SpriteRegistryVerificationTest {
             ItemKey.entries.forEach { add(it.dbKey) }
             EquipmentCatalog.all.forEach { add(it.id) }
             ConsumableCatalog.allTreats.forEach { add(it.id) }
-            ConsumableCatalog.allPotions.forEach { add(it.id) }
             ConsumableCatalog.allStaminaConsumables.forEach { add(it.id) }
+            ArenaRewardCatalog.all.forEach { add(it.id) }
         }
         allItemIds.forEach { itemId ->
             val resolvedSprite = ItemDisplayResolver.resolve(itemId).sprite

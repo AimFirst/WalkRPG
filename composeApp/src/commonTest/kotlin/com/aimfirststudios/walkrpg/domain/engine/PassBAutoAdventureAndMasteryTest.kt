@@ -3,7 +3,6 @@ package com.aimfirststudios.walkrpg.domain.engine
 import com.aimfirststudios.walkrpg.data.local.InMemorySandboxBackend
 import com.aimfirststudios.walkrpg.domain.model.AdventureSource
 import com.aimfirststudios.walkrpg.domain.model.AdventureSummary
-import com.aimfirststudios.walkrpg.domain.model.AutoMarchOption
 import com.aimfirststudios.walkrpg.domain.model.EquippedItem
 import com.aimfirststudios.walkrpg.domain.model.ExpeditionDuration
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
@@ -89,13 +88,13 @@ class PassBAutoAdventureAndMasteryTest {
     }
 
     @Test
-    fun campfireStaminaRegenScalesWithCozyBedAndAutoMarchGeneratesVirtualSteps() {
-        assertEquals(100, CampfireStaminaEngine.maxStaminaForCozyBed(1))
-        assertEquals(150, CampfireStaminaEngine.maxStaminaForCozyBed(3))
-        assertEquals(200, CampfireStaminaEngine.maxStaminaForCozyBed(5))
+    fun staminaCalculatorScalesWithCozyBedAndRechargesViaSteps() {
+        assertEquals(100, StaminaCalculator.maxStaminaForCozyBed(1))
+        assertEquals(150, StaminaCalculator.maxStaminaForCozyBed(3))
+        assertEquals(200, StaminaCalculator.maxStaminaForCozyBed(5))
 
         // At Bed Lv.1 (360s per point), 1 hour (3,600s) regenerates 10 points
-        val bed1 = CampfireStaminaEngine.computeCurrentStamina(
+        val bed1 = StaminaCalculator.computeCurrentStamina(
             storedStamina = 20,
             staminaUpdatedAtEpochMillis = 0L,
             nowEpochMillis = 3_600_000L,
@@ -103,9 +102,10 @@ class PassBAutoAdventureAndMasteryTest {
         )
         assertEquals(30, bed1.currentStamina)
         assertEquals(100, bed1.maxStamina)
+        assertEquals(1, bed1.bountiesReady)
 
         // At Bed Lv.5 (+40% regen speed), 1 hour regenerates 14 points, capped at 200
-        val bed5 = CampfireStaminaEngine.computeCurrentStamina(
+        val bed5 = StaminaCalculator.computeCurrentStamina(
             storedStamina = 20,
             staminaUpdatedAtEpochMillis = 0L,
             nowEpochMillis = 3_600_000L,
@@ -114,48 +114,32 @@ class PassBAutoAdventureAndMasteryTest {
         assertEquals(34, bed5.currentStamina)
         assertEquals(200, bed5.maxStamina)
 
-        val capped = CampfireStaminaEngine.computeCurrentStamina(
+        val capped = StaminaCalculator.computeCurrentStamina(
             storedStamina = 195,
             staminaUpdatedAtEpochMillis = 0L,
             nowEpochMillis = 36_000_000L,
             cozyBedLevel = 5,
         )
         assertEquals(200, capped.currentStamina)
+        assertEquals(8, capped.bountiesReady)
         assertNull(capped.secondsUntilNextPoint)
 
-        // Virtual steps/min scale with Boots & Pet Spirit
-        val basePace = CampfireStaminaEngine.virtualStepsPerMinute()
-        assertEquals(60, basePace)
-
-        val bootsLoadout = PlayerLoadout(
-            equipped = mapOf(
-                EquipmentSlot.BOOTS to EquippedItem("p1", EquipmentSlot.BOOTS, EquipmentItem.WindstriderSandals.id),
-            )
+        // Syncing 1,875 real-world steps grants +25 Stamina (1 full skirmish)
+        val stepRecharge = StaminaCalculator.applyStepSync(
+            storedStamina = 0,
+            staminaUpdatedAtEpochMillis = 0L,
+            nowEpochMillis = 0L,
+            stepsSynced = 1_875L,
+            cozyBedLevel = 1,
         )
-        val highSpiritPet = Pet("pet2", "t1", "Luma", "wisp_owl", PetStage.ADULT, 5_000L, 0, level = 20)
-        val boostedPace = CampfireStaminaEngine.virtualStepsPerMinute(
-            loadout = bootsLoadout,
-            activePartnerPet = highSpiritPet,
-        )
-        assertTrue(boostedPace > basePace)
-
-        // 15-minute completed Auto-March generates 15 * pace virtual steps
-        val marchStart = 1_000_000L
-        val marchEnd = marchStart + 15 * 60_000L
-        val batch = CampfireStaminaEngine.computeAutoMarchSteps(
-            lastSyncEpochMillis = marchStart,
-            autoMarchEndsAtEpochMillis = marchEnd,
-            nowEpochMillis = marchEnd + 120_000L,
-            loadout = PlayerLoadout.empty(),
-            activePartnerPet = null,
-        )
-        assertTrue(batch.isCompleted)
-        assertEquals(900L, batch.virtualSteps)
-        assertEquals(0L, batch.remainingMillis)
+        assertEquals(25, stepRecharge.stepRechargeGained)
+        assertEquals(25, stepRecharge.staminaAfter)
+        assertEquals(0, stepRecharge.nextStepRemainder)
+        assertEquals(1, stepRecharge.bountiesReadyAfter)
     }
 
     @Test
-    fun sandboxBackendPersistsMasteryAutoMarchStewAndLootScroll() = runTest {
+    fun sandboxBackendPersistsMasteryStewStepStaminaAndLootScroll() = runTest {
         val backend = InMemorySandboxBackend()
         backend.signUpWithEmail("passb@kinhearth.dev", "secret123")
         val initSnap = backend.loadSnapshot("sandbox-passb@kinhearth.dev", "Aria")
@@ -173,34 +157,13 @@ class PassBAutoAdventureAndMasteryTest {
             currentTribeInventory = snap1.tribeInventory,
         )
 
-        // Start 15m Auto-March (40 stamina) -> leaves 60 stamina and sets autoMarchEndsAt
-        val marchEnd = backend.startCouchAutoMarch(
-            playerId = snap1.player.id,
-            staminaCost = AutoMarchOption.SHORT_15M.staminaCost,
-            durationMinutes = AutoMarchOption.SHORT_15M.durationMinutes,
-            maxStamina = 150,
-            cozyBedLevel = 3,
-        )
-        assertTrue(marchEnd > 0L)
-
-        // Reject starting a second concurrent Auto-March
-        assertFailsWith<IllegalArgumentException> {
-            backend.startCouchAutoMarch(
-                playerId = snap1.player.id,
-                staminaCost = 40,
-                durationMinutes = 15,
-                maxStamina = 150,
-                cozyBedLevel = 3,
-            )
-        }
-
-        // Consume Trailblazer's Stew (+50 stamina -> 110)
+        // Start with 100 stamina, spend 25 via Arena? Or consume Stew (+50 stamina -> 150 cap)
         val restored = backend.consumeTrailblazersStew(snap1.player.id, cozyBedLevel = 3)
-        assertEquals(110, restored)
+        assertEquals(150, restored)
 
         val snapAfterStew = backend.loadSnapshot("sandbox-passb@kinhearth.dev", "Aria")
         assertEquals(0L, snapAfterStew.personalInventory.quantityOf(StaminaConsumableItem.TrailblazersStew.id))
-        assertEquals(110, snapAfterStew.player.campfireStamina)
+        assertEquals(150, snapAfterStew.player.campfireStamina)
 
         // Switch active hex to Mossy Quarry (0, 1) and persist 1,200 steps + AdventureSummary
         backend.updateActiveAdventureHex(snapAfterStew.player.id, HexCoordinate.STARTER_QUARRY)
@@ -212,7 +175,7 @@ class PassBAutoAdventureAndMasteryTest {
         )
         val summary = resolution.toAdventureSummary(
             summaryId = "sum-1",
-            source = AdventureSource.AUTO_MARCH,
+            source = AdventureSource.AUTO_SYNC,
         )
         backend.persistStepResolution(
             player = snapAfterStew.player,
@@ -223,12 +186,10 @@ class PassBAutoAdventureAndMasteryTest {
             result = resolution,
             resolvedHexCoordinate = quarryHex.coordinate,
             adventureSummary = summary,
-            clearAutoMarchEndsAt = true,
         )
 
         val snapAfterSync = backend.loadSnapshot("sandbox-passb@kinhearth.dev", "Aria")
         assertEquals(HexCoordinate.STARTER_QUARRY, snapAfterSync.player.activeHexCoordinate)
-        assertNull(snapAfterSync.player.autoMarchEndsAtEpochMillis)
         val savedSummary = assertNotNull(snapAfterSync.player.lastAdventureSummary)
         assertEquals(1_200, savedSummary.stepsWalked)
         assertTrue(savedSummary.itemsGathered.isNotEmpty())

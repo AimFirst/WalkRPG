@@ -16,6 +16,7 @@ import com.aimfirststudios.walkrpg.domain.model.PetCustodyRole
 import com.aimfirststudios.walkrpg.domain.model.PetExpedition
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.Player
+import com.aimfirststudios.walkrpg.domain.model.PlayerArenaProgress
 import com.aimfirststudios.walkrpg.domain.model.PlayerDailyChallenge
 import com.aimfirststudios.walkrpg.domain.model.PlayerHomestead
 import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
@@ -64,7 +65,8 @@ data class PlayerDto(
     @SerialName("active_hex_r") val activeHexR: Int = 0,
     @SerialName("campfire_stamina") val campfireStamina: Int = 100,
     @SerialName("stamina_updated_at") val staminaUpdatedAt: String? = null,
-    @SerialName("auto_march_ends_at") val autoMarchEndsAt: String? = null,
+    @SerialName("stamina_step_remainder") val staminaStepRemainder: Int = 0,
+    @SerialName("arena_progress") val arenaProgress: JsonElement? = null,
     @SerialName("last_adventure_summary") val lastAdventureSummary: JsonElement? = null,
     @SerialName("hero_body_type") val heroBodyType: String = "boy",
     @SerialName("hero_accent_hex") val heroAccentHex: String = HeroCustomizationPalette.DEFAULT_ACCENT_HEX,
@@ -77,9 +79,9 @@ data class PlayerDto(
         val staminaMillis = staminaUpdatedAt?.let { raw ->
             runCatching { Instant.parse(raw).toEpochMilliseconds() }.getOrDefault(syncMillis)
         } ?: syncMillis
-        val marchEndMillis = autoMarchEndsAt?.let { raw ->
-            runCatching { Instant.parse(raw).toEpochMilliseconds() }.getOrNull()
-        }
+        val parsedArena = arenaProgress?.let { raw ->
+            runCatching { adventureSummaryJson.decodeFromJsonElement<PlayerArenaProgress>(raw) }.getOrNull()
+        } ?: PlayerArenaProgress()
         val parsedSummary = lastAdventureSummary?.let { raw ->
             runCatching { adventureSummaryJson.decodeFromJsonElement<AdventureSummary>(raw) }.getOrNull()
         }
@@ -95,7 +97,8 @@ data class PlayerDto(
             activeHexCoordinate = HexCoordinate(q = activeHexQ, r = activeHexR),
             campfireStamina = campfireStamina.coerceAtLeast(0),
             staminaUpdatedAtEpochMillis = staminaMillis,
-            autoMarchEndsAtEpochMillis = marchEndMillis,
+            staminaStepRemainder = staminaStepRemainder.coerceAtLeast(0),
+            arenaProgress = parsedArena,
             lastAdventureSummary = parsedSummary,
             heroBodyType = HeroBodyType.fromDbKey(heroBodyType),
             heroAccentHex = HeroCustomizationPalette.sanitizeAccentHex(heroAccentHex),
@@ -126,6 +129,9 @@ data class PlayerStepSyncUpdateDto(
     val xp: Long,
     @SerialName("last_step_sync_at") val lastStepSyncAt: String,
     @SerialName("overdrive_steps_remaining") val overdriveStepsRemaining: Int,
+    @SerialName("campfire_stamina") val campfireStamina: Int,
+    @SerialName("stamina_updated_at") val staminaUpdatedAt: String,
+    @SerialName("stamina_step_remainder") val staminaStepRemainder: Int,
 )
 
 @Serializable
@@ -140,15 +146,16 @@ data class PlayerAdventureSummaryUpdateDto(
 )
 
 @Serializable
-data class PlayerAutoMarchEndUpdateDto(
-    @SerialName("auto_march_ends_at") val autoMarchEndsAt: String? = null,
+data class SpendCampfireStaminaParamsDto(
+    @SerialName("p_cost") val cost: Int,
+    @SerialName("p_max_stamina") val maxStamina: Int,
 )
 
 @Serializable
-data class StartCouchAutoMarchParamsDto(
-    @SerialName("p_stamina_cost") val staminaCost: Int,
-    @SerialName("p_duration_minutes") val durationMinutes: Int,
-    @SerialName("p_max_stamina") val maxStamina: Int,
+data class PlayerArenaUpdateDto(
+    val level: Int,
+    val xp: Long,
+    @SerialName("arena_progress") val arenaProgress: PlayerArenaProgress,
 )
 
 @Serializable

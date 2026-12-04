@@ -7,6 +7,7 @@ import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.kinhearth.domain.catalog.AchievementCatalog
+import com.kinhearth.domain.catalog.ArenaRewardCatalog
 import com.kinhearth.domain.catalog.BuildingCatalog
 import com.kinhearth.domain.catalog.ConsumableCatalog
 import com.kinhearth.domain.catalog.DailyChallengeCatalog
@@ -209,11 +210,11 @@ class SpriteEngineTest {
         ConsumableCatalog.allTreats.forEach { treat ->
             assertEquals("item_${treat.id}", treat.sprite.resourceKey)
         }
-        ConsumableCatalog.allPotions.forEach { potion ->
-            assertEquals("item_${potion.id}", potion.sprite.resourceKey)
-        }
         ConsumableCatalog.allStaminaConsumables.forEach { meal ->
             assertEquals("item_${meal.id}", meal.sprite.resourceKey)
+        }
+        ArenaRewardCatalog.all.forEach { reward ->
+            assertEquals("item_${reward.id}", reward.sprite.resourceKey)
         }
         ItemKey.entries.forEach { key ->
             assertEquals("item_${key.dbKey}", key.sprite.resourceKey)

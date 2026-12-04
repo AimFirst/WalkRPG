@@ -149,8 +149,8 @@ object OnboardingCatalog {
             targetTab = OnboardingTargetTab.MAP,
             actionLabel = "Open World Map",
             reward = OnboardingReward(
-                items = mapOf(HealingPotionItem.HealingDraught.id to 2L),
-                summary = "2 Healing Draughts",
+                items = mapOf(StaminaConsumableItem.TrailblazersStew.id to 1L),
+                summary = "1 Trailblazer's Stew",
             ),
             badgeIcon = "🗺️",
         ),

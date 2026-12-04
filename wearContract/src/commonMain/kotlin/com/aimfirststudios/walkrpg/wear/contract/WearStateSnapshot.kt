@@ -13,9 +13,9 @@ data class WearStateSnapshot(
     val partnerPetName: String = "No Partner",
     val partnerPetSpecies: String = "Mosskit",
     val partnerPetStage: String = "Sanctuary",
-    val campfireStamina: Int = 100,
-    val maxCampfireStamina: Int = 100,
-    val isAutoMarching: Boolean = false,
+    val currentStamina: Int = DEFAULT_MAX_STAMINA,
+    val maxStamina: Int = DEFAULT_MAX_STAMINA,
+    val bountiesReady: Int = currentStamina.coerceAtLeast(0) / STAMINA_PER_BOUNTY,
     val masteryStars: Int = 0,
     val overdriveRemaining: Int = 0,
     val updatedAtEpochMillis: Long = 0L,
@@ -37,6 +37,8 @@ data class WearStateSnapshot(
 
     companion object {
         const val DEFAULT_STEP_GOAL: Int = 6_000
+        const val DEFAULT_MAX_STAMINA: Int = 100
+        const val STAMINA_PER_BOUNTY: Int = 25
         const val MAX_MASTERY_STARS: Int = 3
     }
 }

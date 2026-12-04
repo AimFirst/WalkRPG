@@ -82,8 +82,8 @@ data class HomesteadFurnitureDefinition(
 
             HomesteadFurnitureType.ALCHEMIST_SHELF -> {
                 val speedPct = (safeLv - 1) * 5
-                val potencyPct = (safeLv - 1) * 8
-                "-$speedPct% Alchemy Craft Time • +$potencyPct% Potion Potency"
+                val treatPct = (safeLv - 1) * 8
+                "-$speedPct% Alchemy Craft Time • +$treatPct% Treat Bond XP"
             }
 
             HomesteadFurnitureType.EXPLORERS_DESK -> {
@@ -110,7 +110,7 @@ data class HomesteadPerkBonuses(
     val maxCampfireStaminaBonus: Int = 0,
     val campfireRestRegenBonusPct: Double = 0.0,
     val alchemyCraftSpeedReductionPct: Double = 0.0,
-    val potionPotencyBonusPct: Double = 0.0,
+    val alchemyTreatBonusPct: Double = 0.0,
     val scoutingGainBonusPct: Double = 0.0,
     val passivePartnerBondXpPerSync: Long = 0L,
     val petBondRateBonusPct: Double = 0.0,
@@ -125,8 +125,8 @@ data class HomesteadPerkBonuses(
         if (alchemyCraftSpeedReductionPct > 0.0) {
             add("-${(alchemyCraftSpeedReductionPct * 100.0).roundToInt()}% Alchemy Time")
         }
-        if (potionPotencyBonusPct > 0.0) {
-            add("+${(potionPotencyBonusPct * 100.0).roundToInt()}% Potion Potency")
+        if (alchemyTreatBonusPct > 0.0) {
+            add("+${(alchemyTreatBonusPct * 100.0).roundToInt()}% Treat Bond XP")
         }
         if (scoutingGainBonusPct > 0.0) {
             add("+${(scoutingGainBonusPct * 100.0).roundToInt()}% Scouting Gain")
@@ -188,7 +188,7 @@ object HomesteadCatalog {
         ),
         HomesteadFurnitureDefinition(
             type = HomesteadFurnitureType.ALCHEMIST_SHELF,
-            description = "Rack of simmering vials and dried sun-herbs. Speeds up Alchemy crafting and boosts potion healing.",
+            description = "Rack of simmering vials and dried sun-herbs. Speeds up Alchemy crafting and boosts Pet Treat Bond XP.",
         ),
         HomesteadFurnitureDefinition(
             type = HomesteadFurnitureType.EXPLORERS_DESK,
@@ -225,7 +225,7 @@ object HomesteadCatalog {
             maxCampfireStaminaBonus = (bedLv - 1) * 25,
             campfireRestRegenBonusPct = (bedLv - 1) * 0.10,
             alchemyCraftSpeedReductionPct = (shelfLv - 1) * 0.05,
-            potionPotencyBonusPct = (shelfLv - 1) * 0.08,
+            alchemyTreatBonusPct = (shelfLv - 1) * 0.08,
             scoutingGainBonusPct = (deskLv - 1) * 0.06,
             passivePartnerBondXpPerSync = cushionLv.toLong() * 15L,
             petBondRateBonusPct = (cushionLv - 1) * 0.05,

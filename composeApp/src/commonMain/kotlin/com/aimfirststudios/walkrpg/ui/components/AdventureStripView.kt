@@ -1,6 +1,5 @@
 package com.aimfirststudios.walkrpg.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -56,21 +55,19 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.aimfirststudios.walkrpg.domain.engine.CampfireStaminaEngine
 import com.aimfirststudios.walkrpg.domain.engine.HexMasteryRules
-import com.aimfirststudios.walkrpg.domain.model.AutoMarchOption
+import com.aimfirststudios.walkrpg.domain.engine.StaminaCalculator
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
 import com.aimfirststudios.walkrpg.domain.model.ItemDisplayResolver
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.Player
-import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
 import com.aimfirststudios.walkrpg.domain.steps.HealthSensorState
+import com.aimfirststudios.walkrpg.presentation.MarchVignetteState
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.adventure.AdventureEncounter
 import com.kinhearth.domain.adventure.EncounterKind
 import com.kinhearth.domain.catalog.CraftingCalculator
-import com.kinhearth.domain.catalog.EnemyCatalog
 import com.kinhearth.domain.catalog.ResourceNodeCatalog
 import com.kinhearth.domain.catalog.SkillType
 import com.kinhearth.ui.sprites.AdventureSprites
@@ -88,14 +85,13 @@ import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.delay
 
 enum class AdventureStripMode {
-    PLAYING_ENCOUNTER,
-    AUTO_MARCHING,
+    MARCH_VIGNETTE,
     SYNCING_STEPS,
     RESTING_BY_CAMPFIRE,
 }
 
 internal enum class EncounterPopupStyle {
-    DAMAGE,
+    STAMINA,
     LOOT,
     XP,
 }
@@ -106,14 +102,6 @@ internal data class EncounterPopupLine(
 )
 
 internal fun buildEncounterPopups(encounter: AdventureEncounter): List<EncounterPopupLine> = buildList {
-    if (encounter.kind == EncounterKind.COMBAT && encounter.damageDealt > 0) {
-        add(
-            EncounterPopupLine(
-                text = "-${encounter.damageDealt} HP",
-                style = EncounterPopupStyle.DAMAGE,
-            )
-        )
-    }
     val lootKey = encounter.lootItemKey
     if (lootKey != null && encounter.lootQuantity > 0) {
         val itemName = ItemDisplayResolver.resolve(lootKey).displayName
@@ -136,24 +124,14 @@ internal fun buildEncounterPopups(encounter: AdventureEncounter): List<Encounter
 }
 
 internal fun resolveEncounterSpriteSpec(encounter: AdventureEncounter): SpriteSpec =
-    when (encounter.kind) {
-        EncounterKind.HARVEST -> ResourceNodeCatalog.bySpriteKey(encounter.targetSpriteKey)?.sprite
-            ?: SpriteSpec(
-                resourceKey = encounter.targetSpriteKey,
-                frameCount = 2,
-                frameWidthPx = 32,
-                frameHeightPx = 32,
-                fps = 2,
-            )
-        EncounterKind.COMBAT -> EnemyCatalog.bySpriteKey(encounter.targetSpriteKey)?.sprite
-            ?: SpriteSpec(
-                resourceKey = encounter.targetSpriteKey,
-                frameCount = 4,
-                frameWidthPx = 32,
-                frameHeightPx = 32,
-                fps = 6,
-            )
-    }
+    ResourceNodeCatalog.bySpriteKey(encounter.targetSpriteKey)?.sprite
+        ?: SpriteSpec(
+            resourceKey = encounter.targetSpriteKey,
+            frameCount = 2,
+            frameWidthPx = 32,
+            frameHeightPx = 32,
+            fps = 2,
+        )
 
 private data class BiomeDioramaPalette(
     val skyTop: Color,
@@ -165,11 +143,11 @@ private data class BiomeDioramaPalette(
     val particle: Color,
 )
 
-private const val ENCOUNTER_PLAYBACK_MILLIS = 3_000L
+private const val MARCH_VIGNETTE_MILLIS = 2_600L
 private const val HERO_ACT_START_FRACTION = 0.48f
-private const val HERO_ACT_END_FRACTION = 0.70f
+private const val HERO_ACT_END_FRACTION = 0.72f
 private const val HERO_ACT_DURATION_FRACTION = HERO_ACT_END_FRACTION - HERO_ACT_START_FRACTION
-private const val IMPACT_FRACTION = 0.57f
+private const val IMPACT_FRACTION = 0.56f
 private const val FADE_OUT_START_FRACTION = 0.78f
 private const val FADE_OUT_END_FRACTION = 0.96f
 
@@ -179,15 +157,15 @@ fun AdventureStripView(
     player: Player,
     activeHex: ExploredHex,
     activePartnerPet: Pet?,
-    playerLoadout: PlayerLoadout,
     cozyBedLevel: Int,
     stewCount: Long,
     healthSensorState: HealthSensorState,
     encounterQueue: List<AdventureEncounter>,
+    lastMarchVignette: MarchVignetteState? = null,
     isAutoSyncing: Boolean,
     isBusy: Boolean,
     onEncounterConsumed: (String) -> Unit,
-    onStartAutoMarch: (AutoMarchOption) -> Unit,
+    onOpenArena: () -> Unit,
     onConsumeStew: () -> Unit,
     strideRemainderSteps: Int = 0,
     pendingDebugSteps: Long = 0L,
@@ -196,9 +174,8 @@ fun AdventureStripView(
     modifier: Modifier = Modifier,
 ) {
     var nowEpochMillis by remember { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }
-    var showAutoMarchPicker by remember { mutableStateOf(false) }
 
-    LaunchedEffect(player.id, player.autoMarchEndsAtEpochMillis, player.staminaUpdatedAtEpochMillis) {
+    LaunchedEffect(player.id, player.staminaUpdatedAtEpochMillis) {
         while (true) {
             nowEpochMillis = Clock.System.now().toEpochMilliseconds()
             delay(1_000L)
@@ -215,33 +192,40 @@ fun AdventureStripView(
         }
     }
 
-    val marchEndsAt = player.autoMarchEndsAtEpochMillis
-    val remainingMarchSeconds = if (marchEndsAt != null && marchEndsAt > nowEpochMillis) {
-        ((marchEndsAt - nowEpochMillis + 999L) / 1_000L).coerceAtLeast(0L)
-    } else {
-        0L
+    var playingVignetteId by remember { mutableLongStateOf(0L) }
+    var vignetteProgress by remember { mutableFloatStateOf(1f) }
+    LaunchedEffect(lastMarchVignette?.vignetteId) {
+        val vignette = lastMarchVignette ?: return@LaunchedEffect
+        if (vignette.stepsWalked <= 0) return@LaunchedEffect
+        playingVignetteId = vignette.vignetteId
+        vignetteProgress = 0f
+        val startNanos = withFrameNanos { it }
+        val durationNanos = MARCH_VIGNETTE_MILLIS * 1_000_000L
+        while (true) {
+            val fraction = withFrameNanos { nowNanos ->
+                ((nowNanos - startNanos).toDouble() / durationNanos.toDouble()).toFloat().coerceIn(0f, 1f)
+            }
+            vignetteProgress = fraction
+            if (fraction >= 1f) break
+        }
+        playingVignetteId = 0L
     }
-    val isAutoMarching = remainingMarchSeconds > 0L
 
     val currentEncounter = encounterQueue.firstOrNull()
-    val isPlayingEncounter = currentEncounter != null
+    val isPlayingVignette = playingVignetteId > 0L || currentEncounter != null
 
     val mode = when {
-        isPlayingEncounter -> AdventureStripMode.PLAYING_ENCOUNTER
-        isAutoMarching -> AdventureStripMode.AUTO_MARCHING
+        isPlayingVignette -> AdventureStripMode.MARCH_VIGNETTE
         isAutoSyncing -> AdventureStripMode.SYNCING_STEPS
         else -> AdventureStripMode.RESTING_BY_CAMPFIRE
     }
 
-    val staminaSnapshot = CampfireStaminaEngine.computeCurrentStamina(
+    val staminaSnapshot = StaminaCalculator.computeCurrentStamina(
         storedStamina = player.campfireStamina,
         staminaUpdatedAtEpochMillis = player.staminaUpdatedAtEpochMillis,
         nowEpochMillis = nowEpochMillis,
         cozyBedLevel = cozyBedLevel,
-    )
-    val virtualStepsPerMin = CampfireStaminaEngine.virtualStepsPerMinute(
-        loadout = playerLoadout,
-        activePartnerPet = activePartnerPet,
+        stepRemainder = player.staminaStepRemainder,
     )
 
     val biomePalette = activeHex.biome.dioramaPalette()
@@ -258,14 +242,14 @@ fun AdventureStripView(
         label = "parallaxScroll",
     )
 
-    // Event-driven playback clock keyed by the head encounter ID in the FIFO queue
+    // Consume queued harvest encounters swiftly during the 2-3s March Vignette
     var playbackProgress by remember(currentEncounter?.id) { mutableFloatStateOf(0f) }
     val latestOnEncounterConsumed by rememberUpdatedState(onEncounterConsumed)
     LaunchedEffect(currentEncounter?.id) {
         val encounter = currentEncounter ?: return@LaunchedEffect
         playbackProgress = 0f
         val startNanos = withFrameNanos { it }
-        val durationNanos = ENCOUNTER_PLAYBACK_MILLIS * 1_000_000L
+        val durationNanos = MARCH_VIGNETTE_MILLIS * 1_000_000L
         while (true) {
             val fraction = withFrameNanos { nowNanos ->
                 ((nowNanos - startNanos).toDouble() / durationNanos.toDouble()).toFloat().coerceIn(0f, 1f)
@@ -276,8 +260,9 @@ fun AdventureStripView(
         latestOnEncounterConsumed(encounter.id)
     }
 
-    val currentEncounterSpec = remember(currentEncounter?.id, currentEncounter?.targetSpriteKey, currentEncounter?.kind) {
-        currentEncounter?.let(::resolveEncounterSpriteSpec)
+    val activePlaybackProgress = if (currentEncounter != null) playbackProgress else vignetteProgress
+    val currentEncounterSpec = remember(currentEncounter?.id, activeHex.biome) {
+        currentEncounter?.let(::resolveEncounterSpriteSpec) ?: AdventureSprites.resourceNodeFor(activeHex.biome)
     }
     val heroSpriteSet = remember(player.heroBodyType) {
         AdventureSprites.heroFor(player.heroBodyType)
@@ -294,13 +279,12 @@ fun AdventureStripView(
             add(VillagePropSprites.Campfire)
             partnerSpec?.let { add(it) }
             ResourceNodeCatalog.all.forEach { add(it.sprite) }
-            EnemyCatalog.monsters.forEach { add(it.sprite) }
-            currentEncounterSpec?.let { add(it) }
+            add(currentEncounterSpec)
         }
     }
     val sceneBitmaps = rememberSpriteBitmaps(sceneSpecs)
 
-    val isActing = isPlayingEncounter && playbackProgress in HERO_ACT_START_FRACTION..HERO_ACT_END_FRACTION
+    val isActing = isPlayingVignette && activePlaybackProgress in HERO_ACT_START_FRACTION..HERO_ACT_END_FRACTION
     val heroState = when {
         !isTravelling -> HeroAnimationState.IDLE
         isActing -> HeroAnimationState.ACT
@@ -308,22 +292,33 @@ fun AdventureStripView(
     }
     val heroSpec = heroSpriteSet.spriteFor(heroState)
 
-    val popupPhase = if (isPlayingEncounter && playbackProgress >= IMPACT_FRACTION) {
-        ((playbackProgress - IMPACT_FRACTION) / (0.98f - IMPACT_FRACTION)).coerceIn(0f, 1f)
+    val popupPhase = if (isPlayingVignette && activePlaybackProgress >= IMPACT_FRACTION) {
+        ((activePlaybackProgress - IMPACT_FRACTION) / (0.98f - IMPACT_FRACTION)).coerceIn(0f, 1f)
     } else {
         1f
     }
 
-    val activePopups = remember(currentEncounter) {
-        currentEncounter?.let(::buildEncounterPopups).orEmpty()
+    val activePopups = remember(currentEncounter, lastMarchVignette?.vignetteId) {
+        buildList {
+            if (currentEncounter != null) {
+                addAll(buildEncounterPopups(currentEncounter))
+            } else if (lastMarchVignette != null && playingVignetteId == lastMarchVignette.vignetteId) {
+                lastMarchVignette.lootHighlights.take(2).forEach { stack ->
+                    add(EncounterPopupLine("+${stack.quantity} ${stack.displayName}", EncounterPopupStyle.LOOT))
+                }
+            }
+            if (lastMarchVignette != null && lastMarchVignette.staminaRecharged > 0) {
+                add(EncounterPopupLine("+${lastMarchVignette.staminaRecharged} 🔥 Stamina", EncounterPopupStyle.STAMINA))
+            }
+            if (lastMarchVignette?.masteryStarGained == true) {
+                add(EncounterPopupLine("★ Hex Mastery Up!", EncounterPopupStyle.XP))
+            }
+        }
     }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isAutoMarching) KinhearthPalette.HearthAmber.copy(alpha = 0.7f) else KinhearthPalette.CardElevated,
-        ),
+        border = BorderStroke(1.dp, KinhearthPalette.CardElevated),
         shape = RoundedCornerShape(20.dp),
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -356,7 +351,7 @@ fun AdventureStripView(
 
                     val groundLineY = size.height * 0.84f
                     val lungePx = if (isActing) {
-                        val actProgress = ((playbackProgress - HERO_ACT_START_FRACTION) / HERO_ACT_DURATION_FRACTION)
+                        val actProgress = ((activePlaybackProgress - HERO_ACT_START_FRACTION) / HERO_ACT_DURATION_FRACTION)
                             .coerceIn(0f, 1f)
                         sin(actProgress * PI).toFloat() * 6.dp.toPx()
                     } else {
@@ -390,7 +385,7 @@ fun AdventureStripView(
                         )
                     }
 
-                    // Player Hero Trailblazer (idle / walk / act swing)
+                    // Player Hero Trailblazer (idle / walk / act gather)
                     val heroCenterX = size.width * 0.25f + lungePx
                     val heroSizePx = 44.dp.toPx().roundToInt().coerceAtLeast(1)
                     val heroBobPx = if (heroState == HeroAnimationState.WALK) {
@@ -399,7 +394,7 @@ fun AdventureStripView(
                         0f
                     }
                     val heroFrame = if (heroState == HeroAnimationState.ACT) {
-                        val p = ((playbackProgress - HERO_ACT_START_FRACTION) / HERO_ACT_DURATION_FRACTION)
+                        val p = ((activePlaybackProgress - HERO_ACT_START_FRACTION) / HERO_ACT_DURATION_FRACTION)
                             .coerceIn(0f, 0.999f)
                         (p * heroSpec.frameCount).toInt()
                     } else {
@@ -428,11 +423,10 @@ fun AdventureStripView(
                         fallbackTint = heroAccentColor,
                     )
 
-                    // Resting Campfire OR Real Queued Encounter Target
+                    // Resting Campfire OR March Vignette Harvest Node
                     if (!isTravelling) {
                         val campfireCenterX = size.width * 0.56f
                         val campfireSizePx = 42.dp.toPx().roundToInt().coerceAtLeast(1)
-                        // Warm hearth light overlay on ground
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
@@ -462,29 +456,28 @@ fun AdventureStripView(
                             dstSize = IntSize(campfireSizePx, campfireSizePx),
                             fallbackTint = KinhearthPalette.HearthAmber,
                         )
-                    } else if (currentEncounter != null && currentEncounterSpec != null) {
-                        val approachProgress = (playbackProgress / HERO_ACT_START_FRACTION).coerceIn(0f, 1f)
+                    } else if (isPlayingVignette) {
+                        val approachProgress = (activePlaybackProgress / HERO_ACT_START_FRACTION).coerceIn(0f, 1f)
                         val baseTargetX = size.width * (1.06f - approachProgress * (1.06f - 0.41f))
-                        val recoilPx = if (playbackProgress in IMPACT_FRACTION..(IMPACT_FRACTION + 0.14f)) {
-                            val recoilPhase = ((playbackProgress - IMPACT_FRACTION) / 0.14f).coerceIn(0f, 1f)
+                        val recoilPx = if (activePlaybackProgress in IMPACT_FRACTION..(IMPACT_FRACTION + 0.14f)) {
+                            val recoilPhase = ((activePlaybackProgress - IMPACT_FRACTION) / 0.14f).coerceIn(0f, 1f)
                             sin(recoilPhase * PI).toFloat() * 4.dp.toPx()
                         } else {
                             0f
                         }
                         val targetCenterX = baseTargetX + recoilPx
-                        val targetAlpha = if (playbackProgress > FADE_OUT_START_FRACTION) {
-                            (1f - ((playbackProgress - FADE_OUT_START_FRACTION) / (FADE_OUT_END_FRACTION - FADE_OUT_START_FRACTION)))
+                        val targetAlpha = if (activePlaybackProgress > FADE_OUT_START_FRACTION) {
+                            (1f - ((activePlaybackProgress - FADE_OUT_START_FRACTION) / (FADE_OUT_END_FRACTION - FADE_OUT_START_FRACTION)))
                                 .coerceIn(0f, 1f)
                         } else {
                             1f
                         }
                         if (targetAlpha > 0.02f) {
                             val targetSizePx = 40.dp.toPx().roundToInt().coerceAtLeast(1)
-                            val targetFrame = when {
-                                playbackProgress >= IMPACT_FRACTION ->
-                                    1.coerceAtMost(currentEncounterSpec.frameCount - 1)
-                                currentEncounter.kind == EncounterKind.HARVEST -> 0
-                                else -> currentEncounterSpec.frameIndexAt(elapsedSeconds)
+                            val targetFrame = if (activePlaybackProgress >= IMPACT_FRACTION) {
+                                1.coerceAtMost(currentEncounterSpec.frameCount - 1)
+                            } else {
+                                0
                             }
                             drawGroundShadow(
                                 centerX = targetCenterX,
@@ -501,18 +494,14 @@ fun AdventureStripView(
                                 ),
                                 dstSize = IntSize(targetSizePx, targetSizePx),
                                 alpha = targetAlpha,
-                                fallbackTint = if (currentEncounter.kind == EncounterKind.COMBAT) {
-                                    KinhearthPalette.SunberryCoral
-                                } else {
-                                    KinhearthPalette.MossGreen
-                                },
+                                fallbackTint = KinhearthPalette.MossGreen,
                             )
                         }
                     }
                 }
 
-                // Floating exact loot / XP / damage popups on real encounter impact
-                if (isPlayingEncounter && playbackProgress >= IMPACT_FRACTION && popupPhase < 0.98f && activePopups.isNotEmpty()) {
+                // Floating exact harvest / stamina / mastery popups on vignette impact
+                if (isPlayingVignette && activePlaybackProgress >= IMPACT_FRACTION && popupPhase < 0.98f && activePopups.isNotEmpty()) {
                     val popupAlpha = (1f - popupPhase).coerceIn(0f, 1f)
                     Column(
                         modifier = Modifier
@@ -528,7 +517,7 @@ fun AdventureStripView(
                     ) {
                         activePopups.forEach { line ->
                             val pillColor = when (line.style) {
-                                EncounterPopupStyle.DAMAGE -> KinhearthPalette.ErrorCrimson
+                                EncounterPopupStyle.STAMINA -> KinhearthPalette.HearthAmber
                                 EncounterPopupStyle.LOOT -> KinhearthPalette.MossGreen
                                 EncounterPopupStyle.XP -> KinhearthPalette.HearthAmber
                             }
@@ -569,23 +558,10 @@ fun AdventureStripView(
 
                 // Top-right Adventure Mode Pill
                 val (statusLabel, statusBg, statusFg) = when (mode) {
-                    AdventureStripMode.PLAYING_ENCOUNTER -> Triple(
-                        currentEncounter?.targetDisplayName ?: "Encounter",
-                        if (currentEncounter?.kind == EncounterKind.COMBAT) {
-                            KinhearthPalette.SunberryCoral.copy(alpha = 0.28f)
-                        } else {
-                            KinhearthPalette.MossGreenDark.copy(alpha = 0.92f)
-                        },
-                        if (currentEncounter?.kind == EncounterKind.COMBAT) {
-                            KinhearthPalette.SunberryCoral
-                        } else {
-                            KinhearthPalette.MossGreen
-                        },
-                    )
-                    AdventureStripMode.AUTO_MARCHING -> Triple(
-                        "Auto-Marching (${CraftingCalculator.formatCountdown(remainingMarchSeconds)} left)",
-                        KinhearthPalette.HearthAmberDark.copy(alpha = 0.92f),
-                        KinhearthPalette.HearthAmber,
+                    AdventureStripMode.MARCH_VIGNETTE -> Triple(
+                        currentEncounter?.targetDisplayName ?: "Marching & Gathering!",
+                        KinhearthPalette.MossGreenDark.copy(alpha = 0.92f),
+                        KinhearthPalette.MossGreen,
                     )
                     AdventureStripMode.SYNCING_STEPS -> Triple(
                         "Syncing Steps...",
@@ -615,7 +591,7 @@ fun AdventureStripView(
                 }
             }
 
-            // 2. Campfire Stamina Bar & Couch Auto-March Controls
+            // 2. Campfire Stamina Bar & Arena Entry Controls
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -628,13 +604,13 @@ fun AdventureStripView(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "🔥 Campfire Stamina: ${staminaSnapshot.currentStamina} / ${staminaSnapshot.maxStamina}",
+                        text = "🔥 Stamina: ${staminaSnapshot.currentStamina} / ${staminaSnapshot.maxStamina}",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = KinhearthPalette.HearthAmber,
                     )
                     val regenHint = staminaSnapshot.secondsUntilNextPoint?.let { secs ->
-                        "+1 in ${CraftingCalculator.formatCountdown(secs)}"
+                        "+1 in ${CraftingCalculator.formatCountdown(secs)} • +1 / 75 stp"
                     } ?: "Full (Bed Lv.$cozyBedLevel)"
                     Text(
                         text = regenHint,
@@ -656,118 +632,54 @@ fun AdventureStripView(
                     trackColor = KinhearthPalette.CardElevated,
                 )
 
-                if (isAutoMarching) {
-                    Surface(
-                        color = KinhearthPalette.HearthAmberDark.copy(alpha = 0.65f),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth(),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Button(
+                        onClick = onOpenArena,
+                        enabled = !isBusy,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = KinhearthPalette.HearthAmber,
+                            contentColor = KinhearthPalette.DeepForestBg,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier.weight(1f),
                     ) {
+                        val readyText = if (staminaSnapshot.bountiesReady > 0) {
+                            "⚔️ Arena (${staminaSnapshot.bountiesReady} Ready)"
+                        } else {
+                            "⚔️ Enter Arena (25 🔥)"
+                        }
                         Text(
-                            text = "🥾 Marching ~$virtualStepsPerMin steps/min • Gathering, Combat, Boss Dmg & Mastery",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = KinhearthPalette.Parchment,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            text = readyText,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.ExtraBold,
                         )
                     }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Button(
-                            onClick = { showAutoMarchPicker = !showAutoMarchPicker },
-                            enabled = !isBusy,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = KinhearthPalette.HearthAmber,
-                                contentColor = KinhearthPalette.DeepForestBg,
-                            ),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                            modifier = Modifier.weight(1f),
+
+                    if (stewCount > 0L) {
+                        OutlinedButton(
+                            onClick = onConsumeStew,
+                            enabled = !isBusy && staminaSnapshot.currentStamina < staminaSnapshot.maxStamina,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         ) {
                             Text(
-                                text = if (showAutoMarchPicker) "Hide Auto-March" else "Start Auto-March",
+                                text = "🍲 Stew +50 ($stewCount)",
                                 style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.ExtraBold,
+                                fontWeight = FontWeight.Bold,
+                                color = KinhearthPalette.MossGreen,
                             )
-                        }
-
-                        if (stewCount > 0L) {
-                            OutlinedButton(
-                                onClick = onConsumeStew,
-                                enabled = !isBusy && staminaSnapshot.currentStamina < staminaSnapshot.maxStamina,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            ) {
-                                Text(
-                                    text = "🍲 Stew +50 ($stewCount)",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = KinhearthPalette.MossGreen,
-                                )
-                            }
-                        }
-                    }
-
-                    AnimatedVisibility(visible = showAutoMarchPicker) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            AutoMarchOption.entries.forEach { option ->
-                                val canAfford = staminaSnapshot.currentStamina >= option.staminaCost
-                                val estSteps = virtualStepsPerMin * option.durationMinutes
-                                OutlinedButton(
-                                    onClick = {
-                                        showAutoMarchPicker = false
-                                        onStartAutoMarch(option)
-                                    },
-                                    enabled = !isBusy && canAfford,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (canAfford) KinhearthPalette.HearthAmber else KinhearthPalette.CardElevated,
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(
-                                            text = "${option.durationMinutes}m (${option.staminaCost} Stam)",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (canAfford) KinhearthPalette.HearthAmber else KinhearthPalette.MutedSage,
-                                        )
-                                        Text(
-                                            text = "~$estSteps virtual steps",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = KinhearthPalette.MutedSage,
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
                 }
 
                 // Live Step-to-Action Stride Meter
                 val safeStepsPerAction = stepsPerAction.coerceAtLeast(10)
-                val liveMarchSteps = if (isAutoMarching && marchEndsAt != null) {
-                    CampfireStaminaEngine.computeAutoMarchSteps(
-                        lastSyncEpochMillis = player.lastStepSyncEpochMillis,
-                        autoMarchEndsAtEpochMillis = marchEndsAt,
-                        nowEpochMillis = nowEpochMillis,
-                        loadout = playerLoadout,
-                        activePartnerPet = activePartnerPet,
-                    ).virtualSteps
-                } else {
-                    0L
-                }
                 val livePartialSteps = (
                     (strideRemainderSteps.coerceAtLeast(0).toLong() +
-                        pendingDebugSteps.coerceAtLeast(0L) +
-                        liveMarchSteps.coerceAtLeast(0L)) % safeStepsPerAction.toLong()
+                        pendingDebugSteps.coerceAtLeast(0L)) % safeStepsPerAction.toLong()
                     ).toInt()
                 val nextPreview = remember(activeHex, encounterQueue.firstOrNull()?.id, encounterQueue.getOrNull(1)?.id, safeStepsPerAction) {
                     resolveNextActionPreview(

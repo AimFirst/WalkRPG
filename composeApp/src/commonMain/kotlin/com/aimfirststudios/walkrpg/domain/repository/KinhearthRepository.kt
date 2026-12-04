@@ -1,5 +1,6 @@
 package com.aimfirststudios.walkrpg.domain.repository
 
+import com.aimfirststudios.walkrpg.domain.engine.StaminaUpdateResult
 import com.aimfirststudios.walkrpg.domain.engine.StepResolutionResult
 import com.aimfirststudios.walkrpg.domain.model.AdventureSummary
 import com.aimfirststudios.walkrpg.domain.model.BossChestReward
@@ -34,6 +35,7 @@ import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.EquipmentSlot
 import com.kinhearth.domain.catalog.HomesteadFurnitureType
 import com.kinhearth.domain.catalog.PetRarity
+import com.kinhearth.domain.combat.ArenaSkirmishResolution
 import kotlinx.coroutines.flow.Flow
 
 data class KinhearthSnapshot(
@@ -95,7 +97,7 @@ interface KinhearthRepository {
         result: StepResolutionResult,
         resolvedHexCoordinate: HexCoordinate? = null,
         adventureSummary: AdventureSummary? = null,
-        clearAutoMarchEndsAt: Boolean = false,
+        staminaUpdate: StaminaUpdateResult? = null,
     )
 
     suspend fun updateActiveAdventureHex(
@@ -105,17 +107,19 @@ interface KinhearthRepository {
 
     suspend fun dismissAdventureSummary(playerId: String)
 
-    suspend fun startCouchAutoMarch(
-        playerId: String,
-        staminaCost: Int,
-        durationMinutes: Int,
-        maxStamina: Int,
-        cozyBedLevel: Int = 1,
-    ): Long
-
     suspend fun consumeTrailblazersStew(
         playerId: String,
         cozyBedLevel: Int = 1,
+    ): Int
+
+    suspend fun persistArenaSkirmish(
+        player: Player,
+        resolution: ArenaSkirmishResolution,
+        staminaCost: Int,
+        maxStamina: Int,
+        cozyBedLevel: Int,
+        currentPersonalInventory: InventoryMap,
+        updatedCombatSkill: PlayerSkill,
     ): Int
 
     suspend fun equipPartnerPet(tribeId: String, petId: String)

@@ -17,9 +17,9 @@ class WearSnapshotCodecTest {
             partnerPetName = "Bramble",
             partnerPetSpecies = "Mosskit",
             partnerPetStage = "Juvenile",
-            campfireStamina = 80,
-            maxCampfireStamina = 100,
-            isAutoMarching = true,
+            currentStamina = 80,
+            maxStamina = 100,
+            bountiesReady = 3,
             masteryStars = 2,
             overdriveRemaining = 1_250,
             updatedAtEpochMillis = 1_760_000_000_000L,
@@ -29,6 +29,7 @@ class WearSnapshotCodecTest {
         val decoded = WearSnapshotCodec.decode(encoded)
 
         assertEquals(original, decoded)
+        assertEquals(3, decoded?.bountiesReady)
         assertTrue(original.hasActiveOverdrive)
         assertEquals(2, original.clampedMasteryStars)
         assertEquals("★★☆", original.masteryStarTrack)

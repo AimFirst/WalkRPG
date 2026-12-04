@@ -56,12 +56,6 @@ class WearMainActivity : ComponentActivity() {
 
             KinhearthWearCompanionScreen(
                 snapshot = snapshot,
-                onTriggerAutoMarch = {
-                    val delivered = WatchPhoneMessenger.triggerAutoMarch(applicationContext)
-                    TileService.getUpdater(applicationContext)
-                        .requestUpdate(KinhearthTileService::class.java)
-                    delivered
-                },
                 onSyncSteps = {
                     val delivered = WatchPhoneMessenger.requestPhoneSync(applicationContext)
                     TileService.getUpdater(applicationContext)
@@ -79,7 +73,6 @@ class WearMainActivity : ComponentActivity() {
 @Composable
 private fun KinhearthWearCompanionScreen(
     snapshot: WearStateSnapshot,
-    onTriggerAutoMarch: suspend () -> Boolean,
     onSyncSteps: suspend () -> Boolean,
     onOpenPhoneApp: suspend () -> Boolean,
 ) {
@@ -171,9 +164,14 @@ private fun KinhearthWearCompanionScreen(
                                     color = parchment,
                                 )
                                 Text(
-                                    text = "${snapshot.partnerPetStage} • ${WearTileFormatter.formatStaminaLine(snapshot)}",
+                                    text = "${snapshot.partnerPetStage} • ${WearTileFormatter.formatBountiesLine(snapshot)}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = mossGreen,
+                                )
+                                Text(
+                                    text = WearTileFormatter.formatStaminaLine(snapshot),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = mutedSage,
                                 )
                                 if (snapshot.hasActiveOverdrive) {
                                     Text(
@@ -189,48 +187,7 @@ private fun KinhearthWearCompanionScreen(
                     item {
                         Button(
                             onClick = {
-                                if (isSending || snapshot.isAutoMarching) return@Button
-                                isSending = true
-                                coroutineScope.launch {
-                                    val delivered = onTriggerAutoMarch()
-                                    feedbackMessage = if (delivered) {
-                                        "Auto-March requested on phone!"
-                                    } else {
-                                        "Connect phone to start Auto-March"
-                                    }
-                                    isSending = false
-                                }
-                            },
-                            enabled = !isSending && !snapshot.isAutoMarching,
-                            colors = if (snapshot.isAutoMarching) {
-                                ButtonDefaults.buttonColors(
-                                    containerColor = mossGreen,
-                                    contentColor = deepHearth,
-                                )
-                            } else {
-                                ButtonDefaults.buttonColors(
-                                    containerColor = hearthAmber,
-                                    contentColor = deepHearth,
-                                )
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = {
-                                Text(
-                                    text = when {
-                                        snapshot.isAutoMarching -> "Auto-Marching"
-                                        isSending -> "Sending..."
-                                        else -> "Start Auto-March"
-                                    },
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            },
-                        )
-                    }
-
-                    item {
-                        FilledTonalButton(
-                            onClick = {
-                                if (isSending) return@FilledTonalButton
+                                if (isSending) return@Button
                                 isSending = true
                                 coroutineScope.launch {
                                     val delivered = onSyncSteps()
@@ -243,9 +200,16 @@ private fun KinhearthWearCompanionScreen(
                                 }
                             },
                             enabled = !isSending,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = hearthAmber,
+                                contentColor = deepHearth,
+                            ),
                             modifier = Modifier.fillMaxWidth(),
                             label = {
-                                Text(text = "Sync Steps")
+                                Text(
+                                    text = if (isSending) "Syncing..." else "Sync Steps",
+                                    fontWeight = FontWeight.Bold,
+                                )
                             },
                         )
                     }

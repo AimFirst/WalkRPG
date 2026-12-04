@@ -101,18 +101,15 @@ class AdventureEncounterTest {
                 val harvestEncounters = result.encounters.filter { it.kind == EncounterKind.HARVEST }
                 val combatEncounters = result.encounters.filter { it.kind == EncounterKind.COMBAT }
                 assertEquals(result.actionsResolved, harvestEncounters.size)
-                assertEquals(result.combatEncounters, combatEncounters.size)
-                assertEquals(result.monstersDefeated, combatEncounters.count { it.xpGained > 0 })
-
-                if (biome == HexBiome.CITADEL) {
-                    assertTrue(combatEncounters.isEmpty(), "Citadel safe haven must emit 0 combat encounters")
-                }
+                assertEquals(0, combatEncounters.size, "Step sync must emit zero combat encounters in $biome T$tier")
+                assertEquals(0, result.combatEncounters)
+                assertEquals(0, result.monstersDefeated)
             }
         }
     }
 
     @Test
-    fun harvestStrictlyUsesMatchingResourceNodesAndCombatStrictlyUsesBiomeEnemies() {
+    fun harvestStrictlyUsesMatchingResourceNodesWithZeroStepCombat() {
         val batchId = "strict-batch-99"
         for (biome in HexBiome.wildBiomes) {
             val resolver = StepResolver(random = Random(777 + biome.ordinal))
@@ -133,55 +130,28 @@ class AdventureEncounterTest {
             val ids = result.encounters.map { it.id }
             assertEquals(ids.size, ids.toSet().size, "Encounter IDs must be unique within a batch")
             assertTrue(ids.all { it.startsWith("$batchId-") })
-
-            val biomeEnemyKeys = EnemyCatalog.monstersForBiome(biome).map { it.sprite.resourceKey }.toSet()
-            assertTrue(biomeEnemyKeys.isNotEmpty())
+            assertTrue(result.encounters.all { it.kind == EncounterKind.HARVEST })
 
             result.encounters.forEach { encounter ->
-                when (encounter.kind) {
-                    EncounterKind.HARVEST -> {
-                        assertTrue(encounter.targetSpriteKey.startsWith("node_"))
-                        val node = assertNotNull(
-                            ResourceNodeCatalog.bySpriteKey(encounter.targetSpriteKey),
-                            "HARVEST must reference ResourceNodeCatalog, got ${encounter.targetSpriteKey}",
-                        )
-                        assertNull(
-                            EnemyCatalog.bySpriteKey(encounter.targetSpriteKey),
-                            "HARVEST must never reference EnemyCatalog",
-                        )
-                        assertEquals(node.primaryItem.dbKey, encounter.lootItemKey)
-                        assertTrue(encounter.lootQuantity > 0)
-                        assertEquals(0, encounter.damageDealt)
-                        val expectedSkill = when (node.primaryItem) {
-                            ItemKey.OAK_WOOD -> SkillType.WOODCUTTING.dbKey
-                            ItemKey.RIVER_STONE -> SkillType.MINING.dbKey
-                            ItemKey.SUNBERRY -> SkillType.HERBALISM.dbKey
-                            ItemKey.SCOUTING_POINTS -> SkillType.WOODCUTTING.dbKey
-                        }
-                        assertEquals(expectedSkill, encounter.skillKey)
-                    }
-
-                    EncounterKind.COMBAT -> {
-                        assertTrue(encounter.targetSpriteKey.startsWith("enemy_"))
-                        assertTrue(
-                            encounter.targetSpriteKey in biomeEnemyKeys,
-                            "COMBAT target ${encounter.targetSpriteKey} must belong to $biome",
-                        )
-                        assertNull(
-                            ResourceNodeCatalog.bySpriteKey(encounter.targetSpriteKey),
-                            "COMBAT must never reference ResourceNodeCatalog",
-                        )
-                        assertEquals(SkillType.COMBAT.dbKey, encounter.skillKey)
-                        assertTrue(encounter.damageDealt > 0)
-                        if (encounter.xpGained > 0) {
-                            assertNotNull(encounter.lootItemKey)
-                            assertTrue(encounter.lootQuantity > 0)
-                        } else {
-                            assertNull(encounter.lootItemKey)
-                            assertEquals(0, encounter.lootQuantity)
-                        }
-                    }
+                assertTrue(encounter.targetSpriteKey.startsWith("node_"))
+                val node = assertNotNull(
+                    ResourceNodeCatalog.bySpriteKey(encounter.targetSpriteKey),
+                    "HARVEST must reference ResourceNodeCatalog, got ${encounter.targetSpriteKey}",
+                )
+                assertNull(
+                    EnemyCatalog.bySpriteKey(encounter.targetSpriteKey),
+                    "HARVEST must never reference EnemyCatalog",
+                )
+                assertEquals(node.primaryItem.dbKey, encounter.lootItemKey)
+                assertTrue(encounter.lootQuantity > 0)
+                assertEquals(0, encounter.damageDealt)
+                val expectedSkill = when (node.primaryItem) {
+                    ItemKey.OAK_WOOD -> SkillType.WOODCUTTING.dbKey
+                    ItemKey.RIVER_STONE -> SkillType.MINING.dbKey
+                    ItemKey.SUNBERRY -> SkillType.HERBALISM.dbKey
+                    ItemKey.SCOUTING_POINTS -> SkillType.WOODCUTTING.dbKey
                 }
+                assertEquals(expectedSkill, encounter.skillKey)
             }
         }
     }

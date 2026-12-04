@@ -1,5 +1,6 @@
 package com.aimfirststudios.walkrpg.domain.model
 
+import com.kinhearth.domain.catalog.ArenaRewardCatalog
 import com.kinhearth.domain.catalog.ConsumableCatalog
 import com.kinhearth.domain.catalog.EquipmentCatalog
 import com.kinhearth.ui.sprites.SpriteSpec
@@ -62,16 +63,6 @@ object ItemDisplayResolver {
             )
         }
 
-        ConsumableCatalog.potionById(itemKey)?.let { potion ->
-            return ItemDisplayInfo(
-                itemKey = itemKey,
-                displayName = potion.displayName,
-                categoryLabel = "Combat Potion",
-                icon = "🧪",
-                sprite = potion.sprite,
-            )
-        }
-
         ConsumableCatalog.staminaConsumableById(itemKey)?.let { meal ->
             return ItemDisplayInfo(
                 itemKey = itemKey,
@@ -79,6 +70,16 @@ object ItemDisplayResolver {
                 categoryLabel = "Campfire Meal",
                 icon = "🍲",
                 sprite = meal.sprite,
+            )
+        }
+
+        ArenaRewardCatalog.byId(itemKey)?.let { reward ->
+            return ItemDisplayInfo(
+                itemKey = itemKey,
+                displayName = reward.displayName,
+                categoryLabel = reward.categoryLabel,
+                icon = reward.icon,
+                sprite = reward.sprite,
             )
         }
 

@@ -8,9 +8,6 @@ enum class AdventureSource(val label: String) {
     @SerialName("auto_sync")
     AUTO_SYNC("Walking Sync"),
 
-    @SerialName("auto_march")
-    AUTO_MARCH("Couch Auto-March"),
-
     @SerialName("debug")
     DEBUG("Desk Simulation"),
 }
@@ -200,21 +197,4 @@ object AdventureSummaryAggregator {
             worldBossDefeated = existing.worldBossDefeated || next.worldBossDefeated,
         )
     }
-}
-
-enum class AutoMarchOption(
-    val durationMinutes: Int,
-    val staminaCost: Int,
-    val label: String,
-) {
-    SHORT_15M(
-        durationMinutes = 15,
-        staminaCost = 40,
-        label = "15m Auto-March",
-    ),
-    LONG_30M(
-        durationMinutes = 30,
-        staminaCost = 80,
-        label = "30m Auto-March",
-    ),
 }

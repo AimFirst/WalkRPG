@@ -130,7 +130,7 @@ fun TribeMailboxBottomSheet(
                         color = KinhearthPalette.HearthAmber,
                     )
                     Text(
-                        text = "Claim wrapped gear, potions, treats, or materials sent by your Tribe.",
+                        text = "Claim wrapped gear, treats, or materials sent by your Tribe.",
                         style = MaterialTheme.typography.bodySmall,
                         color = KinhearthPalette.MutedSage,
                     )
@@ -153,7 +153,7 @@ fun TribeMailboxBottomSheet(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "No incoming parcels right now. Wrap a spare weapon, potion, or bundle of timber for a Tribe mate!",
+                        text = "No incoming parcels right now. Wrap a spare weapon, treat, or bundle of timber for a Tribe mate!",
                         style = MaterialTheme.typography.bodySmall,
                         color = KinhearthPalette.MutedSage,
                         modifier = Modifier.padding(14.dp),

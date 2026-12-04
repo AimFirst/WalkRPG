@@ -5,6 +5,7 @@ import com.aimfirststudios.walkrpg.domain.model.HexCoordinate
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.kinhearth.domain.catalog.CraftingStation
 import com.kinhearth.domain.catalog.RecipeCategory
+import com.kinhearth.domain.combat.ArenaMode
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -63,6 +64,13 @@ sealed interface GameEvent {
     data class PetsFused(
         val resultSpecies: String,
         val isNewCodexDiscovery: Boolean,
+    ) : GameEvent
+
+    data class ArenaSkirmishCompleted(
+        val mode: ArenaMode,
+        val victory: Boolean,
+        val wardenDefeated: Boolean = false,
+        val damageDealt: Long = 0L,
     ) : GameEvent
 }
 

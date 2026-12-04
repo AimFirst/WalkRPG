@@ -501,7 +501,6 @@ private fun HexInspectorPanel(
                 selectedExplored != null -> {
                     val isHere = selectedExplored.coordinate == activeAdventureCoord
                     val lootMult = WorldMapGenerator.tierLootMultiplier(selectedExplored.tier)
-                    val monsterPower = WorldMapGenerator.scaledMonsterPower(selectedExplored.biome, selectedExplored.tier)
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -516,7 +515,7 @@ private fun HexInspectorPanel(
                                 color = KinhearthPalette.Parchment,
                             )
                             Text(
-                                text = "Coords ${selectedExplored.coordinate.label()} • ${selectedExplored.biome.encounterSummary}",
+                                text = "Coords ${selectedExplored.coordinate.label()} • Tier ${selectedExplored.tier} Biome",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = KinhearthPalette.MutedSage,
                             )
@@ -549,7 +548,7 @@ private fun HexInspectorPanel(
                         val stars = selectedExplored.effectiveMasteryStars
                         val nextTarget = HexMasteryRules.nextStarThreshold(stars)
                         Text(
-                            text = "Loot x${formatOneDecimal(lootMult)} • Foe Power $monsterPower • Favored Pet: ${favored?.icon ?: ""} ${favored?.displayName ?: "Any"}$expTag",
+                            text = "Loot x${formatOneDecimal(lootMult)} • Favored Pet: ${favored?.icon ?: ""} ${favored?.displayName ?: "Any"}$expTag",
                             style = MaterialTheme.typography.labelSmall,
                             color = KinhearthPalette.MossGreen,
                         )

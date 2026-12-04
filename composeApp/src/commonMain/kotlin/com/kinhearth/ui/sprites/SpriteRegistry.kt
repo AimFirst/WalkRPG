@@ -66,16 +66,19 @@ import com.kinhearth.generated.resources.item_beastcaller_bell
 import com.kinhearth.generated.resources.item_ember_spice_biscuit
 import com.kinhearth.generated.resources.item_flint_dagger
 import com.kinhearth.generated.resources.item_frostmint_wafer
-import com.kinhearth.generated.resources.item_greater_elixir
-import com.kinhearth.generated.resources.item_healing_draught
 import com.kinhearth.generated.resources.item_hearthstone_charm
+import com.kinhearth.generated.resources.item_hunter_renown
 import com.kinhearth.generated.resources.item_ironshod_greaves
+import com.kinhearth.generated.resources.item_monster_trophy_t1
+import com.kinhearth.generated.resources.item_monster_trophy_t2
+import com.kinhearth.generated.resources.item_monster_trophy_t3
 import com.kinhearth.generated.resources.item_oak_club
 import com.kinhearth.generated.resources.item_oak_wood
 import com.kinhearth.generated.resources.item_packweaver_cloak
 import com.kinhearth.generated.resources.item_river_stone
 import com.kinhearth.generated.resources.item_scouting_points
 import com.kinhearth.generated.resources.item_starlight_honey_drop
+import com.kinhearth.generated.resources.item_starlight_shard
 import com.kinhearth.generated.resources.item_stoneguard_plate
 import com.kinhearth.generated.resources.item_sunberry
 import com.kinhearth.generated.resources.item_sunberry_tart
@@ -252,16 +255,19 @@ object SpriteRegistry {
         "item_ember_spice_biscuit" to Res.drawable.item_ember_spice_biscuit,
         "item_flint_dagger" to Res.drawable.item_flint_dagger,
         "item_frostmint_wafer" to Res.drawable.item_frostmint_wafer,
-        "item_greater_elixir" to Res.drawable.item_greater_elixir,
-        "item_healing_draught" to Res.drawable.item_healing_draught,
         "item_hearthstone_charm" to Res.drawable.item_hearthstone_charm,
+        "item_hunter_renown" to Res.drawable.item_hunter_renown,
         "item_ironshod_greaves" to Res.drawable.item_ironshod_greaves,
+        "item_monster_trophy_t1" to Res.drawable.item_monster_trophy_t1,
+        "item_monster_trophy_t2" to Res.drawable.item_monster_trophy_t2,
+        "item_monster_trophy_t3" to Res.drawable.item_monster_trophy_t3,
         "item_oak_club" to Res.drawable.item_oak_club,
         "item_oak_wood" to Res.drawable.item_oak_wood,
         "item_packweaver_cloak" to Res.drawable.item_packweaver_cloak,
         "item_river_stone" to Res.drawable.item_river_stone,
         "item_scouting_points" to Res.drawable.item_scouting_points,
         "item_starlight_honey_drop" to Res.drawable.item_starlight_honey_drop,
+        "item_starlight_shard" to Res.drawable.item_starlight_shard,
         "item_stoneguard_plate" to Res.drawable.item_stoneguard_plate,
         "item_sunberry" to Res.drawable.item_sunberry,
         "item_sunberry_tart" to Res.drawable.item_sunberry_tart,

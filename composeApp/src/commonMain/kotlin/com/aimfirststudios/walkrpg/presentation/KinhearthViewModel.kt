@@ -7,7 +7,6 @@ import com.aimfirststudios.walkrpg.data.local.InMemorySandboxBackend
 import com.aimfirststudios.walkrpg.data.supabase.SupabaseAuthRepository
 import com.aimfirststudios.walkrpg.data.supabase.SupabaseClientFactory
 import com.aimfirststudios.walkrpg.data.supabase.SupabaseKinhearthRepository
-import com.aimfirststudios.walkrpg.domain.engine.CampfireStaminaEngine
 import com.aimfirststudios.walkrpg.domain.engine.ExpeditionResolver
 import com.aimfirststudios.walkrpg.domain.engine.GameEvent
 import com.aimfirststudios.walkrpg.domain.engine.GameEventBus
@@ -17,12 +16,11 @@ import com.aimfirststudios.walkrpg.domain.engine.PetActiveModifiers
 import com.aimfirststudios.walkrpg.domain.engine.PetProgression
 import com.aimfirststudios.walkrpg.domain.engine.PlayerStatsCalculator
 import com.aimfirststudios.walkrpg.domain.engine.ProgressionTracker
+import com.aimfirststudios.walkrpg.domain.engine.StaminaCalculator
 import com.aimfirststudios.walkrpg.domain.engine.StepResolutionResult
 import com.aimfirststudios.walkrpg.domain.engine.StepResolver
 import com.aimfirststudios.walkrpg.domain.model.AdventureSource
 import com.aimfirststudios.walkrpg.domain.model.AdventureSummary
-import com.aimfirststudios.walkrpg.domain.model.AdventureSummaryAggregator
-import com.aimfirststudios.walkrpg.domain.model.AutoMarchOption
 import com.aimfirststudios.walkrpg.domain.model.CombatGambit
 import com.aimfirststudios.walkrpg.domain.model.ExpeditionDuration
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
@@ -59,6 +57,8 @@ import com.aimfirststudios.walkrpg.domain.wear.WearSyncBridge
 import com.aimfirststudios.walkrpg.wear.contract.WearStateSnapshot
 import com.kinhearth.domain.adventure.AdventureEncounter
 import com.kinhearth.domain.adventure.AdventureEncounterQueue
+import com.kinhearth.domain.catalog.ArenaCatalog
+import com.kinhearth.domain.catalog.ArenaProgressRules
 import com.kinhearth.domain.catalog.BuildingCatalog
 import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.ConsumableCatalog
@@ -77,6 +77,9 @@ import com.kinhearth.domain.catalog.PetTreatItem
 import com.kinhearth.domain.catalog.RecipeCatalog
 import com.kinhearth.domain.catalog.SkillType
 import com.kinhearth.domain.catalog.WorldBossCatalog
+import com.kinhearth.domain.combat.ArenaCombatResolver
+import com.kinhearth.domain.combat.ArenaMode
+import com.kinhearth.domain.combat.SkirmishOutcome
 import kotlin.math.max
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
@@ -158,7 +161,7 @@ class KinhearthViewModel(
     private var walkReportSequence: Long = 0L
     private var encounterBatchSequence: Long = 0L
     private var autoSyncRequestedThisSession: Boolean = false
-    private var inSessionAutoMarchAccumulator: AdventureSummary? = null
+    private var skirmishSeedSequence: Long = 0L
     private val acknowledgedSummaryIds: MutableSet<String> = mutableSetOf()
     private val syncMutex = Mutex()
 
@@ -194,10 +197,6 @@ class KinhearthViewModel(
                         syncAdventureProgress(source = AdventureSource.AUTO_SYNC, silentWhenEmpty = true)
                         publishWearSnapshot()
                     }
-                    WearCommand.TriggerAutoMarch -> {
-                        startAutoMarch(AutoMarchOption.SHORT_15M)
-                        publishWearSnapshot()
-                    }
                 }
             }
         }
@@ -219,7 +218,6 @@ class KinhearthViewModel(
         autoSyncLoopJob?.cancel()
         autoSyncLoopJob = null
         autoSyncRequestedThisSession = false
-        inSessionAutoMarchAccumulator = null
     }
 
     private fun observeDebugSteps() {
@@ -595,58 +593,6 @@ class KinhearthViewModel(
         }
     }
 
-    @OptIn(ExperimentalTime::class)
-    fun startAutoMarch(option: AutoMarchOption) {
-        val state = _uiState.value
-        val player = state.player ?: return
-        val tribe = state.activeTribe ?: return
-        val bedLevel = state.cozyBedLevel
-        val nowMillis = Clock.System.now().toEpochMilliseconds()
-        val staminaSnapshot = CampfireStaminaEngine.computeCurrentStamina(
-            storedStamina = player.campfireStamina,
-            staminaUpdatedAtEpochMillis = player.staminaUpdatedAtEpochMillis,
-            nowEpochMillis = nowMillis,
-            cozyBedLevel = bedLevel,
-        )
-        if (player.autoMarchEndsAtEpochMillis != null && player.autoMarchEndsAtEpochMillis > nowMillis) {
-            _uiState.update {
-                it.copy(errorMessage = "An Auto-March is already underway!")
-            }
-            return
-        }
-        if (staminaSnapshot.currentStamina < option.staminaCost) {
-            _uiState.update {
-                it.copy(
-                    errorMessage = "Need ${option.staminaCost} Campfire Stamina to start a ${option.label} (have ${staminaSnapshot.currentStamina}). Brew Trailblazer's Stew or rest by the fire!",
-                )
-            }
-            return
-        }
-
-        runGuarded {
-            // Flush any pending real/auto-march steps before resetting last_step_sync_at baseline
-            syncAdventureProgress(source = AdventureSource.AUTO_SYNC, silentWhenEmpty = true)
-            inSessionAutoMarchAccumulator = null
-            activeGameRepository.startCouchAutoMarch(
-                playerId = player.id,
-                staminaCost = option.staminaCost,
-                durationMinutes = option.durationMinutes,
-                maxStamina = staminaSnapshot.maxStamina,
-                cozyBedLevel = bedLevel,
-            )
-            refreshSnapshot(preferredTribeId = tribe.id)
-            val pace = CampfireStaminaEngine.virtualStepsPerMinute(
-                loadout = state.playerLoadout,
-                activePartnerPet = state.activePartnerPet,
-            )
-            _uiState.update {
-                it.copy(
-                    statusMessage = "Started ${option.label} (~$pace virtual steps/min) in ${state.activeAdventureHex?.displayTitle ?: "Whispering Woods"}!",
-                )
-            }
-        }
-    }
-
     fun consumeTrailblazersStew() {
         val state = _uiState.value
         val player = state.player ?: return
@@ -670,6 +616,168 @@ class KinhearthViewModel(
             _uiState.update {
                 it.copy(statusMessage = "Enjoyed Trailblazer's Stew! Campfire Stamina restored to $newStamina.")
             }
+        }
+    }
+
+    @OptIn(ExperimentalTime::class)
+    fun startBountySkirmish(contractId: String, selectedLevel: Int) {
+        val state = _uiState.value
+        val player = state.player ?: return
+        val tribe = state.activeTribe ?: return
+        val contract = ArenaCatalog.bountyById(contractId) ?: return
+
+        if (!ArenaProgressRules.canChallengeBountyLevel(player.arenaProgress, contractId, selectedLevel)) {
+            _uiState.update {
+                it.copy(errorMessage = "Defeat Lv. ${player.arenaProgress.maxUnlockedLevelFor(contractId)} first to unlock Lv. $selectedLevel.")
+            }
+            return
+        }
+
+        val nowMillis = Clock.System.now().toEpochMilliseconds()
+        val staminaSnap = StaminaCalculator.computeCurrentStamina(
+            storedStamina = player.campfireStamina,
+            staminaUpdatedAtEpochMillis = player.staminaUpdatedAtEpochMillis,
+            nowEpochMillis = nowMillis,
+            cozyBedLevel = state.cozyBedLevel,
+            stepRemainder = player.staminaStepRemainder,
+        )
+        if (staminaSnap.currentStamina < StaminaCalculator.SKIRMISH_STAMINA_COST) {
+            _uiState.update {
+                it.copy(
+                    errorMessage = "Need ${StaminaCalculator.SKIRMISH_STAMINA_COST} Stamina to enter a Bounty Skirmish (have ${staminaSnap.currentStamina}). Walk steps or wait for campfire regen!",
+                )
+            }
+            return
+        }
+
+        runGuarded {
+            skirmishSeedSequence += 1L
+            val resolution = ArenaCombatResolver.resolveBounty(
+                contract = contract,
+                selectedLevel = selectedLevel,
+                player = player,
+                playerSkills = state.playerSkills,
+                playerLoadout = state.playerLoadout,
+                tribeBuildings = state.tribeBuildings,
+                unlockedAchievements = state.unlockedAchievements,
+                activePartnerPet = state.activePartnerPet,
+                seed = nowMillis xor skirmishSeedSequence,
+            )
+            persistAndSurfaceSkirmish(
+                state = state,
+                tribeId = tribe.id,
+                staminaMax = staminaSnap.maxStamina,
+                resolution = resolution,
+            )
+        }
+    }
+
+    @OptIn(ExperimentalTime::class)
+    fun startApexWardenSkirmish(wardenKey: String) {
+        val state = _uiState.value
+        val player = state.player ?: return
+        val tribe = state.activeTribe ?: return
+        val warden = ArenaCatalog.wardenByKey(wardenKey) ?: return
+
+        if (!ArenaProgressRules.isWardenUnlocked(warden.tier, state.exploredHexes)) {
+            _uiState.update {
+                it.copy(errorMessage = "Achieve 3★ Mastery on any Tier ${warden.tier} hex to unlock ${warden.displayName}!")
+            }
+            return
+        }
+
+        val nowMillis = Clock.System.now().toEpochMilliseconds()
+        val staminaSnap = StaminaCalculator.computeCurrentStamina(
+            storedStamina = player.campfireStamina,
+            staminaUpdatedAtEpochMillis = player.staminaUpdatedAtEpochMillis,
+            nowEpochMillis = nowMillis,
+            cozyBedLevel = state.cozyBedLevel,
+            stepRemainder = player.staminaStepRemainder,
+        )
+        if (staminaSnap.currentStamina < StaminaCalculator.SKIRMISH_STAMINA_COST) {
+            _uiState.update {
+                it.copy(
+                    errorMessage = "Need ${StaminaCalculator.SKIRMISH_STAMINA_COST} Stamina to challenge ${warden.displayName} (have ${staminaSnap.currentStamina}).",
+                )
+            }
+            return
+        }
+
+        runGuarded {
+            skirmishSeedSequence += 1L
+            val resolution = ArenaCombatResolver.resolveApexWarden(
+                warden = warden,
+                player = player,
+                playerSkills = state.playerSkills,
+                playerLoadout = state.playerLoadout,
+                tribeBuildings = state.tribeBuildings,
+                unlockedAchievements = state.unlockedAchievements,
+                activePartnerPet = state.activePartnerPet,
+                seed = nowMillis xor skirmishSeedSequence,
+            )
+            persistAndSurfaceSkirmish(
+                state = state,
+                tribeId = tribe.id,
+                staminaMax = staminaSnap.maxStamina,
+                resolution = resolution,
+            )
+        }
+    }
+
+    fun dismissActiveSkirmish() {
+        _uiState.update { it.copy(activeSkirmish = null) }
+    }
+
+    private suspend fun persistAndSurfaceSkirmish(
+        state: KinhearthUiState,
+        tribeId: String,
+        staminaMax: Int,
+        resolution: com.kinhearth.domain.combat.ArenaSkirmishResolution,
+    ) {
+        val player = state.player ?: return
+        val updatedCombatSkill = state.playerSkills
+            .withAddedXp(player.id, SkillType.COMBAT, resolution.combatSkillXpGained)
+            .skillOf(player.id, SkillType.COMBAT)
+
+        activeGameRepository.persistArenaSkirmish(
+            player = player,
+            resolution = resolution,
+            staminaCost = resolution.staminaSpent,
+            maxStamina = staminaMax,
+            cozyBedLevel = state.cozyBedLevel,
+            currentPersonalInventory = state.personalInventory,
+            updatedCombatSkill = updatedCombatSkill,
+        )
+
+        val isWin = resolution.outcome == SkirmishOutcome.VICTORY
+        val progressionNotice = recordGameEvents(
+            listOf(
+                GameEvent.ArenaSkirmishCompleted(
+                    mode = resolution.mode,
+                    victory = isWin,
+                    wardenDefeated = resolution.mode == ArenaMode.APEX_WARDEN && isWin,
+                    damageDealt = resolution.totalDamageDealt.toLong(),
+                )
+            )
+        )
+        refreshSnapshot(preferredTribeId = tribeId)
+
+        val headline = when {
+            resolution.mode == ArenaMode.APEX_WARDEN && isWin ->
+                "Defeated ${resolution.targetTitle}! Opened Warden Chest (Respawned at Lv. ${resolution.wardenRespawnedAtLevel})!"
+            resolution.mode == ArenaMode.APEX_WARDEN ->
+                "Dealt ${resolution.totalDamageDealt} dmg to ${resolution.targetTitle} (${resolution.enemyRemainingHp}/${resolution.enemyMaxHp} HP left)!"
+            isWin ->
+                "Bounty Victory vs ${resolution.targetTitle}!"
+            else ->
+                "Defeated by ${resolution.targetTitle}. Upgrade gear or match elements and retry!"
+        } + progressionNotice
+
+        _uiState.update {
+            it.copy(
+                activeSkirmish = resolution,
+                statusMessage = headline,
+            )
         }
     }
 
@@ -739,46 +847,27 @@ class KinhearthViewModel(
                     achievementBonuses = state.achievementBonuses,
                     homesteadPerks = state.homesteadPerks,
                 )
-                val petMods = PetActiveModifiers.from(state.activePartnerPet, targetHex.biome)
-                val effectiveStepsPerAction = max(
-                    10,
-                    stats.stepsPerAction - petMods.spiritStepsReduction - petMods.traitEffects.stepsPerActionReduction,
-                )
+                val stepDelta = physicalSteps
 
-                val marchEndsAt = player.autoMarchEndsAtEpochMillis
-                val marchBatch = if (marchEndsAt != null) {
-                    CampfireStaminaEngine.computeAutoMarchSteps(
-                        lastSyncEpochMillis = player.lastStepSyncEpochMillis,
-                        autoMarchEndsAtEpochMillis = marchEndsAt,
-                        nowEpochMillis = nowMillis,
-                        loadout = state.playerLoadout,
-                        activePartnerPet = state.activePartnerPet,
-                    )
-                } else {
-                    null
-                }
-
-                val autoMarchCompleted = marchBatch?.isCompleted == true
-                val autoMarchSteps = when {
-                    marchBatch == null -> 0L
-                    marchBatch.isCompleted -> marchBatch.virtualSteps
-                    marchBatch.virtualSteps >= effectiveStepsPerAction.toLong() -> marchBatch.virtualSteps
-                    physicalSteps > 0L && marchBatch.virtualSteps > 0L -> marchBatch.virtualSteps
-                    else -> 0L
-                }
-                val clearAutoMarch = autoMarchCompleted
-                val stepDelta = physicalSteps + autoMarchSteps
-
-                if (stepDelta <= 0L && workoutMinutes <= 0 && !autoMarchCompleted) {
+                if (stepDelta <= 0L && workoutMinutes <= 0) {
                     if (!silentWhenEmpty) {
                         _uiState.update {
                             it.copy(
-                                statusMessage = "No new steps or workouts since your last sync. Take a walk or start a Couch Auto-March!",
+                                statusMessage = "No new steps or workouts since your last sync. Take a walk to gather resources and recharge Stamina!",
                             )
                         }
                     }
                     return@withLock
                 }
+
+                val staminaUpdate = StaminaCalculator.applyStepSync(
+                    storedStamina = player.campfireStamina,
+                    staminaUpdatedAtEpochMillis = player.staminaUpdatedAtEpochMillis,
+                    nowEpochMillis = nowMillis,
+                    stepsSynced = stepDelta,
+                    cozyBedLevel = state.cozyBedLevel,
+                    stepRemainder = player.staminaStepRemainder,
+                )
 
                 encounterBatchSequence += 1L
                 val resolution = stepResolver.resolve(
@@ -861,11 +950,10 @@ class KinhearthViewModel(
                     stepDelta = stepDelta,
                 )
 
-                val effectiveSource = when {
-                    source == AdventureSource.DEBUG -> AdventureSource.DEBUG
-                    autoMarchSteps > 0L && physicalSteps == 0L -> AdventureSource.AUTO_MARCH
-                    autoMarchCompleted -> AdventureSource.AUTO_MARCH
-                    else -> source
+                val effectiveSource = if (source == AdventureSource.DEBUG) {
+                    AdventureSource.DEBUG
+                } else {
+                    source
                 }
 
                 val incubatorHatchedPets = incubatorUpdates
@@ -896,27 +984,12 @@ class KinhearthViewModel(
                 )
 
                 val isLargeBatch = AdventureEncounterQueue.isLargeBatch(resolution.encounters)
-                val summaryToPersist: AdventureSummary? = when {
-                    marchEndsAt != null && !autoMarchCompleted -> {
-                        if (tickSummary.stepsWalked > 0) {
-                            inSessionAutoMarchAccumulator = AdventureSummaryAggregator.merge(
-                                existing = inSessionAutoMarchAccumulator,
-                                next = tickSummary,
-                            )
-                        }
-                        if (physicalSteps >= LOOT_SCROLL_MIN_STEPS || isLargeBatch) tickSummary else null
+                val summaryToPersist: AdventureSummary? =
+                    if (tickSummary.stepsWalked >= LOOT_SCROLL_MIN_STEPS.toInt() || isLargeBatch) {
+                        tickSummary
+                    } else {
+                        null
                     }
-                    autoMarchCompleted -> {
-                        val merged = AdventureSummaryAggregator.merge(
-                            existing = inSessionAutoMarchAccumulator,
-                            next = tickSummary,
-                        )
-                        inSessionAutoMarchAccumulator = null
-                        merged.takeIf { it.stepsWalked > 0 || it.xpGained > 0L }
-                    }
-                    tickSummary.stepsWalked >= LOOT_SCROLL_MIN_STEPS.toInt() || isLargeBatch -> tickSummary
-                    else -> null
-                }
 
                 try {
                     activeGameRepository.persistStepResolution(
@@ -928,7 +1001,7 @@ class KinhearthViewModel(
                         result = resolution,
                         resolvedHexCoordinate = targetHex.coordinate.takeIf { !targetHex.isCitadel },
                         adventureSummary = summaryToPersist,
-                        clearAutoMarchEndsAt = clearAutoMarch,
+                        staminaUpdate = staminaUpdate,
                     )
                 } catch (e: Throwable) {
                     if (pendingDebugBefore > 0L) {
@@ -1021,27 +1094,36 @@ class KinhearthViewModel(
                 val statusHeadline = when {
                     bossDefeatedNow && bossBefore != null ->
                         "Victory! Dealt $bossDamageDealt dmg and defeated ${bossBefore.bossName}! Claim your Boss Chest!"
-                    autoMarchCompleted ->
-                        "Couch Auto-March complete in ${targetHex.displayTitle} (${resolution.stepsProcessed} virtual steps)!"
                     resolution.masteryStarsGained > 0 ->
                         "${targetHex.displayTitle} reached ${resolution.hexMasteryStarsAfter}★ Mastery! (${HexMasteryRules.perkSummary(resolution.hexMasteryStarsAfter)})"
                     resolution.stepsProcessed > 0L && workoutMinutes > 0 ->
                         "Auto-synced ${resolution.stepsProcessed} steps & ${workoutMinutes}m workout!"
-                    resolution.stepsProcessed > 0L && effectiveSource == AdventureSource.AUTO_MARCH ->
-                        "Auto-March tick: +${resolution.stepsProcessed} virtual steps in ${targetHex.displayTitle}!"
                     resolution.stepsProcessed > 0L ->
-                        "Auto-synced ${resolution.stepsProcessed} steps across ${targetHex.displayTitle}!"
+                        "Synced ${resolution.stepsProcessed} steps across ${targetHex.displayTitle}!"
                     else ->
                         "Logged ${workoutMinutes}m workout: +${resolution.overdriveStepsGranted} Overdrive Steps (2x XP & +25% Rare)!"
                 } + progressionNotice
 
-                val potionsConsumedTotal = resolution.potionsConsumed.values.sum().toInt()
                 walkReportSequence += 1L
                 val playbackBatch = AdventureEncounterQueue.selectForPlayback(resolution.encounters)
+                val marchVignette = if (resolution.stepsProcessed > 0L) {
+                    MarchVignetteState(
+                        vignetteId = walkReportSequence,
+                        stepsWalked = resolution.stepsProcessed.toInt(),
+                        staminaRecharged = staminaUpdate.stepRechargeGained,
+                        lootHighlights = resolution.lootStacks.take(3),
+                        masteryStarGained = resolution.masteryStarsGained > 0,
+                        discoveredEggSpecies = discoveredEggSpeciesName,
+                    )
+                } else {
+                    null
+                }
 
                 _uiState.update { current ->
                     current.copy(
                         strideRemainderSteps = resolution.remainderSteps.toInt(),
+                        lastMarchVignette = marchVignette ?: current.lastMarchVignette,
+                        lastStaminaRechargedFromSteps = staminaUpdate.stepRechargeGained,
                         lastAdventureSummary = summaryToPersist
                             ?: current.lastAdventureSummary
                             ?: tickSummary.takeIf { it.stepsWalked > 0 },
@@ -1054,7 +1136,7 @@ class KinhearthViewModel(
                             leveledUpTo = resolution.updatedPlayer.level.takeIf { resolution.leveledUp },
                             drops = resolution.resourceDrops,
                             petHeadline = petHeadline,
-                            monstersDefeated = resolution.monstersDefeated,
+                            monstersDefeated = 0,
                             skillXpGained = resolution.skillXpGained,
                             leveledUpSkills = resolution.leveledUpSkills,
                             workoutMinutesSynced = workoutMinutes,
@@ -1063,10 +1145,7 @@ class KinhearthViewModel(
                             bonusEggDiscovered = discoveredEggSpeciesName != null,
                             worldBossDamageDealt = bossDamageDealt,
                             worldBossDefeated = bossDefeatedNow,
-                            potionsConsumedCount = potionsConsumedTotal,
-                            defeatPenaltiesTriggered = resolution.defeatPenaltiesTriggered,
-                            defeatPenaltiesAvoided = resolution.defeatPenaltiesAvoided,
-                            elementalRuneActivations = resolution.elementalRuneActivations,
+                            staminaRecharged = staminaUpdate.stepRechargeGained,
                             partnerElementMatched = resolution.partnerElementMatched,
                             partnerElementYieldBonusPct = resolution.partnerElementYieldBonusPct,
                             partnerBondBonusPct = resolution.partnerBondBonusPct,
@@ -1793,7 +1872,7 @@ class KinhearthViewModel(
             refreshSnapshot(preferredTribeId = state.activeTribe?.id)
             _uiState.update {
                 it.copy(
-                    statusMessage = "Saved Combat Tactics (Heal <= ${sanitized.healThresholdPercent}%, Auto-Potion: ${if (sanitized.autoDrinkPotion) "On" else "Off"}).",
+                    statusMessage = "Saved Combat Tactics (Elemental Focus: ${if (sanitized.prioritizeElementalAdvantage) "On" else "Off"}).",
                 )
             }
         }
@@ -2276,14 +2355,13 @@ class KinhearthViewModel(
         val partner = state.activePartnerPet
         val hex = state.activeAdventureHex
         val nowMillis = Clock.System.now().toEpochMilliseconds()
-        val staminaSnapshot = CampfireStaminaEngine.computeCurrentStamina(
+        val staminaSnapshot = StaminaCalculator.computeCurrentStamina(
             storedStamina = player.campfireStamina,
             staminaUpdatedAtEpochMillis = player.staminaUpdatedAtEpochMillis,
             nowEpochMillis = nowMillis,
             cozyBedLevel = state.cozyBedLevel,
+            stepRemainder = player.staminaStepRemainder,
         )
-        val isAutoMarching = player.autoMarchEndsAtEpochMillis != null &&
-            player.autoMarchEndsAtEpochMillis > nowMillis
         val stepGoal = state.dailyChallenges
             .firstOrNull { it.slot == DailyChallengeSlot.WALKING }
             ?.target
@@ -2299,9 +2377,9 @@ class KinhearthViewModel(
                 partnerPetName = partner?.name ?: "No Partner",
                 partnerPetSpecies = partner?.speciesInfo?.displayName ?: "Sanctuary",
                 partnerPetStage = partner?.stage?.displayName ?: "Sanctuary",
-                campfireStamina = staminaSnapshot.currentStamina,
-                maxCampfireStamina = staminaSnapshot.maxStamina,
-                isAutoMarching = isAutoMarching,
+                currentStamina = staminaSnapshot.currentStamina,
+                maxStamina = staminaSnapshot.maxStamina,
+                bountiesReady = staminaSnapshot.bountiesReady,
                 masteryStars = hex?.effectiveMasteryStars ?: 0,
                 overdriveRemaining = player.overdriveStepsRemaining.coerceAtLeast(0),
                 updatedAtEpochMillis = nowMillis,

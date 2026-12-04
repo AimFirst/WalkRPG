@@ -10,6 +10,7 @@ import com.aimfirststudios.walkrpg.domain.model.FrontierHexPreview
 import com.aimfirststudios.walkrpg.domain.model.HexCoordinate
 import com.aimfirststudios.walkrpg.domain.model.InventoryMap
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
+import com.aimfirststudios.walkrpg.domain.model.LootStack
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetExpedition
 import com.aimfirststudios.walkrpg.domain.model.Player
@@ -37,9 +38,11 @@ import com.kinhearth.domain.catalog.AchievementStatBonuses
 import com.kinhearth.domain.catalog.HomesteadCatalog
 import com.kinhearth.domain.catalog.HomesteadPerkBonuses
 import com.kinhearth.domain.catalog.SkillType
+import com.kinhearth.domain.combat.ArenaSkirmishResolution
 
 enum class MainDestination(val label: String, val icon: String) {
     CAMP("Camp", "🏕️"),
+    ARENA("Arena", "⚔️"),
     MAP("Map", "🗺️"),
     SANCTUARY("Pets", "🐾"),
     HERO("Hero", "🛡️"),
@@ -71,6 +74,15 @@ enum class CompanionReaction {
     HATCHED,
 }
 
+data class MarchVignetteState(
+    val vignetteId: Long,
+    val stepsWalked: Int,
+    val staminaRecharged: Int,
+    val lootHighlights: List<LootStack> = emptyList(),
+    val masteryStarGained: Boolean = false,
+    val discoveredEggSpecies: String? = null,
+)
+
 data class WalkReport(
     val reportId: Long = 0L,
     val zoneName: String,
@@ -89,10 +101,7 @@ data class WalkReport(
     val bonusEggDiscovered: Boolean = false,
     val worldBossDamageDealt: Long = 0L,
     val worldBossDefeated: Boolean = false,
-    val potionsConsumedCount: Int = 0,
-    val defeatPenaltiesTriggered: Int = 0,
-    val defeatPenaltiesAvoided: Int = 0,
-    val elementalRuneActivations: Int = 0,
+    val staminaRecharged: Int = 0,
     val partnerElementMatched: Boolean = false,
     val partnerElementYieldBonusPct: Int = 0,
     val partnerBondBonusPct: Int = 0,
@@ -146,6 +155,9 @@ data class KinhearthUiState(
     val isAdventureSummaryModalVisible: Boolean = false,
     val strideRemainderSteps: Int = 0,
     val pendingAdventureEncounters: List<AdventureEncounter> = emptyList(),
+    val lastMarchVignette: MarchVignetteState? = null,
+    val lastStaminaRechargedFromSteps: Int = 0,
+    val activeSkirmish: ArenaSkirmishResolution? = null,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
     val companionReaction: CompanionReaction = CompanionReaction.IDLE,

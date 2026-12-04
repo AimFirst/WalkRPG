@@ -240,7 +240,7 @@ fun SanctuaryScreen(
                 )
                 if (activeExpeditions.isEmpty()) {
                     Text(
-                        text = "No pets are out scouting right now. Dispatch any resting Sanctuary companion below for couch-mode loot!",
+                        text = "No pets are out scouting right now. Dispatch any resting Sanctuary companion below for passive scouting loot!",
                         style = MaterialTheme.typography.bodySmall,
                         color = KinhearthPalette.MutedSage,
                     )

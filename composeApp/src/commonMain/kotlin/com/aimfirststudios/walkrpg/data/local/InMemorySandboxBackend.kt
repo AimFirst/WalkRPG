@@ -1,8 +1,10 @@
 package com.aimfirststudios.walkrpg.data.local
 
 import com.aimfirststudios.walkrpg.data.supabase.InviteCodeGenerator
-import com.aimfirststudios.walkrpg.domain.engine.CampfireStaminaEngine
+import com.aimfirststudios.walkrpg.domain.engine.LevelProgression
 import com.aimfirststudios.walkrpg.domain.engine.PetProgression
+import com.aimfirststudios.walkrpg.domain.engine.StaminaCalculator
+import com.aimfirststudios.walkrpg.domain.engine.StaminaUpdateResult
 import com.aimfirststudios.walkrpg.domain.engine.StepResolutionResult
 import com.aimfirststudios.walkrpg.domain.engine.WorldMapGenerator
 import com.aimfirststudios.walkrpg.domain.model.AdventureSummary
@@ -57,6 +59,7 @@ import com.kinhearth.domain.catalog.PetSpeciesCatalog
 import com.kinhearth.domain.catalog.PetTraitCatalog
 import com.kinhearth.domain.catalog.SkillType
 import com.kinhearth.domain.catalog.WorldBossCatalog
+import com.kinhearth.domain.combat.ArenaSkirmishResolution
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.flow.Flow
@@ -454,16 +457,17 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         result: StepResolutionResult,
         resolvedHexCoordinate: HexCoordinate?,
         adventureSummary: AdventureSummary?,
-        clearAutoMarchEndsAt: Boolean,
+        staminaUpdate: StaminaUpdateResult?,
     ) {
         val nowMillis = Clock.System.now().toEpochMilliseconds()
         val storedPlayer = playersByUserId[player.userId] ?: result.updatedPlayer
         playersByUserId[player.userId] = result.updatedPlayer.copy(
             lastStepSyncEpochMillis = nowMillis,
             activeHexCoordinate = storedPlayer.activeHexCoordinate,
-            campfireStamina = storedPlayer.campfireStamina,
-            staminaUpdatedAtEpochMillis = storedPlayer.staminaUpdatedAtEpochMillis,
-            autoMarchEndsAtEpochMillis = if (clearAutoMarchEndsAt) null else storedPlayer.autoMarchEndsAtEpochMillis,
+            campfireStamina = staminaUpdate?.staminaAfter ?: storedPlayer.campfireStamina,
+            staminaUpdatedAtEpochMillis = staminaUpdate?.updatedAtEpochMillis ?: storedPlayer.staminaUpdatedAtEpochMillis,
+            staminaStepRemainder = staminaUpdate?.nextStepRemainder ?: storedPlayer.staminaStepRemainder,
+            arenaProgress = storedPlayer.arenaProgress,
             lastAdventureSummary = adventureSummary ?: storedPlayer.lastAdventureSummary,
         )
 
@@ -485,9 +489,6 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         val personalMap = playerInventories.getOrPut(player.id) { mutableMapOf() }
         result.resourceDrops.forEach { (key, delta) ->
             personalMap[key.dbKey] = (personalMap[key.dbKey] ?: 0L) + delta
-        }
-        result.potionsConsumed.forEach { (potionId, consumed) ->
-            personalMap[potionId] = ((personalMap[potionId] ?: 0L) - consumed).coerceAtLeast(0L)
         }
 
         val index = memberships.indexOfFirst { it.tribeId == tribeId && it.playerId == player.id }
@@ -522,46 +523,6 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
     }
 
     @OptIn(ExperimentalTime::class)
-    override suspend fun startCouchAutoMarch(
-        playerId: String,
-        staminaCost: Int,
-        durationMinutes: Int,
-        maxStamina: Int,
-        cozyBedLevel: Int,
-    ): Long {
-        require(staminaCost > 0 && durationMinutes > 0) {
-            "Stamina cost and duration must be positive."
-        }
-        val entry = playersByUserId.entries.firstOrNull { it.value.id == playerId }
-            ?: error("Player profile not found.")
-        val currentPlayer = entry.value
-        val nowMillis = Clock.System.now().toEpochMilliseconds()
-        val existingEnd = currentPlayer.autoMarchEndsAtEpochMillis
-        require(existingEnd == null || existingEnd <= nowMillis) {
-            "An Auto-March is already in progress."
-        }
-
-        val effectiveBedLevel = homesteadsByPlayerId[playerId]?.cozyBedLevel ?: cozyBedLevel
-        val snapshot = CampfireStaminaEngine.computeCurrentStamina(
-            storedStamina = currentPlayer.campfireStamina,
-            staminaUpdatedAtEpochMillis = currentPlayer.staminaUpdatedAtEpochMillis,
-            nowEpochMillis = nowMillis,
-            cozyBedLevel = effectiveBedLevel,
-        )
-        require(snapshot.currentStamina >= staminaCost) {
-            "Insufficient Campfire Stamina (${snapshot.currentStamina} / $staminaCost required)."
-        }
-
-        val marchEndMillis = nowMillis + durationMinutes * 60_000L
-        playersByUserId[entry.key] = currentPlayer.copy(
-            campfireStamina = snapshot.currentStamina - staminaCost,
-            staminaUpdatedAtEpochMillis = nowMillis,
-            autoMarchEndsAtEpochMillis = marchEndMillis,
-        )
-        return marchEndMillis
-    }
-
-    @OptIn(ExperimentalTime::class)
     override suspend fun consumeTrailblazersStew(
         playerId: String,
         cozyBedLevel: Int,
@@ -577,19 +538,64 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         val currentPlayer = entry.value
         val nowMillis = Clock.System.now().toEpochMilliseconds()
         val effectiveBedLevel = homesteadsByPlayerId[playerId]?.cozyBedLevel ?: cozyBedLevel
-        val snapshot = CampfireStaminaEngine.computeCurrentStamina(
+        val update = StaminaCalculator.restoreFromStew(
             storedStamina = currentPlayer.campfireStamina,
             staminaUpdatedAtEpochMillis = currentPlayer.staminaUpdatedAtEpochMillis,
             nowEpochMillis = nowMillis,
+            restoreAmount = StaminaCalculator.TRAILBLAZERS_STEW_RESTORE,
             cozyBedLevel = effectiveBedLevel,
+            stepRemainder = currentPlayer.staminaStepRemainder,
         )
-        val restored = (snapshot.currentStamina + CampfireStaminaEngine.TRAILBLAZERS_STEW_RESTORE)
-            .coerceAtMost(snapshot.maxStamina)
         playersByUserId[entry.key] = currentPlayer.copy(
-            campfireStamina = restored,
-            staminaUpdatedAtEpochMillis = nowMillis,
+            campfireStamina = update.staminaAfter,
+            staminaUpdatedAtEpochMillis = update.updatedAtEpochMillis,
         )
-        return restored
+        return update.staminaAfter
+    }
+
+    @OptIn(ExperimentalTime::class)
+    override suspend fun persistArenaSkirmish(
+        player: Player,
+        resolution: ArenaSkirmishResolution,
+        staminaCost: Int,
+        maxStamina: Int,
+        cozyBedLevel: Int,
+        currentPersonalInventory: InventoryMap,
+        updatedCombatSkill: PlayerSkill,
+    ): Int {
+        val entry = playersByUserId.entries.firstOrNull { it.value.id == player.id }
+            ?: error("Player profile not found.")
+        val storedPlayer = entry.value
+        val nowMillis = Clock.System.now().toEpochMilliseconds()
+        val effectiveBedLevel = homesteadsByPlayerId[player.id]?.cozyBedLevel ?: cozyBedLevel
+        val spend = StaminaCalculator.spendForSkirmish(
+            storedStamina = storedPlayer.campfireStamina,
+            staminaUpdatedAtEpochMillis = storedPlayer.staminaUpdatedAtEpochMillis,
+            nowEpochMillis = nowMillis,
+            cost = staminaCost,
+            cozyBedLevel = effectiveBedLevel,
+            stepRemainder = storedPlayer.staminaStepRemainder,
+        )
+        val newXp = storedPlayer.xp + resolution.xpGained
+        val newLevel = LevelProgression.levelForTotalXp(newXp)
+        playersByUserId[entry.key] = storedPlayer.copy(
+            xp = newXp,
+            level = newLevel,
+            campfireStamina = spend.staminaAfter,
+            staminaUpdatedAtEpochMillis = spend.updatedAtEpochMillis,
+            arenaProgress = resolution.updatedArenaProgress,
+        )
+
+        val skillMap = playerSkillsByPlayerId.getOrPut(player.id) { mutableMapOf() }
+        skillMap[SkillType.COMBAT] = updatedCombatSkill
+
+        val personalMap = playerInventories.getOrPut(player.id) { mutableMapOf() }
+        resolution.rawItemDrops.forEach { (itemKey, qty) ->
+            if (qty > 0L) {
+                personalMap[itemKey] = (personalMap[itemKey] ?: 0L) + qty
+            }
+        }
+        return spend.staminaAfter
     }
 
     override suspend fun equipPartnerPet(tribeId: String, petId: String) {
