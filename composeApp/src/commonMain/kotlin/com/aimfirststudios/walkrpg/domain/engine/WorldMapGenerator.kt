@@ -4,6 +4,7 @@ import com.aimfirststudios.walkrpg.domain.model.ExploredHex
 import com.aimfirststudios.walkrpg.domain.model.FrontierHexPreview
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
 import com.aimfirststudios.walkrpg.domain.model.HexCoordinate
+import com.kinhearth.domain.catalog.ProgressionTierCatalog
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -115,7 +116,7 @@ object WorldMapGenerator {
     }
 
     fun tierLootMultiplier(tier: Int): Double =
-        1.0 + (tier.coerceAtLeast(1) - 1) * 0.45
+        ProgressionTierCatalog.forTier(tier).baseMaterialDropMultiplier
 
     fun tierXpMultiplier(tier: Int): Double =
         1.0 + (tier.coerceAtLeast(1) - 1) * 0.35

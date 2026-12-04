@@ -3,6 +3,7 @@ package com.kinhearth.domain.stats
 import com.aimfirststudios.walkrpg.domain.engine.EffectivePlayerStats
 import com.aimfirststudios.walkrpg.domain.engine.PetActiveModifiers
 import com.aimfirststudios.walkrpg.domain.engine.PlayerStatsCalculator
+import com.aimfirststudios.walkrpg.domain.model.ExploredHex
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.Player
@@ -18,9 +19,12 @@ import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.EquipmentItem
 import com.kinhearth.domain.catalog.EquipmentSlot
 import com.kinhearth.domain.catalog.HomesteadCatalog
+import com.kinhearth.domain.catalog.MasteryGlobalPerkType
 import com.kinhearth.domain.catalog.PermanentStatBonusType
+import com.kinhearth.domain.catalog.ProgressionTierCatalog
 import com.kinhearth.domain.catalog.SkillCatalog
 import com.kinhearth.domain.catalog.SkillType
+import com.kinhearth.domain.catalog.TierMasteryGlobalBonuses
 import kotlin.math.roundToInt
 
 /**
@@ -50,9 +54,11 @@ object HeroStatCalculator {
         unlockedAchievements: List<UnlockedAchievement> = emptyList(),
         activePartnerPet: Pet? = null,
         activeBiome: HexBiome? = null,
+        exploredHexes: List<ExploredHex> = emptyList(),
     ): HeroStatSummary {
         val achievementBonuses = AchievementCatalog.aggregateBonuses(unlockedAchievements)
         val homesteadPerks = HomesteadCatalog.computePerkBonuses(playerHomestead)
+        val tierMasteryBonuses = ProgressionTierCatalog.aggregateMasteryPerks(exploredHexes)
         val effectiveStats = PlayerStatsCalculator.compute(
             player = player,
             skills = skills,
@@ -60,6 +66,7 @@ object HeroStatCalculator {
             tribeBuildings = tribeBuildings,
             achievementBonuses = achievementBonuses,
             homesteadPerks = homesteadPerks,
+            tierMasteryBonuses = tierMasteryBonuses,
         )
 
         val equippedItems = EquipmentSlot.entries.mapNotNull { slot -> loadout.itemIn(slot) }
@@ -73,6 +80,7 @@ object HeroStatCalculator {
                 skills = skills,
                 equippedItems = equippedItems,
                 combatAchievements = groupedAchievements[PermanentStatBonusType.COMBAT_ATTACK_PCT].orEmpty(),
+                tierMasteryBonuses = tierMasteryBonuses,
                 activePet = activePet,
                 petMods = petMods,
             ),
@@ -101,6 +109,7 @@ object HeroStatCalculator {
                 tribeBuildings = tribeBuildings,
                 playerHomestead = playerHomestead,
                 bondAchievements = groupedAchievements[PermanentStatBonusType.PET_BOND_XP_PCT].orEmpty(),
+                tierMasteryBonuses = tierMasteryBonuses,
                 activePet = activePet,
                 petMods = petMods,
             ),
@@ -115,11 +124,14 @@ object HeroStatCalculator {
             ),
             stepStride = buildStepStrideBreakdown(
                 equippedItems = equippedItems,
+                tierMasteryBonuses = tierMasteryBonuses,
                 activePet = activePet,
                 petMods = petMods,
             ),
             maxCampfireStamina = buildCampfireStaminaBreakdown(
                 playerHomestead = playerHomestead,
+                tribeBuildings = tribeBuildings,
+                tierMasteryBonuses = tierMasteryBonuses,
             ),
         )
     }
@@ -128,6 +140,7 @@ object HeroStatCalculator {
         skills: PlayerSkillsMap,
         equippedItems: List<EquipmentItem>,
         combatAchievements: List<GroupedAchievementBonus>,
+        tierMasteryBonuses: TierMasteryGlobalBonuses,
         activePet: Pet?,
         petMods: PetActiveModifiers,
     ): StatBreakdown {
@@ -152,9 +165,19 @@ object HeroStatCalculator {
                     add(signedModifier("${achievement.label} (+$pct%)", delta))
                 }
             }
+            var masteryDeltaSum = 0
+            for ((tier, perk) in tierMasteryBonuses.activePerks) {
+                if (perk.type == MasteryGlobalPerkType.MIGHT_PCT) {
+                    val delta = (rawAttack.toDouble() * perk.value).roundToInt()
+                    if (delta != 0) {
+                        masteryDeltaSum += delta
+                        add(signedModifier("Tier ${tier.tierNumber} 3★ Mastery (${perk.label})", delta))
+                    }
+                }
+            }
             val attackAfterAch = rawAttack + combatAchievements.sumOf {
                 (rawAttack.toDouble() * it.totalBonusValue).roundToInt()
-            }
+            } + masteryDeltaSum
             if (activePet != null && petMods.attackFlatBonus != 0) {
                 add(
                     signedModifier(
@@ -335,6 +358,7 @@ object HeroStatCalculator {
         tribeBuildings: TribeBuildingsMap,
         playerHomestead: PlayerHomestead?,
         bondAchievements: List<GroupedAchievementBonus>,
+        tierMasteryBonuses: TierMasteryGlobalBonuses,
         activePet: Pet?,
         petMods: PetActiveModifiers,
     ): StatBreakdown {
@@ -365,6 +389,14 @@ object HeroStatCalculator {
                 val pct = (achievement.totalBonusValue * 100.0).roundToInt()
                 if (pct != 0) {
                     add(signedModifier(achievement.label, pct, "%"))
+                }
+            }
+            for ((tier, perk) in tierMasteryBonuses.activePerks) {
+                if (perk.type == MasteryGlobalPerkType.PET_BOND_XP_PCT) {
+                    val pct = (perk.value * 100.0).roundToInt()
+                    if (pct != 0) {
+                        add(signedModifier("Tier ${tier.tierNumber} 3★ Mastery (${perk.label})", pct, "%"))
+                    }
                 }
             }
             if (activePet != null) {
@@ -488,10 +520,11 @@ object HeroStatCalculator {
 
     private fun buildStepStrideBreakdown(
         equippedItems: List<EquipmentItem>,
+        tierMasteryBonuses: TierMasteryGlobalBonuses,
         activePet: Pet?,
         petMods: PetActiveModifiers,
     ): StatBreakdown {
-        val rawModifiers = buildList {
+        val preMasteryModifiers = buildList {
             for (item in equippedItems) {
                 val reduction = item.stats.stepsPerActionReduction
                 if (reduction != 0) {
@@ -513,6 +546,17 @@ object HeroStatCalculator {
                     if (traitRed != 0) {
                         add(signedModifier("${activePet.name} • ${trait.displayName}", -traitRed, " steps"))
                     }
+                }
+            }
+        }
+        val strideBeforeMastery = (BASE_STEPS_PER_ACTION + preMasteryModifiers.sumOf { it.numericDelta })
+            .coerceAtLeast(MIN_STEPS_PER_ACTION)
+        val rawModifiers = buildList {
+            addAll(preMasteryModifiers)
+            for ((tier, perk) in tierMasteryBonuses.activePerks) {
+                if (perk.type == MasteryGlobalPerkType.STRIDE_PCT) {
+                    val stepDelta = (strideBeforeMastery.toDouble() * perk.value).roundToInt().coerceAtLeast(1)
+                    add(signedModifier("Tier ${tier.tierNumber} 3★ Mastery (${perk.label})", -stepDelta, " steps"))
                 }
             }
         }
@@ -538,12 +582,32 @@ object HeroStatCalculator {
 
     private fun buildCampfireStaminaBreakdown(
         playerHomestead: PlayerHomestead?,
+        tribeBuildings: TribeBuildingsMap,
+        tierMasteryBonuses: TierMasteryGlobalBonuses,
     ): StatBreakdown {
         val bedLv = (playerHomestead?.cozyBedLevel ?: 1).coerceIn(1, HomesteadCatalog.MAX_FURNITURE_LEVEL)
         val bedBonus = (bedLv - 1) * 25
+        val cabinTier = (playerHomestead?.cabinTier ?: 1).coerceIn(1, HomesteadCatalog.MAX_CABIN_TIER)
+        val cabinBonus = HomesteadCatalog.tierInfo(cabinTier).cabinStaminaCapBonus
+        val campfireLv = tribeBuildings.levelOf(BuildingType.CENTRAL_CAMPFIRE)
+        val campfireBonus = BuildingCatalog.centralCampfireStaminaBonus(campfireLv)
         val modifiers = buildList {
             if (bedBonus > 0) {
                 add(signedModifier("Cozy Bed Lv. $bedLv", bedBonus))
+            }
+            if (cabinBonus > 0) {
+                add(signedModifier("Cabin Tier $cabinTier", cabinBonus))
+            }
+            if (campfireBonus > 0) {
+                add(signedModifier("Central Campfire Lv. $campfireLv", campfireBonus))
+            }
+            for ((tier, perk) in tierMasteryBonuses.activePerks) {
+                if (perk.type == MasteryGlobalPerkType.MAX_STAMINA_FLAT) {
+                    val flat = perk.value.roundToInt()
+                    if (flat > 0) {
+                        add(signedModifier("Tier ${tier.tierNumber} 3★ Mastery (${perk.label})", flat))
+                    }
+                }
             }
         }
         return finalizeBreakdown(

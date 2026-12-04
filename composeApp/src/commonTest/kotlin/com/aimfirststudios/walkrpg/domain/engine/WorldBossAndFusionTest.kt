@@ -49,7 +49,7 @@ class WorldBossAndFusionTest {
             species = species,
             stage = stage,
             level = if (stage == PetStage.ADULT) 20 else 1,
-            bondXp = if (stage == PetStage.ADULT) 3_800L else 0L,
+            bondXp = if (stage == PetStage.ADULT) PetProgression.totalBondXpForLevel(20) else 0L,
             hatchStepsRemaining = if (stage == PetStage.EGG) 2_000 else 0,
         ),
         custody = PetCustody(

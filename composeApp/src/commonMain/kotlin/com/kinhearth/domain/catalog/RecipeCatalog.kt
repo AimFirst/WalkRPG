@@ -30,17 +30,30 @@ sealed class CraftRecipe(
     val description: String,
     val category: RecipeCategory,
     val station: CraftingStation,
+    val tier: Int,
     val requiredBuildingLevel: Int,
     val materialCosts: Map<ItemKey, Long>,
+    val catalystCosts: Map<String, Long> = emptyMap(),
     val baseDurationSeconds: Long,
     val craftingXpReward: Long,
 ) {
+    val allItemCosts: Map<String, Long>
+        get() = buildMap {
+            materialCosts.forEach { (key, qty) ->
+                if (qty > 0L) put(key.dbKey, (this[key.dbKey] ?: 0L) + qty)
+            }
+            catalystCosts.forEach { (itemId, qty) ->
+                if (qty > 0L) put(itemId, (this[itemId] ?: 0L) + qty)
+            }
+        }
+
     sealed class EquipmentRecipe(
         val equipment: EquipmentItem,
-        requiredBuildingLevel: Int,
         materialCosts: Map<ItemKey, Long>,
+        catalystCosts: Map<String, Long> = emptyMap(),
         baseDurationSeconds: Long,
         craftingXpReward: Long,
+        requiredBuildingLevel: Int = ProgressionTierCatalog.forTier(equipment.tier).requiredBlacksmithLevel,
     ) : CraftRecipe(
         id = equipment.id,
         outputItemId = equipment.id,
@@ -54,8 +67,10 @@ sealed class CraftRecipe(
             EquipmentSlot.RELIC -> RecipeCategory.RELIC
         },
         station = CraftingStation.BLACKSMITH,
+        tier = equipment.tier,
         requiredBuildingLevel = requiredBuildingLevel,
         materialCosts = materialCosts,
+        catalystCosts = catalystCosts,
         baseDurationSeconds = baseDurationSeconds,
         craftingXpReward = craftingXpReward,
     )
@@ -63,10 +78,12 @@ sealed class CraftRecipe(
     sealed class TreatRecipe(
         val treat: PetTreatItem,
         outputQuantity: Long,
-        requiredBuildingLevel: Int,
+        tier: Int,
         materialCosts: Map<ItemKey, Long>,
+        catalystCosts: Map<String, Long> = emptyMap(),
         baseDurationSeconds: Long,
         craftingXpReward: Long,
+        requiredBuildingLevel: Int = ProgressionTierCatalog.forTier(tier).requiredAlchemyLabLevel,
     ) : CraftRecipe(
         id = treat.id,
         outputItemId = treat.id,
@@ -75,8 +92,10 @@ sealed class CraftRecipe(
         description = treat.description,
         category = RecipeCategory.TREAT,
         station = CraftingStation.ALCHEMY_LAB,
+        tier = tier,
         requiredBuildingLevel = requiredBuildingLevel,
         materialCosts = materialCosts,
+        catalystCosts = catalystCosts,
         baseDurationSeconds = baseDurationSeconds,
         craftingXpReward = craftingXpReward,
     )
@@ -84,10 +103,12 @@ sealed class CraftRecipe(
     sealed class StaminaRecipe(
         val consumable: StaminaConsumableItem,
         outputQuantity: Long,
-        requiredBuildingLevel: Int,
+        tier: Int,
         materialCosts: Map<ItemKey, Long>,
+        catalystCosts: Map<String, Long> = emptyMap(),
         baseDurationSeconds: Long,
         craftingXpReward: Long,
+        requiredBuildingLevel: Int = ProgressionTierCatalog.forTier(tier).requiredAlchemyLabLevel,
     ) : CraftRecipe(
         id = consumable.id,
         outputItemId = consumable.id,
@@ -96,135 +117,176 @@ sealed class CraftRecipe(
         description = consumable.description,
         category = RecipeCategory.MEAL,
         station = CraftingStation.ALCHEMY_LAB,
+        tier = tier,
         requiredBuildingLevel = requiredBuildingLevel,
         materialCosts = materialCosts,
+        catalystCosts = catalystCosts,
         baseDurationSeconds = baseDurationSeconds,
         craftingXpReward = craftingXpReward,
     )
 
-    // Tier 1 Blacksmith Equipment
+    // Tier 1 Starter Blacksmith Equipment (Day-1 Onboarding Gear)
     data object CraftOakClub : EquipmentRecipe(
         equipment = EquipmentItem.OakClub,
-        requiredBuildingLevel = 1,
-        materialCosts = mapOf(ItemKey.OAK_WOOD to 10L, ItemKey.RIVER_STONE to 4L),
+        materialCosts = mapOf(ItemKey.OAK_WOOD to 18L, ItemKey.RIVER_STONE to 8L, ItemKey.IRON_ORE to 6L),
         baseDurationSeconds = 30L,
-        craftingXpReward = 40L,
-    )
-
-    data object CraftFlintDagger : EquipmentRecipe(
-        equipment = EquipmentItem.FlintDagger,
-        requiredBuildingLevel = 1,
-        materialCosts = mapOf(ItemKey.OAK_WOOD to 4L, ItemKey.RIVER_STONE to 10L),
-        baseDurationSeconds = 35L,
         craftingXpReward = 40L,
     )
 
     data object CraftSwiftleafBoots : EquipmentRecipe(
         equipment = EquipmentItem.SwiftleafBoots,
-        requiredBuildingLevel = 1,
-        materialCosts = mapOf(ItemKey.OAK_WOOD to 8L, ItemKey.SUNBERRY to 6L),
+        materialCosts = mapOf(ItemKey.OAK_WOOD to 14L, ItemKey.SUNBERRY to 10L),
         baseDurationSeconds = 30L,
         craftingXpReward = 40L,
     )
 
-    data object CraftBarkskinVest : EquipmentRecipe(
-        equipment = EquipmentItem.BarkskinVest,
-        requiredBuildingLevel = 1,
-        materialCosts = mapOf(ItemKey.OAK_WOOD to 12L, ItemKey.RIVER_STONE to 6L),
+    // Tier 1 Bounty Blacksmith Equipment (Bulk Materials + T1 Monster Trophies)
+    data object CraftFlintDagger : EquipmentRecipe(
+        equipment = EquipmentItem.FlintDagger,
+        materialCosts = mapOf(ItemKey.OAK_WOOD to 14L, ItemKey.RIVER_STONE to 18L, ItemKey.IRON_ORE to 12L),
+        catalystCosts = mapOf(ArenaRewardItem.Tier1MonsterTrophy.id to 2L),
         baseDurationSeconds = 40L,
         craftingXpReward = 45L,
+    )
+
+    data object CraftBarkskinVest : EquipmentRecipe(
+        equipment = EquipmentItem.BarkskinVest,
+        materialCosts = mapOf(ItemKey.OAK_WOOD to 24L, ItemKey.RIVER_STONE to 14L, ItemKey.IRON_ORE to 10L),
+        catalystCosts = mapOf(ArenaRewardItem.Tier1MonsterTrophy.id to 2L),
+        baseDurationSeconds = 45L,
+        craftingXpReward = 50L,
     )
 
     data object CraftPackweaverCloak : EquipmentRecipe(
         equipment = EquipmentItem.PackweaverCloak,
-        requiredBuildingLevel = 1,
-        materialCosts = mapOf(ItemKey.OAK_WOOD to 10L, ItemKey.SUNBERRY to 8L),
-        baseDurationSeconds = 40L,
-        craftingXpReward = 45L,
-    )
-
-    data object CraftBeastcallerBell : EquipmentRecipe(
-        equipment = EquipmentItem.BeastcallerBell,
-        requiredBuildingLevel = 1,
-        materialCosts = mapOf(ItemKey.RIVER_STONE to 8L, ItemKey.SUNBERRY to 8L),
+        materialCosts = mapOf(ItemKey.OAK_WOOD to 22L, ItemKey.SUNBERRY to 16L, ItemKey.IRON_ORE to 8L),
+        catalystCosts = mapOf(ArenaRewardItem.Tier1MonsterTrophy.id to 2L),
         baseDurationSeconds = 45L,
-        craftingXpReward = 45L,
+        craftingXpReward = 50L,
     )
 
-    data object CraftWayfinderLantern : EquipmentRecipe(
-        equipment = EquipmentItem.WayfinderLantern,
-        requiredBuildingLevel = 1,
-        materialCosts = mapOf(ItemKey.OAK_WOOD to 6L, ItemKey.RIVER_STONE to 6L, ItemKey.SUNBERRY to 6L),
-        baseDurationSeconds = 45L,
-        craftingXpReward = 45L,
-    )
-
-    // Tier 2 Blacksmith Equipment
+    // Tier 2 Blacksmith Equipment (Bulk Materials + Tier 2 Essence + T2 Monster Trophies)
     data object CraftSunfireBlade : EquipmentRecipe(
         equipment = EquipmentItem.SunfireBlade,
-        requiredBuildingLevel = 2,
-        materialCosts = mapOf(ItemKey.OAK_WOOD to 14L, ItemKey.RIVER_STONE to 18L, ItemKey.SUNBERRY to 8L),
+        materialCosts = mapOf(ItemKey.OAK_WOOD to 65L, ItemKey.RIVER_STONE to 80L, ItemKey.IRON_ORE to 55L),
+        catalystCosts = mapOf(
+            ProgressionMaterialItem.Tier2Essence.id to 12L,
+            ArenaRewardItem.Tier2MonsterTrophy.id to 6L,
+        ),
         baseDurationSeconds = 105L,
-        craftingXpReward = 95L,
+        craftingXpReward = 115L,
     )
 
     data object CraftIronshodGreaves : EquipmentRecipe(
         equipment = EquipmentItem.IronshodGreaves,
-        requiredBuildingLevel = 2,
-        materialCosts = mapOf(ItemKey.OAK_WOOD to 8L, ItemKey.RIVER_STONE to 20L),
-        baseDurationSeconds = 90L,
-        craftingXpReward = 95L,
+        materialCosts = mapOf(ItemKey.OAK_WOOD to 45L, ItemKey.RIVER_STONE to 75L, ItemKey.IRON_ORE to 60L),
+        catalystCosts = mapOf(
+            ProgressionMaterialItem.Tier2Essence.id to 10L,
+            ArenaRewardItem.Tier2MonsterTrophy.id to 5L,
+        ),
+        baseDurationSeconds = 95L,
+        craftingXpReward = 110L,
     )
 
     data object CraftStoneguardPlate : EquipmentRecipe(
         equipment = EquipmentItem.StoneguardPlate,
-        requiredBuildingLevel = 2,
-        materialCosts = mapOf(ItemKey.OAK_WOOD to 10L, ItemKey.RIVER_STONE to 26L),
+        materialCosts = mapOf(ItemKey.OAK_WOOD to 50L, ItemKey.RIVER_STONE to 95L, ItemKey.IRON_ORE to 75L),
+        catalystCosts = mapOf(
+            ProgressionMaterialItem.Tier2Essence.id to 14L,
+            ArenaRewardItem.Tier2MonsterTrophy.id to 7L,
+        ),
         baseDurationSeconds = 120L,
-        craftingXpReward = 105L,
+        craftingXpReward = 125L,
+    )
+
+    // Tier 3 Blacksmith Equipment (Bulk Materials + Tier 3 Essence + T3 Monster Trophies)
+    data object CraftWindstriderSandals : EquipmentRecipe(
+        equipment = EquipmentItem.WindstriderSandals,
+        materialCosts = mapOf(ItemKey.OAK_WOOD to 120L, ItemKey.RIVER_STONE to 95L, ItemKey.IRON_ORE to 110L),
+        catalystCosts = mapOf(
+            ProgressionMaterialItem.Tier3Essence.id to 20L,
+            ArenaRewardItem.Tier3MonsterTrophy.id to 10L,
+        ),
+        baseDurationSeconds = 180L,
+        craftingXpReward = 190L,
+    )
+
+    data object CraftStarfrostBlade : EquipmentRecipe(
+        equipment = EquipmentItem.StarfrostBlade,
+        materialCosts = mapOf(ItemKey.OAK_WOOD to 110L, ItemKey.RIVER_STONE to 130L, ItemKey.IRON_ORE to 150L),
+        catalystCosts = mapOf(
+            ProgressionMaterialItem.Tier3Essence.id to 24L,
+            ArenaRewardItem.Tier3MonsterTrophy.id to 12L,
+        ),
+        baseDurationSeconds = 210L,
+        craftingXpReward = 220L,
+    )
+
+    data object CraftGlacierforgedMail : EquipmentRecipe(
+        equipment = EquipmentItem.GlacierforgedMail,
+        materialCosts = mapOf(ItemKey.OAK_WOOD to 100L, ItemKey.RIVER_STONE to 160L, ItemKey.IRON_ORE to 145L),
+        catalystCosts = mapOf(
+            ProgressionMaterialItem.Tier3Essence.id to 24L,
+            ArenaRewardItem.Tier3MonsterTrophy.id to 12L,
+        ),
+        baseDurationSeconds = 220L,
+        craftingXpReward = 230L,
+    )
+
+    // Relics / Runes (Starlight Shards + Essence)
+    data object CraftBeastcallerBell : EquipmentRecipe(
+        equipment = EquipmentItem.BeastcallerBell,
+        materialCosts = mapOf(ItemKey.RIVER_STONE to 18L, ItemKey.IRON_ORE to 12L, ItemKey.SUNBERRY to 16L),
+        catalystCosts = mapOf(ArenaRewardItem.StarlightShard.id to 2L),
+        baseDurationSeconds = 50L,
+        craftingXpReward = 55L,
+    )
+
+    data object CraftWayfinderLantern : EquipmentRecipe(
+        equipment = EquipmentItem.WayfinderLantern,
+        materialCosts = mapOf(ItemKey.OAK_WOOD to 16L, ItemKey.RIVER_STONE to 16L, ItemKey.IRON_ORE to 12L),
+        catalystCosts = mapOf(ArenaRewardItem.StarlightShard.id to 2L),
+        baseDurationSeconds = 50L,
+        craftingXpReward = 55L,
     )
 
     data object CraftHearthstoneCharm : EquipmentRecipe(
         equipment = EquipmentItem.HearthstoneCharm,
-        requiredBuildingLevel = 2,
-        materialCosts = mapOf(ItemKey.OAK_WOOD to 12L, ItemKey.RIVER_STONE to 12L, ItemKey.SUNBERRY to 12L),
+        materialCosts = mapOf(ItemKey.OAK_WOOD to 30L, ItemKey.RIVER_STONE to 35L, ItemKey.IRON_ORE to 30L),
+        catalystCosts = mapOf(
+            ProgressionMaterialItem.Tier2Essence.id to 8L,
+            ArenaRewardItem.StarlightShard.id to 5L,
+        ),
         baseDurationSeconds = 110L,
-        craftingXpReward = 100L,
+        craftingXpReward = 120L,
     )
 
-    // Tier 3 Blacksmith Equipment
-    data object CraftWindstriderSandals : EquipmentRecipe(
-        equipment = EquipmentItem.WindstriderSandals,
-        requiredBuildingLevel = 3,
-        materialCosts = mapOf(ItemKey.OAK_WOOD to 24L, ItemKey.RIVER_STONE to 14L, ItemKey.SUNBERRY to 18L),
-        baseDurationSeconds = 180L,
-        craftingXpReward = 160L,
+    data object CraftStarlightAegisRune : EquipmentRecipe(
+        equipment = EquipmentItem.StarlightAegisRune,
+        materialCosts = mapOf(ItemKey.OAK_WOOD to 45L, ItemKey.RIVER_STONE to 55L, ItemKey.IRON_ORE to 60L),
+        catalystCosts = mapOf(
+            ProgressionMaterialItem.Tier3Essence.id to 16L,
+            ArenaRewardItem.StarlightShard.id to 10L,
+        ),
+        baseDurationSeconds = 190L,
+        craftingXpReward = 210L,
     )
 
-    // Alchemy Lab Pet Treats
+    // Alchemy Lab Pet Treats (Herbs + Essence for T2+)
     data object CraftSunberryTart : TreatRecipe(
         treat = PetTreatItem.SunberryTart,
         outputQuantity = 2L,
-        requiredBuildingLevel = 1,
-        materialCosts = mapOf(ItemKey.OAK_WOOD to 2L, ItemKey.SUNBERRY to 4L),
+        tier = 1,
+        materialCosts = mapOf(ItemKey.SUNBERRY to 6L, ItemKey.OAK_WOOD to 3L),
         baseDurationSeconds = 20L,
         craftingXpReward = 30L,
-    )
-
-    data object CraftAmberNectarTreat : TreatRecipe(
-        treat = PetTreatItem.AmberNectarTreat,
-        outputQuantity = 2L,
-        requiredBuildingLevel = 2,
-        materialCosts = mapOf(ItemKey.RIVER_STONE to 4L, ItemKey.SUNBERRY to 8L),
-        baseDurationSeconds = 60L,
-        craftingXpReward = 70L,
     )
 
     data object CraftEmberSpiceBiscuit : TreatRecipe(
         treat = PetTreatItem.EmberSpiceBiscuit,
         outputQuantity = 2L,
-        requiredBuildingLevel = 1,
-        materialCosts = mapOf(ItemKey.OAK_WOOD to 4L, ItemKey.SUNBERRY to 3L),
+        tier = 1,
+        materialCosts = mapOf(ItemKey.SUNBERRY to 5L, ItemKey.IRON_ORE to 3L, ItemKey.OAK_WOOD to 4L),
         baseDurationSeconds = 25L,
         craftingXpReward = 35L,
     )
@@ -232,8 +294,8 @@ sealed class CraftRecipe(
     data object CraftFrostmintWafer : TreatRecipe(
         treat = PetTreatItem.FrostmintWafer,
         outputQuantity = 2L,
-        requiredBuildingLevel = 1,
-        materialCosts = mapOf(ItemKey.RIVER_STONE to 3L, ItemKey.SUNBERRY to 4L),
+        tier = 1,
+        materialCosts = mapOf(ItemKey.SUNBERRY to 6L, ItemKey.RIVER_STONE to 4L),
         baseDurationSeconds = 25L,
         craftingXpReward = 35L,
     )
@@ -241,18 +303,29 @@ sealed class CraftRecipe(
     data object CraftStarlightHoneyDrop : TreatRecipe(
         treat = PetTreatItem.StarlightHoneyDrop,
         outputQuantity = 2L,
-        requiredBuildingLevel = 2,
-        materialCosts = mapOf(ItemKey.OAK_WOOD to 3L, ItemKey.RIVER_STONE to 3L, ItemKey.SUNBERRY to 6L),
+        tier = 2,
+        materialCosts = mapOf(ItemKey.SUNBERRY to 12L, ItemKey.OAK_WOOD to 4L),
+        catalystCosts = mapOf(ProgressionMaterialItem.Tier2Essence.id to 3L),
         baseDurationSeconds = 50L,
-        craftingXpReward = 60L,
+        craftingXpReward = 65L,
+    )
+
+    data object CraftAmberNectarTreat : TreatRecipe(
+        treat = PetTreatItem.AmberNectarTreat,
+        outputQuantity = 2L,
+        tier = 2,
+        materialCosts = mapOf(ItemKey.SUNBERRY to 14L, ItemKey.RIVER_STONE to 5L),
+        catalystCosts = mapOf(ProgressionMaterialItem.Tier2Essence.id to 4L),
+        baseDurationSeconds = 60L,
+        craftingXpReward = 75L,
     )
 
     // Alchemy Lab Campfire Meals
     data object CraftTrailblazersStew : StaminaRecipe(
         consumable = StaminaConsumableItem.TrailblazersStew,
         outputQuantity = 2L,
-        requiredBuildingLevel = 1,
-        materialCosts = mapOf(ItemKey.SUNBERRY to 4L, ItemKey.OAK_WOOD to 3L),
+        tier = 1,
+        materialCosts = mapOf(ItemKey.SUNBERRY to 6L, ItemKey.OAK_WOOD to 4L, ItemKey.RIVER_STONE to 2L),
         baseDurationSeconds = 25L,
         craftingXpReward = 35L,
     )
@@ -263,15 +336,18 @@ object RecipeCatalog {
         CraftRecipe.CraftOakClub,
         CraftRecipe.CraftFlintDagger,
         CraftRecipe.CraftSunfireBlade,
+        CraftRecipe.CraftStarfrostBlade,
         CraftRecipe.CraftSwiftleafBoots,
         CraftRecipe.CraftIronshodGreaves,
         CraftRecipe.CraftWindstriderSandals,
         CraftRecipe.CraftBarkskinVest,
         CraftRecipe.CraftPackweaverCloak,
         CraftRecipe.CraftStoneguardPlate,
+        CraftRecipe.CraftGlacierforgedMail,
         CraftRecipe.CraftBeastcallerBell,
         CraftRecipe.CraftWayfinderLantern,
         CraftRecipe.CraftHearthstoneCharm,
+        CraftRecipe.CraftStarlightAegisRune,
         CraftRecipe.CraftSunberryTart,
         CraftRecipe.CraftEmberSpiceBiscuit,
         CraftRecipe.CraftFrostmintWafer,

@@ -69,8 +69,8 @@ fun PersonalHomesteadScreen(
     modifier: Modifier = Modifier,
 ) {
     val tierInfo = HomesteadCatalog.tierInfo(homestead.cabinTier)
-    val cabinUpgradeCosts = HomesteadCatalog.upgradeCost(homestead.cabinTier)
-    val canAffordCabin = cabinUpgradeCosts != null && personalInventory.canAfford(cabinUpgradeCosts)
+    val cabinUpgradeCosts = HomesteadCatalog.allUpgradeCosts(homestead.cabinTier)
+    val canAffordCabin = cabinUpgradeCosts != null && personalInventory.canAffordItems(cabinUpgradeCosts)
     val perkBonuses = HomesteadCatalog.computePerkBonuses(homestead)
     val personalBadges = unlockedAchievements
         .filter { it.scope == AchievementScope.PLAYER && it.ownerId == player.id }
@@ -383,8 +383,8 @@ fun PersonalHomesteadScreen(
                 )
                 if (cabinUpgradeCosts != null) {
                     val nextTierInfo = HomesteadCatalog.tierInfo(homestead.cabinTier + 1)
-                    val costSummary = cabinUpgradeCosts.entries.joinToString(" • ") { (key, qty) ->
-                        "${personalInventory.quantityOf(key)}/$qty ${key.displayName}"
+                    val costSummary = cabinUpgradeCosts.entries.joinToString(" • ") { (itemId, qty) ->
+                        "${personalInventory.quantityOf(itemId)}/$qty ${com.aimfirststudios.walkrpg.domain.model.ItemDisplayResolver.resolve(itemId).displayName}"
                     }
                     Text(
                         text = "Next: Tier ${nextTierInfo.tier} ${nextTierInfo.title} ($costSummary)",

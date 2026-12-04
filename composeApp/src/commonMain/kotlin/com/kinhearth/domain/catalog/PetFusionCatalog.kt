@@ -151,6 +151,18 @@ object PetFusionCatalog {
         return PetFusionValidation.Valid(recipe)
     }
 
+    fun fusionCost(resultRarity: PetRarity): Map<String, Long> = when (resultRarity) {
+        PetRarity.MYTHIC -> mapOf(
+            ArenaRewardItem.StarlightShard.id to 5L,
+            ProgressionMaterialItem.Tier3Essence.id to 6L,
+        )
+        PetRarity.RARE,
+        PetRarity.COMMON -> mapOf(
+            ArenaRewardItem.StarlightShard.id to 2L,
+            ProgressionMaterialItem.Tier2Essence.id to 4L,
+        )
+    }
+
     fun inheritTraits(petA: Pet, petB: Pet): List<String> {
         val traitsA = PetTraitCatalog.resolvedTraitKeys(petA)
         val traitsB = PetTraitCatalog.resolvedTraitKeys(petB)

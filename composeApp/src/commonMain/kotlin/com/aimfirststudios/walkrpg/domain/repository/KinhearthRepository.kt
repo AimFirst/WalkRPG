@@ -24,6 +24,7 @@ import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.Tribe
 import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
+import com.aimfirststudios.walkrpg.domain.model.TribeDailyQuest
 import com.aimfirststudios.walkrpg.domain.model.TribeFusionCodexEntry
 import com.aimfirststudios.walkrpg.domain.model.TribeGift
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberProfile
@@ -65,6 +66,7 @@ data class KinhearthSnapshot(
     val dailyChestClaimedToday: Boolean = false,
     val currentChallengeDate: String = "",
     val unlockedAchievements: List<UnlockedAchievement> = emptyList(),
+    val sharedTribeQuests: List<TribeDailyQuest> = emptyList(),
     val lifetimeClaimedCraftsCount: Long = 0L,
     val lifetimeDefeatedBossesCount: Long = 0L,
 ) {
@@ -143,6 +145,17 @@ interface KinhearthRepository {
         updatedSunberryCount: Long,
     ): Pet
 
+    suspend fun adoptSanctuaryEggWithShards(
+        playerId: String,
+        tribeId: String,
+        species: String,
+        updatedEggShardCount: Long,
+    ): Pet
+
+    suspend fun assignPetToCampForaging(tribeId: String, petId: String)
+
+    suspend fun removePetFromCampForaging(tribeId: String, petId: String)
+
     suspend fun updateIncubatorPets(updatedPets: List<Pet>)
 
     suspend fun equipItem(
@@ -160,7 +173,7 @@ interface KinhearthRepository {
         playerId: String,
         recipeKey: String,
         updatedPersonalInventory: InventoryMap,
-        spentItemKeys: Set<ItemKey>,
+        spentItemIds: Set<String>,
         startedAtEpochMillis: Long,
         finishesAtEpochMillis: Long,
     ): CraftingJob
@@ -178,12 +191,20 @@ interface KinhearthRepository {
         buildingType: BuildingType,
         woodCost: Long,
         stoneCost: Long,
-        berryCost: Long,
+        oreCost: Long = 0L,
+        berryCost: Long = 0L,
+        starlightShardCost: Long = 0L,
     ): Int
 
     suspend fun donateToTribe(
         tribeId: String,
         itemKey: ItemKey,
+        amount: Long,
+    )
+
+    suspend fun donateItemToTribe(
+        tribeId: String,
+        itemId: String,
         amount: Long,
     )
 
@@ -265,7 +286,7 @@ interface KinhearthRepository {
     suspend fun upsertPlayerHomestead(
         homestead: PlayerHomestead,
         updatedPersonalInventory: InventoryMap? = null,
-        spentItemKeys: Set<ItemKey> = emptySet(),
+        spentItemIds: Set<String> = emptySet(),
     ): PlayerHomestead
 
     suspend fun upgradeHomesteadFurniture(
@@ -321,6 +342,20 @@ interface KinhearthRepository {
     suspend fun claimTribeGift(giftId: String): TribeGift
 
     fun observeTribeGifts(tribeId: String, recipientPlayerId: String): Flow<TribeGift>
+
+    suspend fun contributeToTribeDailyQuest(
+        tribeId: String,
+        questDate: String,
+        questKey: String,
+        delta: Long,
+    ): TribeDailyQuest
+
+    suspend fun claimTribeDailyQuestReward(
+        questId: String,
+        rewardItems: Map<String, Long>,
+    ): TribeDailyQuest
+
+    fun observeTribeDailyQuests(tribeId: String): Flow<TribeDailyQuest>
 
     suspend fun addSandboxTribeMember(
         tribeId: String,

@@ -104,6 +104,7 @@ fun HeroScreen(
         unlockedAchievements,
         activePartnerPet,
         activeAdventureHex,
+        exploredHexes,
     ) {
         HeroStatCalculator.compute(
             player = player,
@@ -114,6 +115,7 @@ fun HeroScreen(
             unlockedAchievements = unlockedAchievements,
             activePartnerPet = activePartnerPet,
             activeBiome = activeAdventureHex?.biome,
+            exploredHexes = exploredHexes,
         )
     }
 
@@ -303,15 +305,6 @@ private fun HeroHeaderBar(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (hasTribemates) {
-                    OutlinedButton(
-                        onClick = onSendGiftClick,
-                        enabled = !isBusy,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    ) {
-                        Text("🎁", style = MaterialTheme.typography.labelMedium)
-                    }
-                }
                 OutlinedButton(
                     onClick = onCustomizeClick,
                     enabled = !isBusy,

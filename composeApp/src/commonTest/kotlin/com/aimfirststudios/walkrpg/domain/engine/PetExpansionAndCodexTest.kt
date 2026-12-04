@@ -50,7 +50,7 @@ class PetExpansionAndCodexTest {
             name = PetSpeciesCatalog.infoFor(speciesKey).defaultHatchedName,
             species = speciesKey,
             stage = PetStage.ADULT,
-            bondXp = 3_800L,
+            bondXp = PetProgression.totalBondXpForLevel(20),
             hatchStepsRemaining = 0,
             level = 20,
             rarity = PetSpeciesCatalog.infoFor(speciesKey).rarity,
@@ -107,23 +107,25 @@ class PetExpansionAndCodexTest {
         assertEquals(1, hatched.unlockedTraits.size)
         assertEquals(PetTraitCatalog.Brawler, hatched.unlockedTraits[0])
 
-        // Feed non-favorite treat (SunberryTart: 350 base Bond XP)
+        // Feed non-favorite treat (SunberryTart: 600 base Bond XP)
         val nonFavFeed = PetProgression.feedTreat(hatched, PetTreatItem.SunberryTart)
         assertFalse(nonFavFeed.isFavoriteTreat)
-        assertEquals(350L, nonFavFeed.bondXpGained)
+        assertEquals(600L, nonFavFeed.bondXpGained)
 
-        // Feed favorite treat (EmberSpiceBiscuit: 380 * 2 = 760 Bond XP)
+        // Feed favorite treat (EmberSpiceBiscuit: 650 * 2 = 1300 Bond XP)
         val favFeed = PetProgression.feedTreat(nonFavFeed.updatedPet, PetTreatItem.EmberSpiceBiscuit)
         assertTrue(favFeed.isFavoriteTreat)
-        assertEquals(760L, favFeed.bondXpGained)
+        assertEquals(1_300L, favFeed.bondXpGained)
 
         // Raise to Lv. 10 (Teen -> 2 trait slots) and Lv. 20 (Adult -> 3 trait slots incl. signature)
-        val teen = PetProgression.applyWalkSteps(hatched, stepDelta = 1_800L).updatedPet
+        val teenSteps = PetProgression.totalBondXpForLevel(10) - hatched.bondXp
+        val teen = PetProgression.applyWalkSteps(hatched, stepDelta = teenSteps).updatedPet
         assertEquals(PetStage.TEEN, teen.stage)
         assertEquals(10, teen.level)
         assertEquals(2, teen.unlockedTraits.size)
 
-        val adult = PetProgression.applyWalkSteps(teen, stepDelta = 2_000L).updatedPet
+        val adultSteps = PetProgression.totalBondXpForLevel(20) - teen.bondXp
+        val adult = PetProgression.applyWalkSteps(teen, stepDelta = adultSteps).updatedPet
         assertEquals(PetStage.ADULT, adult.stage)
         assertEquals(20, adult.level)
         assertEquals(3, adult.unlockedTraits.size)
@@ -190,7 +192,7 @@ class PetExpansionAndCodexTest {
             name = "Cinder",
             species = PetSpeciesCatalog.EmberNewt.speciesKey,
             stage = PetStage.ADULT,
-            bondXp = 3_800L,
+            bondXp = PetProgression.totalBondXpForLevel(20),
             hatchStepsRemaining = 0,
             level = 20,
             rarity = PetRarity.COMMON,
@@ -202,7 +204,7 @@ class PetExpansionAndCodexTest {
             name = "Bramble",
             species = PetSpeciesCatalog.BramblePup.speciesKey,
             stage = PetStage.ADULT,
-            bondXp = 3_800L,
+            bondXp = PetProgression.totalBondXpForLevel(20),
             hatchStepsRemaining = 0,
             level = 20,
             rarity = PetRarity.COMMON,
@@ -214,7 +216,7 @@ class PetExpansionAndCodexTest {
             name = "Oakheart",
             species = PetSpeciesCatalog.ElderwoodTreant.speciesKey,
             stage = PetStage.ADULT,
-            bondXp = 3_800L,
+            bondXp = PetProgression.totalBondXpForLevel(20),
             hatchStepsRemaining = 0,
             level = 20,
             rarity = PetRarity.RARE,
@@ -291,9 +293,19 @@ class PetExpansionAndCodexTest {
 
         val emberEgg = backend.adoptSanctuaryEgg(initSnap.player.id, tribe.id, PetSpeciesCatalog.EmberNewt.speciesKey, 0L)
         val pebbleEgg = backend.adoptSanctuaryEgg(initSnap.player.id, tribe.id, PetSpeciesCatalog.PebbleTortoise.speciesKey, 0L)
-        val adultA = PetProgression.applyWalkSteps(emberEgg, 6_000L).updatedPet
-        val adultB = PetProgression.applyWalkSteps(pebbleEgg, 6_000L).updatedPet
+        val stepsToAdult = 2_000L + PetProgression.totalBondXpForLevel(20)
+        val adultA = PetProgression.applyWalkSteps(emberEgg, stepsToAdult).updatedPet
+        val adultB = PetProgression.applyWalkSteps(pebbleEgg, stepsToAdult).updatedPet
         backend.updateIncubatorPets(listOf(adultA, adultB))
+        val rareFusionCosts = PetFusionCatalog.fusionCost(PetRarity.RARE)
+        backend.grantPersonalRewards(
+            playerId = initSnap.player.id,
+            tribeId = tribe.id,
+            rewardItems = rareFusionCosts.mapValues { (_, qty) -> qty * 2L },
+            currentPersonalInventory = initSnap.personalInventory,
+            scoutingPoints = 0L,
+            currentTribeInventory = initSnap.tribeInventory,
+        )
 
         backend.fuseTribePets(
             tribeId = tribe.id,
@@ -311,8 +323,8 @@ class PetExpansionAndCodexTest {
         // Second fusion of same species should not duplicate codex row
         val ember2 = backend.adoptSanctuaryEgg(initSnap.player.id, tribe.id, PetSpeciesCatalog.EmberNewt.speciesKey, 0L)
         val pebble2 = backend.adoptSanctuaryEgg(initSnap.player.id, tribe.id, PetSpeciesCatalog.PebbleTortoise.speciesKey, 0L)
-        val adultA2 = PetProgression.applyWalkSteps(ember2, 6_000L).updatedPet
-        val adultB2 = PetProgression.applyWalkSteps(pebble2, 6_000L).updatedPet
+        val adultA2 = PetProgression.applyWalkSteps(ember2, stepsToAdult).updatedPet
+        val adultB2 = PetProgression.applyWalkSteps(pebble2, stepsToAdult).updatedPet
         backend.updateIncubatorPets(listOf(adultA2, adultB2))
         backend.fuseTribePets(
             tribeId = tribe.id,

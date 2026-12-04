@@ -174,8 +174,9 @@ class HeroStatCalculatorTest {
         assertTrue(summary.resourceYield.modifiers.any { it.sourceName == "Kindlehorn (Element Synergy)" })
         assertTrue(summary.stepStride.modifiers.any { it.sourceName == "Swiftleaf Boots" })
         assertTrue(summary.stepStride.modifiers.any { it.sourceName.contains("Swift-Footed") })
-        assertEquals("150", summary.maxCampfireStamina.totalDisplay)
+        assertEquals("165", summary.maxCampfireStamina.totalDisplay)
         assertTrue(summary.maxCampfireStamina.modifiers.any { it.sourceName == "Cozy Bed Lv. 3" })
+        assertTrue(summary.maxCampfireStamina.modifiers.any { it.sourceName == "Cabin Tier 3" })
     }
 
     @Test

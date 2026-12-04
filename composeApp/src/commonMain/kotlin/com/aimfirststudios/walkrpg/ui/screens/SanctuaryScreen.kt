@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.aimfirststudios.walkrpg.domain.engine.CampForagingResolver
 import com.aimfirststudios.walkrpg.domain.engine.ExpeditionResolver
 import com.aimfirststudios.walkrpg.domain.engine.HexMasteryRules
 import com.aimfirststudios.walkrpg.domain.engine.PetProgression
@@ -74,6 +75,7 @@ import com.kinhearth.domain.catalog.ConsumableCatalog
 import com.kinhearth.domain.catalog.CraftingCalculator
 import com.kinhearth.domain.catalog.PetSpeciesCatalog
 import com.kinhearth.domain.catalog.PetTraitCatalog
+import com.kinhearth.domain.catalog.ProgressionMaterialItem
 import kotlin.math.roundToInt
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
@@ -94,6 +96,7 @@ fun SanctuaryScreen(
     activeExpeditions: List<PetExpedition>,
     personalInventory: InventoryMap,
     tribeBuildings: TribeBuildingsMap,
+    maxCampForagingSlots: Int = CampForagingResolver.BASE_FORAGING_SLOTS,
     isLocalSandboxMode: Boolean,
     isBusy: Boolean,
     onEquipPet: (String) -> Unit,
@@ -101,6 +104,9 @@ fun SanctuaryScreen(
     onRenamePet: (String, String) -> Unit,
     onFeedTreat: (String, String) -> Unit,
     onAdoptEgg: () -> Unit,
+    onAdoptEggWithShards: () -> Unit = {},
+    onAssignCampForaging: (String) -> Unit = {},
+    onRemoveCampForaging: (String) -> Unit = {},
     onDispatchExpedition: (String, HexCoordinate, ExpeditionDuration) -> Unit,
     onClaimExpedition: (String) -> Unit,
     onFastForwardSandboxExpedition: (String) -> Unit,
@@ -127,10 +133,13 @@ fun SanctuaryScreen(
 
     val incubatorEntries = tribePets.filter { it.pet.isEgg }
     val hatchedEntries = tribePets.filter { !it.pet.isEgg }
+    val foragingEntries = hatchedEntries.filter { it.custody.role == PetCustodyRole.CAMP_FORAGING }
     val wildExploredHexes = exploredHexes.filter { !it.isCitadel }
     val availableTreats = ConsumableCatalog.allTreats.filter { personalInventory.quantityOf(it.id) > 0L }
     val sunberriesHave = personalInventory.quantityOf(ItemKey.SUNBERRY)
+    val eggShardsHave = personalInventory.quantityOf(ProgressionMaterialItem.EggShard.id)
     val canAdoptEgg = sunberriesHave >= KinhearthViewModel.EGG_ADOPTION_SUNBERRY_COST
+    val canAdoptWithShards = eggShardsHave >= CampForagingResolver.EGG_SHARD_ADOPTION_COST
     val discoveredCodexCount = remember(tribePets, fusionCodex) {
         val fromCodex = fusionCodex.map { PetSpeciesCatalog.infoFor(it.resultSpecies).speciesKey }
         val fromOwned = tribePets.filter { !it.pet.isEgg }.map { it.pet.speciesInfo.speciesKey }
@@ -360,6 +369,16 @@ fun SanctuaryScreen(
                     }
                 }
 
+                OutlinedButton(
+                    onClick = onAdoptEggWithShards,
+                    enabled = !isBusy && canAdoptWithShards,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        "Incubate Egg with Egg Shards ($eggShardsHave/${CampForagingResolver.EGG_SHARD_ADOPTION_COST} Shards)",
+                    )
+                }
+
                 if (incubatorEntries.isEmpty()) {
                     Text(
                         text = "No eggs currently incubating. Adopt a new elemental Mystery Egg using Sunberries!",
@@ -435,10 +454,94 @@ fun SanctuaryScreen(
             }
         }
 
+        // Camp Foraging Slots Card
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(20.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Camp Foraging Slots (${foragingEntries.size}/$maxCampForagingSlots)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = KinhearthPalette.MossGreen,
+                        )
+                        Text(
+                            text = "Benched companions passively earn Bond XP and gather Sunberries & Egg Shards while you walk (Sanctuary Lv.3 & Lv.5 unlock extra slots).",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = KinhearthPalette.MutedSage,
+                        )
+                    }
+                }
+                if (foragingEntries.isEmpty()) {
+                    Text(
+                        text = "No companions assigned yet. Tap 'Forage' on any hatched Sanctuary companion below.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = KinhearthPalette.MutedSage,
+                    )
+                } else {
+                    foragingEntries.forEach { entry ->
+                        val pet = entry.pet
+                        Surface(
+                            color = KinhearthPalette.CardElevated,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    PetAvatarCanvas(pet = pet)
+                                    Column {
+                                        Text(
+                                            text = "${pet.name} (Lv.${pet.level})",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        Text(
+                                            text = "Gathering Herbs & Egg Shards • Foraging ${pet.currentStats.foraging}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = KinhearthPalette.MossGreen,
+                                        )
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = { onRemoveCampForaging(pet.id) },
+                                    enabled = !isBusy,
+                                ) {
+                                    Text("Recall")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Adult Fusion Altar
         PetFusionAltarCard(
             tribePets = tribePets,
             fusionCodex = fusionCodex,
+            personalInventory = personalInventory,
             isBusy = isBusy,
             onOpenFusionAltar = { showFusionSheet = true },
         )
@@ -473,6 +576,7 @@ fun SanctuaryScreen(
                         val equippedByMe = entry.isEquippedBy(player.id)
                         val inSanctuary = entry.isAvailableInSanctuary
                         val onExpedition = entry.isOnExpedition
+                        val isCampForaging = entry.isCampForaging
 
                         Surface(
                             color = KinhearthPalette.CardElevated,
@@ -535,6 +639,7 @@ fun SanctuaryScreen(
                                         )
                                         val custodyLabel = when {
                                             equippedByMe -> "Active Partner (Walking with you)"
+                                            isCampForaging -> "Foraging at Camp (earning Bond XP & Shards)"
                                             onExpedition -> "Out on Sanctuary Expedition"
                                             inSanctuary -> "Resting in Sanctuary"
                                             entry.custody.role == PetCustodyRole.ACTIVE_PARTNER -> "Walking with a Tribe member"
@@ -623,6 +728,28 @@ fun SanctuaryScreen(
                                         ),
                                     ) {
                                         Text("Expedition")
+                                    }
+                                }
+
+                                if (inSanctuary || isCampForaging) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (isCampForaging) {
+                                                onRemoveCampForaging(pet.id)
+                                            } else {
+                                                onAssignCampForaging(pet.id)
+                                            }
+                                        },
+                                        enabled = !isBusy && (isCampForaging || foragingEntries.size < maxCampForagingSlots),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(
+                                            when {
+                                                isCampForaging -> "Recall from Camp Foraging"
+                                                foragingEntries.size < maxCampForagingSlots -> "Assign to Camp Foraging (${foragingEntries.size}/$maxCampForagingSlots)"
+                                                else -> "Camp Foraging Slots Full (${foragingEntries.size}/$maxCampForagingSlots)"
+                                            }
+                                        )
                                     }
                                 }
 
@@ -840,6 +967,7 @@ fun SanctuaryScreen(
         PetFusionBottomSheet(
             eligibleAdults = eligibleAdults,
             fusionCodex = fusionCodex,
+            personalInventory = personalInventory,
             isBusy = isBusy,
             onDismiss = { showFusionSheet = false },
             onFusePets = onFusePets,

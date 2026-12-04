@@ -43,6 +43,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.aimfirststudios.walkrpg.domain.model.InventoryMap
+import com.aimfirststudios.walkrpg.domain.model.ItemDisplayResolver
 import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.domain.model.TribeFusionCodexEntry
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
@@ -59,6 +61,7 @@ import com.kinhearth.ui.sprites.SpriteStripAnimator
 fun PetFusionAltarCard(
     tribePets: List<TribePetWithCustody>,
     fusionCodex: List<TribeFusionCodexEntry>,
+    personalInventory: InventoryMap = InventoryMap(),
     isBusy: Boolean,
     onOpenFusionAltar: () -> Unit,
     modifier: Modifier = Modifier,
@@ -149,6 +152,7 @@ fun PetFusionAltarCard(
 fun PetFusionBottomSheet(
     eligibleAdults: List<TribePetWithCustody>,
     fusionCodex: List<TribeFusionCodexEntry>,
+    personalInventory: InventoryMap = InventoryMap(),
     isBusy: Boolean,
     onDismiss: () -> Unit,
     onFusePets: (petAId: String, petBId: String, customName: String) -> Unit,
@@ -243,10 +247,21 @@ fun PetFusionBottomSheet(
             }
 
             if (previewRecipe != null && petA != null && petB != null) {
+                val fusionCosts = PetFusionCatalog.fusionCost(previewRecipe.resultSpecies.rarity)
+                val canAffordFusion = personalInventory.canAffordItems(fusionCosts)
+                val costText = fusionCosts.entries.joinToString(" • ") { (itemId, qty) ->
+                    "${personalInventory.quantityOf(itemId)}/$qty ${ItemDisplayResolver.resolve(itemId).displayName}"
+                }
                 FusionResultPreviewCard(
                     recipe = previewRecipe,
                     isDiscovered = isDiscovered,
                     inheritedTraitKeys = PetFusionCatalog.inheritTraits(petA.pet, petB.pet),
+                )
+
+                Text(
+                    text = "Fusion Ritual Cost: $costText",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (canAffordFusion) KinhearthPalette.MossGreen else KinhearthPalette.ErrorCrimson,
                 )
 
                 OutlinedTextField(
@@ -263,6 +278,9 @@ fun PetFusionBottomSheet(
                     color = KinhearthPalette.ErrorCrimson,
                 )
             }
+
+            val canAffordSelectedFusion = previewRecipe == null ||
+                personalInventory.canAffordItems(PetFusionCatalog.fusionCost(previewRecipe.resultSpecies.rarity))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -282,7 +300,7 @@ fun PetFusionBottomSheet(
                             onDismiss()
                         }
                     },
-                    enabled = !isBusy && previewRecipe != null && draftName.trim().isNotBlank(),
+                    enabled = !isBusy && previewRecipe != null && canAffordSelectedFusion && draftName.trim().isNotBlank(),
                     modifier = Modifier.weight(1.4f),
                 ) {
                     Text("Fuse Adults")

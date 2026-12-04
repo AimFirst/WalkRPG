@@ -117,12 +117,13 @@ object ExpeditionResolver {
 
         val drops = mutableMapOf<ItemKey, Long>()
         val biome = targetHex.biome
-        val totalWeight = biome.woodWeight + biome.stoneWeight + biome.berryWeight
+        val totalWeight = biome.woodWeight + biome.stoneWeight + biome.oreWeight + biome.berryWeight
         repeat(totalDrops.toInt()) {
             val roll = random.nextInt(totalWeight)
             val item = when {
                 roll < biome.woodWeight -> ItemKey.OAK_WOOD
                 roll < biome.woodWeight + biome.stoneWeight -> ItemKey.RIVER_STONE
+                roll < biome.woodWeight + biome.stoneWeight + biome.oreWeight -> ItemKey.IRON_ORE
                 else -> ItemKey.SUNBERRY
             }
             drops[item] = (drops[item] ?: 0L) + 1L

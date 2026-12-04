@@ -44,11 +44,13 @@ import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.catalog.AchievementStatBonuses
+import com.kinhearth.domain.catalog.ArenaRewardItem
 import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.CraftRecipe
 import com.kinhearth.domain.catalog.CraftingCalculator
 import com.kinhearth.domain.catalog.EquipmentCatalog
 import com.kinhearth.domain.catalog.HomesteadPerkBonuses
+import com.kinhearth.domain.catalog.ProgressionMaterialItem
 import com.kinhearth.domain.catalog.RecipeCatalog
 import com.kinhearth.domain.catalog.RecipeCategory
 import com.kinhearth.domain.catalog.SkillType
@@ -195,9 +197,47 @@ fun ForgeCraftingScreen(
                         modifier = Modifier.weight(1f),
                     )
                     ResourcePill(
+                        label = "Iron Ore",
+                        quantity = personalInventory.quantityOf(ItemKey.IRON_ORE),
+                        accent = KinhearthPalette.Parchment,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ResourcePill(
                         label = "Sunberry",
                         quantity = personalInventory.quantityOf(ItemKey.SUNBERRY),
                         accent = KinhearthPalette.SunberryCoral,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ResourcePill(
+                        label = "T2 Essence",
+                        quantity = personalInventory.quantityOf(ProgressionMaterialItem.Tier2Essence.id),
+                        accent = KinhearthPalette.MossGreen,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ResourcePill(
+                        label = "T3 Essence",
+                        quantity = personalInventory.quantityOf(ProgressionMaterialItem.Tier3Essence.id),
+                        accent = KinhearthPalette.MossGreen,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ResourcePill(
+                        label = "Trophies",
+                        quantity = personalInventory.quantityOf(ArenaRewardItem.Tier1MonsterTrophy.id) +
+                            personalInventory.quantityOf(ArenaRewardItem.Tier2MonsterTrophy.id) +
+                            personalInventory.quantityOf(ArenaRewardItem.Tier3MonsterTrophy.id),
+                        accent = KinhearthPalette.SunberryCoral,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ResourcePill(
+                        label = "Shards",
+                        quantity = personalInventory.quantityOf(ArenaRewardItem.StarlightShard.id),
+                        accent = KinhearthPalette.HearthAmber,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -250,7 +290,7 @@ fun ForgeCraftingScreen(
                 filteredRecipes.forEach { recipe ->
                     val stationLevel = tribeBuildings.levelOf(recipe.station.buildingType)
                     val isUnlocked = stationLevel >= recipe.requiredBuildingLevel
-                    val canAfford = personalInventory.canAfford(recipe.materialCosts)
+                    val canAfford = personalInventory.canAffordItems(recipe.allItemCosts)
                     val effectiveSeconds = CraftingCalculator.effectiveDurationSeconds(
                         recipe = recipe,
                         craftingSkillLevel = craftingLv,
@@ -488,8 +528,8 @@ private fun RecipeCard(
                 }
             }
 
-            val costText = recipe.materialCosts.entries.joinToString(" • ") { (key, qty) ->
-                "$qty ${key.displayName}"
+            val costText = recipe.allItemCosts.entries.joinToString(" • ") { (itemId, qty) ->
+                "$qty ${ItemDisplayResolver.resolve(itemId).displayName}"
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),

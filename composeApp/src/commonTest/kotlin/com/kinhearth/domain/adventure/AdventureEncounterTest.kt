@@ -147,7 +147,7 @@ class AdventureEncounterTest {
                 assertEquals(0, encounter.damageDealt)
                 val expectedSkill = when (node.primaryItem) {
                     ItemKey.OAK_WOOD -> SkillType.WOODCUTTING.dbKey
-                    ItemKey.RIVER_STONE -> SkillType.MINING.dbKey
+                    ItemKey.RIVER_STONE, ItemKey.IRON_ORE -> SkillType.MINING.dbKey
                     ItemKey.SUNBERRY -> SkillType.HERBALISM.dbKey
                     ItemKey.SCOUTING_POINTS -> SkillType.WOODCUTTING.dbKey
                 }

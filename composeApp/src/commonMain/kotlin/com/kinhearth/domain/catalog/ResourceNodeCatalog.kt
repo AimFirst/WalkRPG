@@ -80,12 +80,23 @@ object ResourceNodeCatalog {
         description = "Resilient alpine flora thriving along frozen ridge crags.",
     )
 
+    val IronVein = ResourceNodeDefinition(
+        nodeKey = "node_iron_vein",
+        displayName = "Iron Ore Vein",
+        shortBadge = "IRON",
+        biome = HexBiome.MOSSY_QUARRY,
+        primaryItem = ItemKey.IRON_ORE,
+        dropLabel = "Iron Ore",
+        description = "Metallic ore seam rich in forgeable iron.",
+    )
+
     val all: List<ResourceNodeDefinition> = listOf(
         OakTree,
         RiverBoulder,
         SunberryBush,
         CrystalVein,
         FrostHerb,
+        IronVein,
     )
 
     fun byBiome(biome: HexBiome): ResourceNodeDefinition? =

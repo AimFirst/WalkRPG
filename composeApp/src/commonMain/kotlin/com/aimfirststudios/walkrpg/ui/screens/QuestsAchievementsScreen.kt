@@ -66,6 +66,7 @@ fun QuestsAchievementsScreen(
     onboardingProgress: PlayerOnboardingProgress?,
     dailyChallenges: List<PlayerDailyChallenge>,
     dailyChestClaimedToday: Boolean,
+    sharedTribeQuests: List<com.aimfirststudios.walkrpg.domain.model.TribeDailyQuest> = emptyList(),
     unlockedAchievements: List<UnlockedAchievement>,
     achievementBonuses: AchievementStatBonuses,
     achievementPoints: Int,
@@ -73,6 +74,7 @@ fun QuestsAchievementsScreen(
     isBusy: Boolean,
     onClaimDailyChallenge: (String) -> Unit,
     onClaimDailySupplyChest: () -> Unit,
+    onClaimSharedTribeQuest: (String) -> Unit = {},
     onNavigateToOnboardingTarget: (OnboardingTargetTab) -> Unit,
     onOpenHomestead: () -> Unit,
     modifier: Modifier = Modifier,
@@ -104,11 +106,14 @@ fun QuestsAchievementsScreen(
         when (selectedTab) {
             QuestsTab.DAILY -> {
                 DailyChallengesTabContent(
+                    playerId = playerId,
                     dailyChallenges = dailyChallenges,
                     dailyChestClaimedToday = dailyChestClaimedToday,
+                    sharedTribeQuests = sharedTribeQuests,
                     isBusy = isBusy,
                     onClaimDailyChallenge = onClaimDailyChallenge,
                     onClaimDailySupplyChest = onClaimDailySupplyChest,
+                    onClaimSharedTribeQuest = onClaimSharedTribeQuest,
                 )
             }
 
@@ -138,15 +143,136 @@ fun QuestsAchievementsScreen(
 
 @Composable
 private fun DailyChallengesTabContent(
+    playerId: String,
     dailyChallenges: List<PlayerDailyChallenge>,
     dailyChestClaimedToday: Boolean,
+    sharedTribeQuests: List<com.aimfirststudios.walkrpg.domain.model.TribeDailyQuest> = emptyList(),
     isBusy: Boolean,
     onClaimDailyChallenge: (String) -> Unit,
     onClaimDailySupplyChest: () -> Unit,
+    onClaimSharedTribeQuest: (String) -> Unit = {},
 ) {
     val completedCount = dailyChallenges.count { it.isCompleted }
     val chestReady = !dailyChestClaimedToday && dailyChallenges.size == 3 && completedCount == 3
     val chestReward = DailyChallengeCatalog.supplyChestReward
+
+    if (sharedTribeQuests.isNotEmpty()) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(20.dp),
+            border = if (sharedTribeQuests.any { it.canClaim(playerId) }) BorderStroke(1.5.dp, KinhearthPalette.MossGreen) else null,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Shared Daily Tribe Quests (Co-op)",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = KinhearthPalette.MossGreen,
+                )
+                Text(
+                    text = "Every Tribe member's steps and bounty wins advance these goals together to unlock Starlight Shards and Pet Treats for everyone.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = KinhearthPalette.MutedSage,
+                )
+
+                sharedTribeQuests.forEach { quest ->
+                    val def = com.kinhearth.domain.catalog.SharedTribeQuestCatalog.byKey(quest.questKey)
+                    val title = def?.title ?: quest.questKey
+                    val desc = def?.description ?: ""
+                    val rewardSummary = def?.rewardSummary ?: ""
+                    Surface(
+                        color = KinhearthPalette.CardElevated,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (def != null) {
+                                    SpriteStripAnimator(
+                                        spec = def.sprite,
+                                        fallbackTint = KinhearthPalette.MossGreen,
+                                        fallbackBadgeText = "TRIBE",
+                                        contentDescription = title,
+                                        modifier = Modifier.size(40.dp),
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = KinhearthPalette.Parchment,
+                                    )
+                                    if (desc.isNotEmpty()) {
+                                        Text(
+                                            text = desc,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = KinhearthPalette.MutedSage,
+                                        )
+                                    }
+                                    if (rewardSummary.isNotEmpty()) {
+                                        Text(
+                                            text = "Reward each member: $rewardSummary",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = KinhearthPalette.HearthAmber,
+                                        )
+                                    }
+                                }
+                            }
+
+                            LinearProgressIndicator(
+                                progress = { quest.progressFraction },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp),
+                                color = if (quest.isCompleted) KinhearthPalette.MossGreen else KinhearthPalette.HearthAmber,
+                                trackColor = KinhearthPalette.CardPine,
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "${quest.progress} / ${quest.target}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = KinhearthPalette.Parchment,
+                                )
+                                Button(
+                                    onClick = { onClaimSharedTribeQuest(quest.id) },
+                                    enabled = !isBusy && quest.canClaim(playerId),
+                                ) {
+                                    Text(
+                                        when {
+                                            quest.hasClaimed(playerId) -> "Claimed ✓"
+                                            quest.canClaim(playerId) -> "Claim Reward"
+                                            else -> "In Progress"
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

@@ -98,7 +98,7 @@ class CombatGambitsAndGiftsTest {
             playerId = rowanInit.player.id,
             recipeKey = EquipmentItem.SunfireBlade.id,
             updatedPersonalInventory = InventoryMap(),
-            spentItemKeys = emptySet(),
+            spentItemIds = emptySet(),
             startedAtEpochMillis = 1_000L,
             finishesAtEpochMillis = 2_000L,
         )
@@ -116,51 +116,24 @@ class CombatGambitsAndGiftsTest {
         val miaInit = backend.loadSnapshot("sandbox-mia@kinhearth.dev", "Mia")
         backend.joinTribeByInviteCode(miaInit.player, tribe.inviteCode)
 
-        // Switch back to Rowan and verify self-gift & over-quantity fail
+        // Direct player-to-player item trading is disabled in Milestone 2
         backend.signInWithEmail("rowan@kinhearth.dev", "secret123")
-        assertFailsWith<IllegalArgumentException> {
-            backend.sendTribeGift(tribe.id, rowanInit.player.id, EquipmentItem.SunfireBlade.id, 1L, "To self")
-        }
-        assertFailsWith<IllegalArgumentException> {
-            backend.sendTribeGift(tribe.id, miaInit.player.id, EquipmentItem.SunfireBlade.id, 2L, "Too many")
+        val rowanPreGift = backend.loadSnapshot("sandbox-rowan@kinhearth.dev", "Rowan")
+        assertTrue(rowanPreGift.personalInventory.giftableItems().isEmpty())
+        assertFailsWith<IllegalStateException> {
+            backend.sendTribeGift(
+                tribeId = tribe.id,
+                recipientPlayerId = miaInit.player.id,
+                itemKey = EquipmentItem.SunfireBlade.id,
+                quantity = 1L,
+                message = "For your Tier II dungeon run!",
+            )
         }
 
-        // Rowan gifts her equipped Sunfire Blade to Mia -> inventory drops to 0 and weapon unequips
-        val gift = backend.sendTribeGift(
-            tribeId = tribe.id,
-            recipientPlayerId = miaInit.player.id,
-            itemKey = EquipmentItem.SunfireBlade.id,
-            quantity = 1L,
-            message = "For your Tier II dungeon run!",
-        )
-        assertFalse(gift.claimed)
-
+        // Rowan keeps her equipped Sunfire Blade
         val rowanPostGift = backend.loadSnapshot("sandbox-rowan@kinhearth.dev", "Rowan")
-        assertEquals(0L, rowanPostGift.personalInventory.quantityOf(EquipmentItem.SunfireBlade.id))
-        assertNull(rowanPostGift.playerLoadout.itemIn(EquipmentSlot.WEAPON))
-        assertEquals(1, rowanPostGift.sentGifts.size)
-        assertTrue(rowanPostGift.tribeActivityFeed.any { it.eventType == "gift_sent" })
-
-        // Unauthorized claim by Rowan fails
-        assertFailsWith<IllegalArgumentException> {
-            backend.claimTribeGift(gift.id)
-        }
-
-        // Mia signs in, sees the gift in her mailbox, and claims it
-        backend.signInWithEmail("mia@kinhearth.dev", "secret123")
-        val miaMailbox = backend.loadSnapshot("sandbox-mia@kinhearth.dev", "Mia")
-        assertEquals(1, miaMailbox.incomingGifts.size)
-        val claimed = backend.claimTribeGift(gift.id)
-        assertTrue(claimed.claimed)
-
-        // Double claim fails
-        assertFailsWith<IllegalArgumentException> {
-            backend.claimTribeGift(gift.id)
-        }
-
-        val miaAfterClaim = backend.loadSnapshot("sandbox-mia@kinhearth.dev", "Mia")
-        assertTrue(miaAfterClaim.incomingGifts.isEmpty())
-        assertEquals(1L, miaAfterClaim.personalInventory.quantityOf(EquipmentItem.SunfireBlade.id))
+        assertEquals(1L, rowanPostGift.personalInventory.quantityOf(EquipmentItem.SunfireBlade.id))
+        assertEquals(EquipmentItem.SunfireBlade, rowanPostGift.playerLoadout.itemIn(EquipmentSlot.WEAPON))
     }
 
     @Test
@@ -204,6 +177,9 @@ class CombatGambitsAndGiftsTest {
         assertEquals(2, elenaEntry.homestead.cabinTier)
         assertEquals(2, elenaEntry.homestead.cozyBedLevel)
         assertEquals(2, elenaEntry.homestead.achievementPoints)
-        assertEquals(setOf(ItemKey.OAK_WOOD, ItemKey.RIVER_STONE), HomesteadCatalog.upgradeCost(1)?.keys)
+        assertEquals(
+            setOf(ItemKey.OAK_WOOD, ItemKey.RIVER_STONE, ItemKey.IRON_ORE, ItemKey.SUNBERRY),
+            HomesteadCatalog.upgradeCost(1)?.keys,
+        )
     }
 }

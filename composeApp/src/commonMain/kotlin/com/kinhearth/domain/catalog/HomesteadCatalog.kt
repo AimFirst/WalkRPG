@@ -12,9 +12,21 @@ data class CabinTierInfo(
     val title: String,
     val description: String,
     val upgradeCosts: Map<ItemKey, Long>,
+    val starlightShardCost: Long = 0L,
+    val cabinStaminaCapBonus: Int = 0,
 ) : HasSprite {
     override val sprite: SpriteSpec
         get() = VillagePropSprites.homesteadCabin(tier)
+
+    val allUpgradeCosts: Map<String, Long>
+        get() = buildMap {
+            upgradeCosts.forEach { (key, qty) ->
+                if (qty > 0L) put(key.dbKey, qty)
+            }
+            if (starlightShardCost > 0L) {
+                put(ArenaRewardItem.StarlightShard.id, starlightShardCost)
+            }
+        }
 }
 
 enum class HomesteadFurnitureType(
@@ -108,6 +120,7 @@ data class HomesteadFurnitureDefinition(
 
 data class HomesteadPerkBonuses(
     val maxCampfireStaminaBonus: Int = 0,
+    val cabinStaminaCapBonus: Int = 0,
     val campfireRestRegenBonusPct: Double = 0.0,
     val alchemyCraftSpeedReductionPct: Double = 0.0,
     val alchemyTreatBonusPct: Double = 0.0,
@@ -154,30 +167,60 @@ object HomesteadCatalog {
             title = "Trailblazer Tent",
             description = "A cozy canvas camp beside the Citadel hearth sheltering your core cabin furnishings.",
             upgradeCosts = emptyMap(),
+            starlightShardCost = 0L,
+            cabinStaminaCapBonus = 0,
         ),
         CabinTierInfo(
             tier = 2,
             title = "Timber Cabin",
             description = "Hand-hewn oak walls and a porch lantern giving your workshop and resting nook room to breathe.",
-            upgradeCosts = mapOf(ItemKey.OAK_WOOD to 15L, ItemKey.RIVER_STONE to 10L),
+            upgradeCosts = mapOf(
+                ItemKey.OAK_WOOD to 25L,
+                ItemKey.RIVER_STONE to 20L,
+                ItemKey.IRON_ORE to 12L,
+                ItemKey.SUNBERRY to 10L,
+            ),
+            starlightShardCost = 0L,
+            cabinStaminaCapBonus = 0,
         ),
         CabinTierInfo(
             tier = 3,
             title = "Hearthstone Lodge",
-            description = "Warm stone chimney lodge with curling hearth smoke and sturdy rafters.",
-            upgradeCosts = mapOf(ItemKey.OAK_WOOD to 30L, ItemKey.RIVER_STONE to 24L, ItemKey.SUNBERRY to 10L),
+            description = "Warm stone chimney lodge with curling hearth smoke and +15 Max Campfire Stamina.",
+            upgradeCosts = mapOf(
+                ItemKey.OAK_WOOD to 60L,
+                ItemKey.RIVER_STONE to 50L,
+                ItemKey.IRON_ORE to 35L,
+                ItemKey.SUNBERRY to 25L,
+            ),
+            starlightShardCost = 3L,
+            cabinStaminaCapBonus = 15,
         ),
         CabinTierInfo(
             tier = 4,
             title = "Elderwood Manor",
-            description = "Twin-gabled woodland hall flying Tribe banners over an expanded craft & study loft.",
-            upgradeCosts = mapOf(ItemKey.OAK_WOOD to 55L, ItemKey.RIVER_STONE to 42L, ItemKey.SUNBERRY to 20L),
+            description = "Twin-gabled woodland hall flying Tribe banners over an expanded craft loft (+30 Max Stamina).",
+            upgradeCosts = mapOf(
+                ItemKey.OAK_WOOD to 110L,
+                ItemKey.RIVER_STONE to 95L,
+                ItemKey.IRON_ORE to 70L,
+                ItemKey.SUNBERRY to 45L,
+            ),
+            starlightShardCost = 6L,
+            cabinStaminaCapBonus = 30,
         ),
         CabinTierInfo(
             tier = 5,
             title = "Starlit Sanctuary Hall",
-            description = "Astral-roofed homestead sanctuary filled with glowing hearth warmth and masterwork furnishings.",
-            upgradeCosts = mapOf(ItemKey.OAK_WOOD to 90L, ItemKey.RIVER_STONE to 70L, ItemKey.SUNBERRY to 35L),
+            description = "Astral-roofed homestead sanctuary filled with glowing hearth warmth (+50 Max Stamina).",
+            upgradeCosts = mapOf(
+                ItemKey.OAK_WOOD to 180L,
+                ItemKey.RIVER_STONE to 150L,
+                ItemKey.IRON_ORE to 120L,
+                ItemKey.SUNBERRY to 75L,
+            ),
+            starlightShardCost = 10L,
+            cabinStaminaCapBonus = 50,
         ),
     )
 
@@ -212,6 +255,12 @@ object HomesteadCatalog {
         return tierInfo(nextTier).upgradeCosts
     }
 
+    fun allUpgradeCosts(currentTier: Int): Map<String, Long>? {
+        val nextTier = currentTier + 1
+        if (nextTier > MAX_CABIN_TIER) return null
+        return tierInfo(nextTier).allUpgradeCosts
+    }
+
     fun furnitureFor(type: HomesteadFurnitureType): HomesteadFurnitureDefinition =
         furnitureByType.getValue(type)
 
@@ -221,8 +270,10 @@ object HomesteadCatalog {
         val shelfLv = safe.alchemistShelfLevel.coerceIn(1, MAX_FURNITURE_LEVEL)
         val deskLv = safe.explorersDeskLevel.coerceIn(1, MAX_FURNITURE_LEVEL)
         val cushionLv = safe.petCushionLevel.coerceIn(1, MAX_FURNITURE_LEVEL)
+        val cabinBonus = tierInfo(safe.cabinTier).cabinStaminaCapBonus
         return HomesteadPerkBonuses(
-            maxCampfireStaminaBonus = (bedLv - 1) * 25,
+            maxCampfireStaminaBonus = (bedLv - 1) * 25 + cabinBonus,
+            cabinStaminaCapBonus = cabinBonus,
             campfireRestRegenBonusPct = (bedLv - 1) * 0.10,
             alchemyCraftSpeedReductionPct = (shelfLv - 1) * 0.05,
             alchemyTreatBonusPct = (shelfLv - 1) * 0.08,

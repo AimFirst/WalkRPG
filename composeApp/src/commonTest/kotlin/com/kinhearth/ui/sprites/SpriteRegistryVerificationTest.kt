@@ -16,7 +16,9 @@ import com.kinhearth.domain.catalog.HomesteadCatalog
 import com.kinhearth.domain.catalog.MonsterCatalog
 import com.kinhearth.domain.catalog.OnboardingCatalog
 import com.kinhearth.domain.catalog.PetSpeciesCatalog
+import com.kinhearth.domain.catalog.ProgressionMaterialCatalog
 import com.kinhearth.domain.catalog.ResourceNodeCatalog
+import com.kinhearth.domain.catalog.SharedTribeQuestCatalog
 import com.kinhearth.domain.catalog.WorldBossCatalog
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -104,6 +106,9 @@ class SpriteRegistryVerificationTest {
         ArenaRewardCatalog.all.forEach { reward ->
             add(CatalogSpriteEntry("ArenaRewardCatalog", reward.id, reward.sprite))
         }
+        ProgressionMaterialCatalog.all.forEach { material ->
+            add(CatalogSpriteEntry("ProgressionMaterialCatalog", material.id, material.sprite))
+        }
         EquipmentCatalog.all.forEach { gear ->
             add(CatalogSpriteEntry("EquipmentCatalog", gear.id, gear.sprite))
         }
@@ -140,6 +145,9 @@ class SpriteRegistryVerificationTest {
         )
         OnboardingCatalog.steps.forEach { step ->
             add(CatalogSpriteEntry("OnboardingCatalog", step.key, step.sprite))
+        }
+        SharedTribeQuestCatalog.all.forEach { quest ->
+            add(CatalogSpriteEntry("SharedTribeQuestCatalog", quest.key, quest.sprite))
         }
 
         // 8. Hero Sprite Sets
@@ -211,6 +219,7 @@ class SpriteRegistryVerificationTest {
             "ConsumableCatalog.treat" to ConsumableCatalog.allTreats.map { it.sprite.resourceKey },
             "ConsumableCatalog.stamina" to ConsumableCatalog.allStaminaConsumables.map { it.sprite.resourceKey },
             "ArenaRewardCatalog" to ArenaRewardCatalog.all.map { it.sprite.resourceKey },
+            "ProgressionMaterialCatalog" to ProgressionMaterialCatalog.all.map { it.sprite.resourceKey },
             "EquipmentCatalog" to EquipmentCatalog.all.map { it.sprite.resourceKey },
             "ResourceNodeCatalog" to ResourceNodeCatalog.all.map { it.sprite.resourceKey },
             "MonsterCatalog" to MonsterCatalog.all.map { it.sprite.resourceKey },
@@ -218,6 +227,7 @@ class SpriteRegistryVerificationTest {
             "AchievementCatalog" to AchievementCatalog.all.map { it.sprite.resourceKey },
             "DailyChallengeCatalog" to DailyChallengeCatalog.all.map { it.sprite.resourceKey },
             "OnboardingCatalog" to OnboardingCatalog.steps.map { it.sprite.resourceKey },
+            "SharedTribeQuestCatalog" to SharedTribeQuestCatalog.all.map { it.sprite.resourceKey },
         )
 
         for ((groupName, keys) in uniqueCatalogGroups) {
@@ -266,6 +276,7 @@ class SpriteRegistryVerificationTest {
             ConsumableCatalog.allTreats.forEach { add(it.id) }
             ConsumableCatalog.allStaminaConsumables.forEach { add(it.id) }
             ArenaRewardCatalog.all.forEach { add(it.id) }
+            ProgressionMaterialCatalog.all.forEach { add(it.id) }
         }
         allItemIds.forEach { itemId ->
             val resolvedSprite = ItemDisplayResolver.resolve(itemId).sprite

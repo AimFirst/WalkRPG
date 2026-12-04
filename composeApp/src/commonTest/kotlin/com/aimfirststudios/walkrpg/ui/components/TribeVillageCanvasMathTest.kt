@@ -60,18 +60,13 @@ class TribeVillageCanvasMathTest {
             mapOf(
                 ItemKey.OAK_WOOD.dbKey to cost.oakWood - 1L,
                 ItemKey.RIVER_STONE.dbKey to cost.riverStone,
+                ItemKey.IRON_ORE.dbKey to cost.ironOre,
                 ItemKey.SUNBERRY.dbKey to cost.sunberry,
             )
         )
         assertFalse(isBuildingUpgradeReady(BuildingType.BLACKSMITH, buildings, insufficient))
 
-        val sufficient = InventoryMap(
-            mapOf(
-                ItemKey.OAK_WOOD.dbKey to cost.oakWood,
-                ItemKey.RIVER_STONE.dbKey to cost.riverStone,
-                ItemKey.SUNBERRY.dbKey to cost.sunberry,
-            )
-        )
+        val sufficient = InventoryMap(cost.allItemCosts)
         assertTrue(isBuildingUpgradeReady(BuildingType.BLACKSMITH, buildings, sufficient))
 
         val maxedBuildings = TribeBuildingsMap(
@@ -87,6 +82,7 @@ class TribeVillageCanvasMathTest {
             mapOf(
                 ItemKey.OAK_WOOD.dbKey to 9_999L,
                 ItemKey.RIVER_STONE.dbKey to 9_999L,
+                ItemKey.IRON_ORE.dbKey to 9_999L,
                 ItemKey.SUNBERRY.dbKey to 9_999L,
             )
         )
@@ -120,8 +116,8 @@ class TribeVillageCanvasMathTest {
             tribeMembers = members,
         )
 
-        // All 5 buildings hit-test cleanly
-        BuildingType.entries.forEach { buildingType ->
+        // All 5 perimeter buildings hit-test cleanly (Campfire sits at campfireCenter)
+        BuildingType.perimeterBuildings.forEach { buildingType ->
             val plot = layout.buildingPlots.getValue(buildingType)
             assertEquals(
                 VillageHitTarget.Building(buildingType),

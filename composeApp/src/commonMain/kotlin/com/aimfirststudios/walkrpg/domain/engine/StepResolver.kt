@@ -8,6 +8,7 @@ import com.aimfirststudios.walkrpg.domain.model.HatchedPetSummary
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
 import com.aimfirststudios.walkrpg.domain.model.HexCoordinate
 import com.aimfirststudios.walkrpg.domain.model.InventoryMap
+import com.aimfirststudios.walkrpg.domain.model.ItemDisplayResolver
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.LootStack
 import com.aimfirststudios.walkrpg.domain.model.Pet
@@ -23,9 +24,11 @@ import com.kinhearth.domain.adventure.AdventureEncounter
 import com.kinhearth.domain.adventure.EncounterKind
 import com.kinhearth.domain.catalog.AchievementStatBonuses
 import com.kinhearth.domain.catalog.HomesteadPerkBonuses
+import com.kinhearth.domain.catalog.ProgressionTierCatalog
 import com.kinhearth.domain.catalog.ResourceNodeCatalog
 import com.kinhearth.domain.catalog.SkillCatalog
 import com.kinhearth.domain.catalog.SkillType
+import com.kinhearth.domain.catalog.TierMasteryGlobalBonuses
 import com.kinhearth.domain.catalog.WorldBossCatalog
 import kotlin.math.floor
 import kotlin.math.max
@@ -51,6 +54,7 @@ class StepResolver(
         personalInventory: InventoryMap = InventoryMap(),
         achievementBonuses: AchievementStatBonuses = AchievementStatBonuses.NONE,
         homesteadPerks: HomesteadPerkBonuses = HomesteadPerkBonuses.NONE,
+        tierMasteryBonuses: TierMasteryGlobalBonuses = TierMasteryGlobalBonuses.NONE,
         encounterBatchId: String = "starter_${zone.name.lowercase()}",
         carryoverSteps: Int = 0,
     ): StepResolutionResult {
@@ -77,6 +81,7 @@ class StepResolver(
             personalInventory = personalInventory,
             achievementBonuses = achievementBonuses,
             homesteadPerks = homesteadPerks,
+            tierMasteryBonuses = tierMasteryBonuses,
             encounterBatchId = encounterBatchId,
             carryoverSteps = carryoverSteps,
         )
@@ -94,6 +99,7 @@ class StepResolver(
         personalInventory: InventoryMap = InventoryMap(),
         achievementBonuses: AchievementStatBonuses = AchievementStatBonuses.NONE,
         homesteadPerks: HomesteadPerkBonuses = HomesteadPerkBonuses.NONE,
+        tierMasteryBonuses: TierMasteryGlobalBonuses = TierMasteryGlobalBonuses.NONE,
         encounterBatchId: String = "${hex.coordinate.q}_${hex.coordinate.r}",
         carryoverSteps: Int = 0,
     ): StepResolutionResult {
@@ -110,6 +116,7 @@ class StepResolver(
             tribeBuildings = tribeBuildings,
             achievementBonuses = achievementBonuses,
             homesteadPerks = homesteadPerks,
+            tierMasteryBonuses = tierMasteryBonuses,
         )
         val petMods = PetActiveModifiers.from(activePartnerPet, hex.biome)
         val stepsPerAction = max(
@@ -175,7 +182,8 @@ class StepResolver(
 
         val biome = hex.biome
         val hexTier = hex.tier.coerceAtLeast(1)
-        val tierLootMult = WorldMapGenerator.tierLootMultiplier(hexTier)
+        val tierDef = ProgressionTierCatalog.forTier(hexTier)
+        val tierLootMult = tierDef.baseMaterialDropMultiplier
         val tierXpMult = WorldMapGenerator.tierXpMultiplier(hexTier)
         val hexStepsBefore = hex.stepsInvested.coerceAtLeast(0L)
         val hexMasteryStarsBefore = hex.effectiveMasteryStars
@@ -184,9 +192,11 @@ class StepResolver(
         val masteryStarsGained = (hexMasteryStarsAfter - hexMasteryStarsBefore).coerceAtLeast(0)
         val masteryYieldMultiplier = 1.0 + HexMasteryRules.resourceYieldBonusPct(hexMasteryStarsBefore)
         val masteryRareEggBonus = if (hex.isCitadel) 0.0 else HexMasteryRules.rareEggChanceBonusPct(hexMasteryStarsBefore)
-        val rareElementalEggDropEligible = !hex.isCitadel && HexMasteryRules.unlocksRareElementalEggs(hexMasteryStarsBefore)
+        val rareElementalEggDropEligible = !hex.isCitadel &&
+            (HexMasteryRules.unlocksRareElementalEggs(hexMasteryStarsBefore) || tierDef.unlocksTierWildRareEggs)
 
         val drops = mutableMapOf<ItemKey, Long>()
+        val bonusItemDrops = mutableMapOf<String, Long>()
         val skillXpEarned = mutableMapOf<SkillType, Long>()
         val companionBonusChance = activePartnerBonusDropChance(activePartnerPet)
         val effectiveAttack = ((stats.effectiveAttack(biome) + petMods.attackFlatBonus).toDouble() *
@@ -226,13 +236,13 @@ class StepResolver(
             val rolledItem = rollBiomeItem(biome)
             val baseYieldMultiplier = when (rolledItem) {
                 ItemKey.OAK_WOOD -> stats.woodYieldMultiplier
-                ItemKey.RIVER_STONE -> stats.stoneYieldMultiplier
+                ItemKey.RIVER_STONE, ItemKey.IRON_ORE -> stats.stoneYieldMultiplier
                 ItemKey.SUNBERRY -> stats.berryYieldMultiplier
                 ItemKey.SCOUTING_POINTS -> 1.0
             }
             val itemSpecificTraitBonus = when (rolledItem) {
                 ItemKey.OAK_WOOD -> petMods.traitEffects.woodYieldBonusPct
-                ItemKey.RIVER_STONE -> petMods.traitEffects.stoneYieldBonusPct
+                ItemKey.RIVER_STONE, ItemKey.IRON_ORE -> petMods.traitEffects.stoneYieldBonusPct
                 ItemKey.SUNBERRY -> petMods.traitEffects.berryYieldBonusPct
                 ItemKey.SCOUTING_POINTS -> 0.0
             }
@@ -254,6 +264,15 @@ class StepResolver(
             }
             drops[rolledItem] = (drops[rolledItem] ?: 0L) + amount
 
+            val essenceId = tierDef.essenceItemId
+            if (!hex.isCitadel && essenceId != null && tierDef.essenceDropChancePerAction > 0.0) {
+                val essenceChance = (tierDef.essenceDropChancePerAction + effectiveRareDropChance * 0.25)
+                    .coerceAtMost(0.85)
+                if (random.nextDouble() < essenceChance) {
+                    bonusItemDrops[essenceId] = (bonusItemDrops[essenceId] ?: 0L) + 1L
+                }
+            }
+
             // Usage-based gathering skill XP scaled by hex tier & Overdrive
             val gatherSkill = when (rolledItem) {
                 ItemKey.OAK_WOOD -> {
@@ -262,7 +281,7 @@ class StepResolver(
                     SkillType.WOODCUTTING
                 }
 
-                ItemKey.RIVER_STONE -> {
+                ItemKey.RIVER_STONE, ItemKey.IRON_ORE -> {
                     val zoneBonus = if (biome.zoneBiome == ZoneBiome.QUARRY_CAVERN) 4L else 0L
                     addSkillXp(SkillType.MINING, BASE_GATHER_SKILL_XP + zoneBonus, xpMult)
                     SkillType.MINING
@@ -336,6 +355,7 @@ class StepResolver(
             BASE_RARE_EGG_CHANCE +
                 stats.rareEggChanceBonusPct +
                 masteryRareEggBonus +
+                (if (hex.isCitadel) 0.0 else tierDef.wildRareEggChanceBonus) +
                 if (overdriveActionsResolved > 0) OVERDRIVE_RARE_DROP_BONUS else 0.0
             ).coerceAtMost(1.0)
         val bonusEggDiscovered = actionsResolved > 0 && random.nextDouble() < rareEggChance
@@ -403,20 +423,32 @@ class StepResolver(
             HexMasteryRules.overallMasteryProgress(hexStepsAfter)
         }
 
-        val lootStacks = AdventureSummaryAggregator.aggregateLootStacks(
-            drops.entries.mapNotNull { (key, qty) ->
-                if (qty <= 0L) {
-                    null
-                } else {
-                    LootStack(
-                        itemKey = key.dbKey,
-                        displayName = key.displayName,
-                        quantity = qty.toInt(),
-                        spriteKey = key.sprite.resourceKey,
-                    )
-                }
+        val baseStacks = drops.entries.mapNotNull { (key, qty) ->
+            if (qty <= 0L) {
+                null
+            } else {
+                LootStack(
+                    itemKey = key.dbKey,
+                    displayName = key.displayName,
+                    quantity = qty.toInt(),
+                    spriteKey = key.sprite.resourceKey,
+                )
             }
-        )
+        }
+        val catalystStacks = bonusItemDrops.entries.mapNotNull { (itemId, qty) ->
+            if (qty <= 0L) {
+                null
+            } else {
+                val info = ItemDisplayResolver.resolve(itemId)
+                LootStack(
+                    itemKey = itemId,
+                    displayName = info.displayName,
+                    quantity = qty.toInt(),
+                    spriteKey = info.sprite?.resourceKey ?: "item_$itemId",
+                )
+            }
+        }
+        val lootStacks = AdventureSummaryAggregator.aggregateLootStacks(baseStacks + catalystStacks)
 
         val skillProgressDeltas = AdventureSummaryAggregator.aggregateSkillDeltas(
             existing = emptyList(),
@@ -467,6 +499,7 @@ class StepResolver(
             updatedPlayer = updatedPlayer,
             leveledUp = newLevel > player.level,
             resourceDrops = drops.toMap(),
+            bonusItemDrops = bonusItemDrops.toMap(),
             lootStacks = lootStacks,
             scoutingPointsEarned = scoutingEarned,
             petUpdate = petUpdate,
@@ -518,11 +551,12 @@ class StepResolver(
     }
 
     private fun rollBiomeItem(biome: HexBiome): ItemKey {
-        val totalWeight = biome.woodWeight + biome.stoneWeight + biome.berryWeight
+        val totalWeight = biome.woodWeight + biome.stoneWeight + biome.oreWeight + biome.berryWeight
         val roll = random.nextInt(totalWeight)
         return when {
             roll < biome.woodWeight -> ItemKey.OAK_WOOD
             roll < biome.woodWeight + biome.stoneWeight -> ItemKey.RIVER_STONE
+            roll < biome.woodWeight + biome.stoneWeight + biome.oreWeight -> ItemKey.IRON_ORE
             else -> ItemKey.SUNBERRY
         }
     }
@@ -562,6 +596,7 @@ data class StepResolutionResult(
     val updatedPlayer: Player,
     val leveledUp: Boolean,
     val resourceDrops: Map<ItemKey, Long>,
+    val bonusItemDrops: Map<String, Long> = emptyMap(),
     val lootStacks: List<LootStack> = emptyList(),
     val scoutingPointsEarned: Long,
     val petUpdate: PetStepUpdate?,

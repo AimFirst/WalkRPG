@@ -158,6 +158,7 @@ fun AdventureStripView(
     activeHex: ExploredHex,
     activePartnerPet: Pet?,
     cozyBedLevel: Int,
+    bonusMaxStamina: Int = 0,
     stewCount: Long,
     healthSensorState: HealthSensorState,
     encounterQueue: List<AdventureEncounter>,
@@ -226,6 +227,7 @@ fun AdventureStripView(
         nowEpochMillis = nowEpochMillis,
         cozyBedLevel = cozyBedLevel,
         stepRemainder = player.staminaStepRemainder,
+        bonusMaxStamina = bonusMaxStamina,
     )
 
     val biomePalette = activeHex.biome.dioramaPalette()

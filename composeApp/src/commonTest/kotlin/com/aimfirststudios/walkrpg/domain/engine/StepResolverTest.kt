@@ -219,18 +219,19 @@ class StepResolverTest {
 
     @Test
     fun feedingTreatsAdvancesBondXpAndAppliesMultipliers() {
+        val xpJustBelowTeen = PetProgression.totalBondXpForLevel(10) - 700L
         val adolescent = Pet(
             id = "pet-2",
             originTribeId = "tribe-1",
             name = "Bramble",
             species = "bramble_pup",
             stage = PetStage.ADOLESCENT,
-            bondXp = 1750L,
+            bondXp = xpJustBelowTeen,
             hatchStepsRemaining = 0,
             level = 9,
         )
 
-        // SunberryTart is Bramble Pup's favorite treat (2x Bond XP): 350 * 1.20 * 2.0 = 840
+        // SunberryTart is Bramble Pup's favorite treat (2x Bond XP): 600 * 1.20 * 2.0 = 1,440
         val feedResult = PetProgression.feedTreat(
             pet = adolescent,
             treat = PetTreatItem.SunberryTart,
@@ -239,9 +240,9 @@ class StepResolverTest {
         assertTrue(feedResult.didEvolve)
         assertTrue(feedResult.isFavoriteTreat)
         assertEquals(PetStage.TEEN, feedResult.updatedPet.stage)
-        assertEquals(840L, feedResult.bondXpGained)
-        assertEquals(2590L, feedResult.updatedPet.bondXp)
-        assertEquals(35L, feedResult.beastTamingXpGained)
+        assertEquals(1_440L, feedResult.bondXpGained)
+        assertEquals(xpJustBelowTeen + 1_440L, feedResult.updatedPet.bondXp)
+        assertEquals(45L, feedResult.beastTamingXpGained)
     }
 
     @Test

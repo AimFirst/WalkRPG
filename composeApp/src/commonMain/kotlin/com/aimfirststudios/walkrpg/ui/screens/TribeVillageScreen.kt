@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
 import com.aimfirststudios.walkrpg.domain.model.InventoryMap
+import com.aimfirststudios.walkrpg.domain.model.ItemDisplayResolver
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.PetExpedition
 import com.aimfirststudios.walkrpg.domain.model.Player
@@ -71,6 +72,7 @@ import com.aimfirststudios.walkrpg.ui.components.WorldBossCard
 import com.aimfirststudios.walkrpg.ui.components.buildingVisualTier
 import com.aimfirststudios.walkrpg.ui.components.resolveLocalTimeOfDay
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
+import com.kinhearth.domain.catalog.ArenaRewardItem
 import com.kinhearth.domain.catalog.BuildingCatalog
 import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.HomesteadFurnitureType
@@ -108,6 +110,9 @@ fun TribeVillageScreen(
     isBusy: Boolean,
     onUpgradeBuilding: (BuildingType) -> Unit,
     onDonateResource: (ItemKey, Long) -> Unit,
+    onDonateItem: (String, Long) -> Unit = { itemId, amount ->
+        ItemKey.fromDbKey(itemId)?.let { onDonateResource(it, amount) }
+    },
     onClaimBossChest: () -> Unit,
     onUpgradeHomestead: () -> Unit = {},
     onUpgradeHomesteadFurniture: (HomesteadFurnitureType) -> Unit = {},
@@ -195,8 +200,8 @@ fun TribeVillageScreen(
                 onTapEmptyGround = { selection = null },
                 onTapCampfire = {
                     selection = VillageSelection.BuildingSheet(
-                        buildingType = BuildingType.STOREHOUSE,
-                        expandDonations = true,
+                        buildingType = BuildingType.CENTRAL_CAMPFIRE,
+                        expandDonations = false,
                     )
                 },
                 modifier = Modifier.fillMaxSize(),
@@ -313,6 +318,7 @@ fun TribeVillageScreen(
                             onUpdateSelection = { selection = it },
                             onUpgradeBuilding = onUpgradeBuilding,
                             onDonateResource = onDonateResource,
+                            onDonateItem = onDonateItem,
                             onUpgradeHomestead = onUpgradeHomestead,
                             onUpgradeHomesteadFurniture = onUpgradeHomesteadFurniture,
                             onOpenSendGift = { recipientId ->
@@ -367,6 +373,7 @@ fun TribeVillageScreen(
                                 onUpdateSelection = { selection = it },
                                 onUpgradeBuilding = onUpgradeBuilding,
                                 onDonateResource = onDonateResource,
+                                onDonateItem = onDonateItem,
                                 onUpgradeHomestead = onUpgradeHomestead,
                                 onUpgradeHomesteadFurniture = onUpgradeHomesteadFurniture,
                                 onOpenSendGift = { recipientId ->
@@ -552,7 +559,7 @@ private fun VillageTopHudStrip(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 CompactHudResourceBadge(
                     label = "Wood",
@@ -567,14 +574,20 @@ private fun VillageTopHudStrip(
                     modifier = Modifier.weight(1f),
                 )
                 CompactHudResourceBadge(
+                    label = "Ore",
+                    quantity = tribeInventory.quantityOf(ItemKey.IRON_ORE),
+                    accent = KinhearthPalette.Parchment,
+                    modifier = Modifier.weight(1f),
+                )
+                CompactHudResourceBadge(
                     label = "Berries",
                     quantity = tribeInventory.quantityOf(ItemKey.SUNBERRY),
                     accent = KinhearthPalette.SunberryCoral,
                     modifier = Modifier.weight(1f),
                 )
                 CompactHudResourceBadge(
-                    label = "Scout",
-                    quantity = tribeInventory.quantityOf(ItemKey.SCOUTING_POINTS),
+                    label = "Shards",
+                    quantity = tribeInventory.quantityOf(ArenaRewardItem.StarlightShard.id),
                     accent = KinhearthPalette.MossGreen,
                     modifier = Modifier.weight(1f),
                 )
@@ -632,6 +645,7 @@ private fun ContextualSelectionPanel(
     onUpdateSelection: (VillageSelection) -> Unit,
     onUpgradeBuilding: (BuildingType) -> Unit,
     onDonateResource: (ItemKey, Long) -> Unit,
+    onDonateItem: (String, Long) -> Unit,
     onUpgradeHomestead: () -> Unit,
     onUpgradeHomesteadFurniture: (HomesteadFurnitureType) -> Unit,
     onOpenSendGift: (String?) -> Unit,
@@ -656,6 +670,7 @@ private fun ContextualSelectionPanel(
                 },
                 onUpgradeBuilding = { onUpgradeBuilding(selection.buildingType) },
                 onDonateResource = onDonateResource,
+                onDonateItem = onDonateItem,
                 onClose = onClose,
             )
         }
@@ -720,13 +735,14 @@ private fun BuildingContextualSheetContent(
     onToggleDonations: () -> Unit,
     onUpgradeBuilding: () -> Unit,
     onDonateResource: (ItemKey, Long) -> Unit,
+    onDonateItem: (String, Long) -> Unit,
     onClose: () -> Unit,
 ) {
     val currentLevel = tribeBuildings.levelOf(buildingType)
     val visualTier = buildingVisualTier(currentLevel)
     val upgradeCost = BuildingCatalog.upgradeCost(buildingType, currentLevel)
     val isMaxLevel = currentLevel >= BuildingCatalog.MAX_LEVEL
-    val canAfford = !isMaxLevel && tribeInventory.canAfford(upgradeCost.costsByItem)
+    val canAfford = !isMaxLevel && tribeInventory.canAffordItems(upgradeCost.allItemCosts)
     val activeBuff = BuildingCatalog.currentBuffSummary(buildingType, currentLevel)
     val nextPreview = BuildingCatalog.nextLevelPreview(buildingType, currentLevel)
 
@@ -820,11 +836,11 @@ private fun BuildingContextualSheetContent(
                         color = KinhearthPalette.HearthAmber,
                     )
 
-                    val woodHave = tribeInventory.quantityOf(ItemKey.OAK_WOOD)
-                    val stoneHave = tribeInventory.quantityOf(ItemKey.RIVER_STONE)
-                    val berryHave = tribeInventory.quantityOf(ItemKey.SUNBERRY)
+                    val costParts = upgradeCost.allItemCosts.entries.joinToString(" • ") { (itemId, qty) ->
+                        "${tribeInventory.quantityOf(itemId)}/$qty ${ItemDisplayResolver.resolve(itemId).displayName}"
+                    }
                     Text(
-                        text = "Storehouse Cost: $woodHave/${upgradeCost.oakWood} Wood • $stoneHave/${upgradeCost.riverStone} Stone • $berryHave/${upgradeCost.sunberry} Berries",
+                        text = "Storehouse Cost: $costParts",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (canAfford) KinhearthPalette.Parchment else KinhearthPalette.ErrorCrimson,
                     )
@@ -874,18 +890,24 @@ private fun BuildingContextualSheetContent(
             if (buildingType == BuildingType.STOREHOUSE) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     ResourcePill(
-                        label = "Oak Wood",
+                        label = "Wood",
                         quantity = tribeInventory.quantityOf(ItemKey.OAK_WOOD),
                         accent = KinhearthPalette.HearthAmber,
                         modifier = Modifier.weight(1f),
                     )
                     ResourcePill(
-                        label = "River Stone",
+                        label = "Stone",
                         quantity = tribeInventory.quantityOf(ItemKey.RIVER_STONE),
                         accent = KinhearthPalette.QuarrySlate,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ResourcePill(
+                        label = "Ore",
+                        quantity = tribeInventory.quantityOf(ItemKey.IRON_ORE),
+                        accent = KinhearthPalette.Parchment,
                         modifier = Modifier.weight(1f),
                     )
                     ResourcePill(
@@ -903,18 +925,24 @@ private fun BuildingContextualSheetContent(
                 color = KinhearthPalette.MossGreen,
             )
             Text(
-                text = "Shared materials remain in the Tribe Storehouse for everyone to upgrade village buildings.",
+                text = "Shared materials & Starlight Shards remain in the Tribe Storehouse for everyone to upgrade village buildings.",
                 style = MaterialTheme.typography.bodySmall,
                 color = KinhearthPalette.MutedSage,
             )
             ItemKey.personalResources.forEach { itemKey ->
                 DonationDrawerRow(
-                    itemKey = itemKey,
+                    displayName = itemKey.displayName,
                     available = personalInventory.quantityOf(itemKey),
                     isBusy = isBusy,
                     onDonate = { amount -> onDonateResource(itemKey, amount) },
                 )
             }
+            DonationDrawerRow(
+                displayName = ArenaRewardItem.StarlightShard.displayName,
+                available = personalInventory.quantityOf(ArenaRewardItem.StarlightShard.id),
+                isBusy = isBusy,
+                onDonate = { amount -> onDonateItem(ArenaRewardItem.StarlightShard.id, amount) },
+            )
         }
 
         Spacer(Modifier.height(12.dp))
@@ -923,7 +951,7 @@ private fun BuildingContextualSheetContent(
 
 @Composable
 private fun DonationDrawerRow(
-    itemKey: ItemKey,
+    displayName: String,
     available: Long,
     isBusy: Boolean,
     onDonate: (Long) -> Unit,
@@ -944,7 +972,7 @@ private fun DonationDrawerRow(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = itemKey.displayName,
+                    text = displayName,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                 )

@@ -100,14 +100,6 @@ fun TribeHomesteadsCard(
                         color = KinhearthPalette.MutedSage,
                     )
                 }
-                if (tribeMembers.any { it.playerId != currentPlayerId }) {
-                    OutlinedButton(
-                        onClick = { onOpenSendGift(null) },
-                        enabled = !isBusy,
-                    ) {
-                        Text("🎁 Gift")
-                    }
-                }
             }
 
             if (orderedMembers.isEmpty()) {
@@ -238,8 +230,8 @@ fun HomesteadCabinSheetContent(
 ) {
     val homestead = member.homestead
     val tierInfo = HomesteadCatalog.tierInfo(homestead.cabinTier)
-    val upgradeCosts = HomesteadCatalog.upgradeCost(homestead.cabinTier)
-    val canAffordUpgrade = upgradeCosts != null && personalInventory.canAfford(upgradeCosts)
+    val upgradeCosts = HomesteadCatalog.allUpgradeCosts(homestead.cabinTier)
+    val canAffordUpgrade = upgradeCosts != null && personalInventory.canAffordItems(upgradeCosts)
 
     Column(
         modifier = modifier
@@ -266,17 +258,6 @@ fun HomesteadCabinSheetContent(
                     color = KinhearthPalette.MutedSage,
                 )
             }
-            if (!isOwnPlot) {
-                Button(
-                    onClick = {
-                        onDismiss()
-                        onSendGiftToMember(member.playerId)
-                    },
-                    enabled = !isBusy,
-                ) {
-                    Text("🎁 Send Gift")
-                }
-            }
         }
 
         HomesteadCabinCanvas(
@@ -294,8 +275,8 @@ fun HomesteadCabinSheetContent(
 
         if (isOwnPlot && upgradeCosts != null) {
             val nextTierInfo = HomesteadCatalog.tierInfo(homestead.cabinTier + 1)
-            val costSummary = upgradeCosts.entries.joinToString(" • ") { (key, qty) ->
-                "${personalInventory.quantityOf(key)}/$qty ${key.displayName}"
+            val costSummary = upgradeCosts.entries.joinToString(" • ") { (itemId, qty) ->
+                "${personalInventory.quantityOf(itemId)}/$qty ${com.aimfirststudios.walkrpg.domain.model.ItemDisplayResolver.resolve(itemId).displayName}"
             }
             Surface(
                 color = KinhearthPalette.CardElevated,

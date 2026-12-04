@@ -51,10 +51,26 @@ enum class BuildingType(
         dbKey = "storehouse",
         displayName = "Storehouse",
         icon = "🏚️",
-        description = "Expands Tribe supply logistics, multiplying Wood, Stone, and Sunberry yields.",
+        description = "Expands Tribe supply logistics, multiplying Wood, Stone, Ore, and Sunberry yields.",
+    ),
+
+    @SerialName("central_campfire")
+    CENTRAL_CAMPFIRE(
+        dbKey = "central_campfire",
+        displayName = "Central Campfire",
+        icon = "🔥",
+        description = "Expands Tribe-wide Max Campfire Stamina capacity for Arena skirmishes.",
     );
 
     companion object {
+        val perimeterBuildings: List<BuildingType> = listOf(
+            BLACKSMITH,
+            ALCHEMY_LAB,
+            PET_SANCTUARY,
+            WATCHTOWER,
+            STOREHOUSE,
+        )
+
         fun fromDbKey(raw: String): BuildingType? = entries.firstOrNull { it.dbKey == raw }
     }
 }
@@ -65,13 +81,22 @@ data class BuildingUpgradeCost(
     val toLevel: Int,
     val oakWood: Long,
     val riverStone: Long,
+    val ironOre: Long = 0L,
     val sunberry: Long,
+    val starlightShards: Long = 0L,
 ) {
     val costsByItem: Map<ItemKey, Long>
         get() = buildMap {
             if (oakWood > 0L) put(ItemKey.OAK_WOOD, oakWood)
             if (riverStone > 0L) put(ItemKey.RIVER_STONE, riverStone)
+            if (ironOre > 0L) put(ItemKey.IRON_ORE, ironOre)
             if (sunberry > 0L) put(ItemKey.SUNBERRY, sunberry)
+        }
+
+    val allItemCosts: Map<String, Long>
+        get() = buildMap {
+            costsByItem.forEach { (key, qty) -> put(key.dbKey, qty) }
+            if (starlightShards > 0L) put(ArenaRewardItem.StarlightShard.id, starlightShards)
         }
 }
 
@@ -102,13 +127,16 @@ sealed class BuildingDefinition(
     data object Blacksmith : BuildingDefinition(BuildingType.BLACKSMITH) {
         override fun upgradeCost(currentLevel: Int): BuildingUpgradeCost {
             val lv = currentLevel.coerceAtLeast(1)
+            val next = lv + 1
             return BuildingUpgradeCost(
                 building = type,
                 fromLevel = lv,
-                toLevel = lv + 1,
-                oakWood = 12L * lv,
-                riverStone = 18L * lv,
-                sunberry = 4L * lv,
+                toLevel = next,
+                oakWood = 16L * lv,
+                riverStone = 22L * lv,
+                ironOre = 14L * lv,
+                sunberry = 6L * lv,
+                starlightShards = BuildingCatalog.starlightShardCostForNextLevel(next),
             )
         }
 
@@ -127,13 +155,16 @@ sealed class BuildingDefinition(
     data object AlchemyLab : BuildingDefinition(BuildingType.ALCHEMY_LAB) {
         override fun upgradeCost(currentLevel: Int): BuildingUpgradeCost {
             val lv = currentLevel.coerceAtLeast(1)
+            val next = lv + 1
             return BuildingUpgradeCost(
                 building = type,
                 fromLevel = lv,
-                toLevel = lv + 1,
-                oakWood = 10L * lv,
-                riverStone = 8L * lv,
-                sunberry = 16L * lv,
+                toLevel = next,
+                oakWood = 14L * lv,
+                riverStone = 10L * lv,
+                ironOre = 8L * lv,
+                sunberry = 20L * lv,
+                starlightShards = BuildingCatalog.starlightShardCostForNextLevel(next),
             )
         }
 
@@ -154,40 +185,48 @@ sealed class BuildingDefinition(
     data object PetSanctuary : BuildingDefinition(BuildingType.PET_SANCTUARY) {
         override fun upgradeCost(currentLevel: Int): BuildingUpgradeCost {
             val lv = currentLevel.coerceAtLeast(1)
+            val next = lv + 1
             return BuildingUpgradeCost(
                 building = type,
                 fromLevel = lv,
-                toLevel = lv + 1,
-                oakWood = 14L * lv,
-                riverStone = 8L * lv,
-                sunberry = 14L * lv,
+                toLevel = next,
+                oakWood = 18L * lv,
+                riverStone = 10L * lv,
+                ironOre = 8L * lv,
+                sunberry = 18L * lv,
+                starlightShards = BuildingCatalog.starlightShardCostForNextLevel(next),
             )
         }
 
         override fun currentBuffSummary(level: Int): String {
             val hatchPct = (BuildingCatalog.petSanctuaryHatchSpeedPct(level) * 100.0).roundToInt()
             val bondPct = (BuildingCatalog.petSanctuaryBondXpPct(level) * 100.0).roundToInt()
-            return "+$hatchPct% Egg hatch speed • +$bondPct% Companion Bond XP"
+            val slots = BuildingCatalog.campForagingSlotsForSanctuary(level)
+            return "+$hatchPct% Hatch • +$bondPct% Bond XP • $slots Camp Foraging Slots"
         }
 
         override fun nextLevelPreview(currentLevel: Int): String {
             val next = currentLevel + 1
             val hatchPct = (BuildingCatalog.petSanctuaryHatchSpeedPct(next) * 100.0).roundToInt()
             val bondPct = (BuildingCatalog.petSanctuaryBondXpPct(next) * 100.0).roundToInt()
-            return "+$hatchPct% Egg hatch speed & +$bondPct% Bond XP"
+            val nextSlots = BuildingCatalog.campForagingSlotsForSanctuary(next)
+            return "+$hatchPct% Hatch, +$bondPct% Bond XP & $nextSlots Foraging Slots"
         }
     }
 
     data object Watchtower : BuildingDefinition(BuildingType.WATCHTOWER) {
         override fun upgradeCost(currentLevel: Int): BuildingUpgradeCost {
             val lv = currentLevel.coerceAtLeast(1)
+            val next = lv + 1
             return BuildingUpgradeCost(
                 building = type,
                 fromLevel = lv,
-                toLevel = lv + 1,
-                oakWood = 18L * lv,
-                riverStone = 14L * lv,
-                sunberry = 4L * lv,
+                toLevel = next,
+                oakWood = 20L * lv,
+                riverStone = 16L * lv,
+                ironOre = 10L * lv,
+                sunberry = 6L * lv,
+                starlightShards = BuildingCatalog.starlightShardCostForNextLevel(next),
             )
         }
 
@@ -206,13 +245,16 @@ sealed class BuildingDefinition(
     data object Storehouse : BuildingDefinition(BuildingType.STOREHOUSE) {
         override fun upgradeCost(currentLevel: Int): BuildingUpgradeCost {
             val lv = currentLevel.coerceAtLeast(1)
+            val next = lv + 1
             return BuildingUpgradeCost(
                 building = type,
                 fromLevel = lv,
-                toLevel = lv + 1,
-                oakWood = 15L * lv,
-                riverStone = 15L * lv,
-                sunberry = 8L * lv,
+                toLevel = next,
+                oakWood = 18L * lv,
+                riverStone = 18L * lv,
+                ironOre = 12L * lv,
+                sunberry = 10L * lv,
+                starlightShards = BuildingCatalog.starlightShardCostForNextLevel(next),
             )
         }
 
@@ -227,6 +269,34 @@ sealed class BuildingDefinition(
             return "+$yieldPct% Resource gather yield multiplier"
         }
     }
+
+    data object CentralCampfire : BuildingDefinition(BuildingType.CENTRAL_CAMPFIRE) {
+        override fun upgradeCost(currentLevel: Int): BuildingUpgradeCost {
+            val lv = currentLevel.coerceAtLeast(1)
+            val next = lv + 1
+            return BuildingUpgradeCost(
+                building = type,
+                fromLevel = lv,
+                toLevel = next,
+                oakWood = 20L * lv,
+                riverStone = 16L * lv,
+                ironOre = 10L * lv,
+                sunberry = 12L * lv,
+                starlightShards = BuildingCatalog.starlightShardCostForNextLevel(next),
+            )
+        }
+
+        override fun currentBuffSummary(level: Int): String {
+            val staminaBonus = BuildingCatalog.centralCampfireStaminaBonus(level)
+            return "+$staminaBonus Tribe-wide Max Campfire Stamina"
+        }
+
+        override fun nextLevelPreview(currentLevel: Int): String {
+            val next = currentLevel + 1
+            val staminaBonus = BuildingCatalog.centralCampfireStaminaBonus(next)
+            return "+$staminaBonus Tribe-wide Max Campfire Stamina"
+        }
+    }
 }
 
 object BuildingCatalog {
@@ -238,9 +308,13 @@ object BuildingCatalog {
         BuildingDefinition.PetSanctuary,
         BuildingDefinition.Watchtower,
         BuildingDefinition.Storehouse,
+        BuildingDefinition.CentralCampfire,
     )
 
     private val byType: Map<BuildingType, BuildingDefinition> = definitions.associateBy { it.type }
+
+    fun starlightShardCostForNextLevel(targetLevel: Int): Long =
+        if (targetLevel >= 3) (targetLevel - 2).toLong() * 3L else 0L
 
     fun definitionFor(building: BuildingType): BuildingDefinition =
         byType.getValue(building)
@@ -262,6 +336,15 @@ object BuildingCatalog {
 
     fun petSanctuaryBondXpPct(level: Int): Double =
         (level - 1).coerceAtLeast(0) * 0.08
+
+    fun campForagingSlotsForSanctuary(level: Int): Int = when {
+        level >= 5 -> 4
+        level >= 3 -> 3
+        else -> 2
+    }
+
+    fun centralCampfireStaminaBonus(level: Int): Int =
+        (level - 1).coerceAtLeast(0) * 10
 
     fun watchtowerRareDropBonusPct(level: Int): Double =
         (level - 1).coerceAtLeast(0) * 0.03

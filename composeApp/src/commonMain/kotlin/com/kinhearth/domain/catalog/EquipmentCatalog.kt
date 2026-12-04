@@ -116,6 +116,20 @@ sealed class EquipmentItem(
         ),
     )
 
+    data object StarfrostBlade : EquipmentItem(
+        id = "starfrost_blade",
+        displayName = "Starfrost Blade",
+        slot = EquipmentSlot.WEAPON,
+        tier = 3,
+        description = "Glacial star-iron greatsword tempered with Tier 3 Essence and trophy steel.",
+        tradeoffSummary = "Apex ATK (+24), +12% Crit/Rare, +25% Beast Dmg",
+        stats = EquipmentStats(
+            attack = 24,
+            critRareDropChanceBonus = 0.12,
+            beastDamageBonusPct = 0.25,
+        ),
+    )
+
     // Boots
     data object SwiftleafBoots : EquipmentItem(
         id = "swiftleaf_boots",
@@ -199,6 +213,20 @@ sealed class EquipmentItem(
         ),
     )
 
+    data object GlacierforgedMail : EquipmentItem(
+        id = "glacierforged_mail",
+        displayName = "Glacierforged Mail",
+        slot = EquipmentSlot.ARMOR,
+        tier = 3,
+        description = "Runed frost-iron breastplate built to endure Apex Warden assaults.",
+        tradeoffSummary = "Apex Armor (+26 DEF, +110 Max HP, +20% Monster DEF)",
+        stats = EquipmentStats(
+            defense = 26,
+            maxHpBonus = 110,
+            monsterZoneDefenseBonusPct = 0.20,
+        ),
+    )
+
     // Relics
     data object BeastcallerBell : EquipmentItem(
         id = "beastcaller_bell",
@@ -238,6 +266,21 @@ sealed class EquipmentItem(
             petXpBonusPct = 0.15,
         ),
     )
+
+    data object StarlightAegisRune : EquipmentItem(
+        id = "starlight_aegis_rune",
+        displayName = "Starlight Aegis Rune",
+        slot = EquipmentSlot.RELIC,
+        tier = 3,
+        description = "Celestial rune-seal forged from Starlight Shards and Tier 3 Essence.",
+        tradeoffSummary = "+8 DEF, +50 Max HP, +25% Pet XP, +15% Crit/Rare",
+        stats = EquipmentStats(
+            defense = 8,
+            maxHpBonus = 50,
+            petXpBonusPct = 0.25,
+            critRareDropChanceBonus = 0.15,
+        ),
+    )
 }
 
 object EquipmentCatalog {
@@ -245,15 +288,18 @@ object EquipmentCatalog {
         EquipmentItem.OakClub,
         EquipmentItem.FlintDagger,
         EquipmentItem.SunfireBlade,
+        EquipmentItem.StarfrostBlade,
         EquipmentItem.SwiftleafBoots,
         EquipmentItem.IronshodGreaves,
         EquipmentItem.WindstriderSandals,
         EquipmentItem.BarkskinVest,
         EquipmentItem.PackweaverCloak,
         EquipmentItem.StoneguardPlate,
+        EquipmentItem.GlacierforgedMail,
         EquipmentItem.BeastcallerBell,
         EquipmentItem.WayfinderLantern,
         EquipmentItem.HearthstoneCharm,
+        EquipmentItem.StarlightAegisRune,
     )
 
     private val byIdMap: Map<String, EquipmentItem> = all.associateBy { it.id }

@@ -41,6 +41,9 @@ enum class PetCustodyRole {
 
     @SerialName("expedition")
     EXPEDITION,
+
+    @SerialName("camp_foraging")
+    CAMP_FORAGING,
 }
 
 data class Pet(
@@ -93,11 +96,17 @@ data class TribePetWithCustody(
     fun isEquippedBy(playerId: String): Boolean =
         custody.role == PetCustodyRole.ACTIVE_PARTNER && custody.custodianPlayerId == playerId
 
+    fun isCampForagingFor(playerId: String): Boolean =
+        custody.role == PetCustodyRole.CAMP_FORAGING && custody.custodianPlayerId == playerId
+
     val isAvailableInSanctuary: Boolean
         get() = custody.role == PetCustodyRole.SANCTUARY && custody.custodianPlayerId == null
 
     val isOnExpedition: Boolean
         get() = custody.role == PetCustodyRole.EXPEDITION
+
+    val isCampForaging: Boolean
+        get() = custody.role == PetCustodyRole.CAMP_FORAGING
 }
 
 data class TribeFusionCodexEntry(

@@ -133,6 +133,7 @@ data class KinhearthUiState(
     val currentChallengeDate: String = "",
     val unlockedAchievements: List<UnlockedAchievement> = emptyList(),
     val progressionCounters: ProgressionCounters = ProgressionCounters(),
+    val sharedTribeQuests: List<com.aimfirststudios.walkrpg.domain.model.TribeDailyQuest> = emptyList(),
     val isRealtimeConnected: Boolean = false,
     val userEmail: String? = null,
     val player: Player? = null,
@@ -189,13 +190,40 @@ data class KinhearthUiState(
     val homesteadPerks: HomesteadPerkBonuses
         get() = HomesteadCatalog.computePerkBonuses(playerHomestead)
 
+    val tierMasteryBonuses: com.kinhearth.domain.catalog.TierMasteryGlobalBonuses
+        get() = com.kinhearth.domain.catalog.ProgressionTierCatalog.aggregateMasteryPerks(exploredHexes)
+
+    val bonusMaxStamina: Int
+        get() = homesteadPerks.cabinStaminaCapBonus +
+            com.kinhearth.domain.catalog.BuildingCatalog.centralCampfireStaminaBonus(
+                tribeBuildings.levelOf(com.kinhearth.domain.catalog.BuildingType.CENTRAL_CAMPFIRE)
+            ) +
+            tierMasteryBonuses.maxStaminaFlatBonus
+
+    val campForagingPets: List<com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody>
+        get() {
+            val pid = player?.id ?: return emptyList()
+            return tribePets.filter { it.isCampForagingFor(pid) }
+        }
+
+    val maxCampForagingSlots: Int
+        get() = com.aimfirststudios.walkrpg.domain.engine.CampForagingResolver.maxSlotsForSanctuaryLevel(
+            tribeBuildings.levelOf(com.kinhearth.domain.catalog.BuildingType.PET_SANCTUARY)
+        )
+
     val isDailyChestReady: Boolean
         get() = !dailyChestClaimedToday &&
             dailyChallenges.size == 3 &&
             dailyChallenges.all { it.isCompleted }
 
     val claimableQuestsCount: Int
-        get() = dailyChallenges.count { it.isCompleted && !it.claimed } + if (isDailyChestReady) 1 else 0
+        get() {
+            val pid = player?.id
+            val sharedReady = if (pid != null) sharedTribeQuests.count { it.canClaim(pid) } else 0
+            return dailyChallenges.count { it.isCompleted && !it.claimed } +
+                (if (isDailyChestReady) 1 else 0) +
+                sharedReady
+        }
 
     val cozyBedLevel: Int
         get() = playerHomestead?.cozyBedLevel ?: 1
@@ -213,6 +241,7 @@ data class KinhearthUiState(
                 tribeBuildings = tribeBuildings,
                 achievementBonuses = achievementBonuses,
                 homesteadPerks = homesteadPerks,
+                tierMasteryBonuses = tierMasteryBonuses,
             )
             val petMods = PetActiveModifiers.from(activePartnerPet, activeAdventureHex?.biome)
             return kotlin.math.max(

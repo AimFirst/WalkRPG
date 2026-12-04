@@ -3,6 +3,7 @@ package com.aimfirststudios.walkrpg.domain.model
 import com.kinhearth.domain.catalog.ArenaRewardCatalog
 import com.kinhearth.domain.catalog.ConsumableCatalog
 import com.kinhearth.domain.catalog.EquipmentCatalog
+import com.kinhearth.domain.catalog.ProgressionMaterialCatalog
 import com.kinhearth.ui.sprites.SpriteSpec
 
 data class TribeGift(
@@ -31,6 +32,7 @@ object ItemDisplayResolver {
             val icon = when (resource) {
                 ItemKey.OAK_WOOD -> "🪵"
                 ItemKey.RIVER_STONE -> "🪨"
+                ItemKey.IRON_ORE -> "⛏️"
                 ItemKey.SUNBERRY -> "🍓"
                 ItemKey.SCOUTING_POINTS -> "🧭"
             }
@@ -40,6 +42,16 @@ object ItemDisplayResolver {
                 categoryLabel = "Material",
                 icon = icon,
                 sprite = resource.sprite,
+            )
+        }
+
+        ProgressionMaterialCatalog.byId(itemKey)?.let { catalyst ->
+            return ItemDisplayInfo(
+                itemKey = itemKey,
+                displayName = catalyst.displayName,
+                categoryLabel = catalyst.categoryLabel,
+                icon = catalyst.icon,
+                sprite = catalyst.sprite,
             )
         }
 

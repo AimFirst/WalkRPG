@@ -127,6 +127,7 @@ fun CampHomeScreen(
     playerHomestead: PlayerHomestead? = null,
     unlockedAchievements: List<UnlockedAchievement> = emptyList(),
     cozyBedLevel: Int = 1,
+    bonusMaxStamina: Int = 0,
     encounterQueue: List<AdventureEncounter> = emptyList(),
     lastMarchVignette: MarchVignetteState? = null,
     lastAdventureSummary: AdventureSummary? = null,
@@ -192,6 +193,7 @@ fun CampHomeScreen(
         unlockedAchievements,
         activePartner,
         currentHex.biome,
+        exploredHexes,
     ) {
         HeroStatCalculator.compute(
             player = player,
@@ -202,6 +204,7 @@ fun CampHomeScreen(
             unlockedAchievements = unlockedAchievements,
             activePartnerPet = activePartner,
             activeBiome = currentHex.biome,
+            exploredHexes = exploredHexes,
         )
     }
 
@@ -254,6 +257,7 @@ fun CampHomeScreen(
             activeHex = currentHex,
             activePartnerPet = activePartner,
             cozyBedLevel = cozyBedLevel,
+            bonusMaxStamina = bonusMaxStamina,
             stewCount = stewCount,
             healthSensorState = healthSensorState,
             encounterQueue = encounterQueue,
@@ -362,15 +366,21 @@ fun CampHomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     ResourcePill(
-                        label = "Oak Wood",
+                        label = "Wood",
                         quantity = personalInventory.quantityOf(ItemKey.OAK_WOOD),
                         accent = KinhearthPalette.HearthAmber,
                         modifier = Modifier.weight(1f),
                     )
                     ResourcePill(
-                        label = "River Stone",
+                        label = "Stone",
                         quantity = personalInventory.quantityOf(ItemKey.RIVER_STONE),
                         accent = KinhearthPalette.QuarrySlate,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ResourcePill(
+                        label = "Ore",
+                        quantity = personalInventory.quantityOf(ItemKey.IRON_ORE),
+                        accent = KinhearthPalette.Parchment,
                         modifier = Modifier.weight(1f),
                     )
                     ResourcePill(

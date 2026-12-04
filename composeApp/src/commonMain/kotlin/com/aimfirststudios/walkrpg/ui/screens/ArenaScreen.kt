@@ -88,6 +88,7 @@ fun ArenaScreen(
     unlockedAchievements: List<UnlockedAchievement>,
     activePartnerPet: Pet?,
     cozyBedLevel: Int,
+    bonusMaxStamina: Int = 0,
     activeSkirmish: ArenaSkirmishResolution?,
     isBusy: Boolean,
     onStartBounty: (String, Int) -> Unit,
@@ -112,6 +113,7 @@ fun ArenaScreen(
         nowEpochMillis = nowEpochMillis,
         cozyBedLevel = cozyBedLevel,
         stepRemainder = player.staminaStepRemainder,
+        bonusMaxStamina = bonusMaxStamina,
     )
     val canAffordSkirmish = staminaSnap.currentStamina >= StaminaCalculator.SKIRMISH_STAMINA_COST
     val stewCount = personalInventory.quantityOf(StaminaConsumableItem.TrailblazersStew.id)
@@ -123,6 +125,7 @@ fun ArenaScreen(
         tribeBuildings,
         unlockedAchievements,
         activePartnerPet,
+        exploredHexes,
     ) {
         ArenaCombatResolver.buildCombatantSnapshot(
             player = player,
@@ -132,6 +135,7 @@ fun ArenaScreen(
             unlockedAchievements = unlockedAchievements,
             activePartnerPet = activePartnerPet,
             enemyElement = ArenaCatalog.bountyContracts.first().element,
+            exploredHexes = exploredHexes,
         )
     }
 

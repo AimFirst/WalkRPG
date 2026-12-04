@@ -56,9 +56,10 @@ class KinhearthGameLoopTest {
         val equippedSnapshot = backend.loadSnapshot("sandbox-rowan@kinhearth.dev", "Rowan")
         assertNotNull(equippedSnapshot.activePartnerPet)
 
-        // Walk 5,800 steps to hatch egg (2,000) and raise to Adult stage (3,800+ Bond XP)
+        // Walk enough steps to hatch egg (2,000) and raise to Adult stage under Milestone 2 pacing
+        val stepsToAdult = 2_000L + com.aimfirststudios.walkrpg.domain.engine.PetProgression.totalBondXpForLevel(20)
         val walkResult = resolver.resolve(
-            stepDelta = 5_800L,
+            stepDelta = stepsToAdult,
             zone = StarterZone.WHISPERING_WOODS,
             player = equippedSnapshot.player,
             playerSkills = equippedSnapshot.playerSkills,
@@ -78,21 +79,19 @@ class KinhearthGameLoopTest {
         val postWalk = backend.loadSnapshot("sandbox-rowan@kinhearth.dev", "Rowan")
         val hatchedPartner = assertNotNull(postWalk.activePartnerPet)
         assertEquals(PetStage.ADULT, hatchedPartner.stage)
-        assertEquals(5_800L, postWalk.tribeInventory.quantityOf(ItemKey.SCOUTING_POINTS))
+        assertEquals(stepsToAdult, postWalk.tribeInventory.quantityOf(ItemKey.SCOUTING_POINTS))
         assertTrue(postWalk.playerSkills.xpOf(SkillType.WOODCUTTING) > 0L)
         assertTrue(postWalk.playerSkills.xpOf(SkillType.BEAST_TAMING) > 0L)
 
         // Start a real-time craft for Swiftleaf Boots, then claim it
         val recipe = CraftRecipe.CraftSwiftleafBoots
-        assertTrue(postWalk.personalInventory.canAfford(recipe.materialCosts))
-        val updatedInvAfterCraftStart = recipe.materialCosts.entries.fold(postWalk.personalInventory) { inv, (key, cost) ->
-            inv.withDelta(key, -cost)
-        }
+        assertTrue(postWalk.personalInventory.canAffordItems(recipe.allItemCosts))
+        val updatedInvAfterCraftStart = postWalk.personalInventory.withSpentItems(recipe.allItemCosts)
         val job = backend.startCraftingJob(
             playerId = postWalk.player.id,
             recipeKey = recipe.id,
             updatedPersonalInventory = updatedInvAfterCraftStart,
-            spentItemKeys = recipe.materialCosts.keys,
+            spentItemIds = recipe.allItemCosts.keys,
             startedAtEpochMillis = 1_000L,
             finishesAtEpochMillis = 31_000L,
         )
@@ -144,10 +143,21 @@ class KinhearthGameLoopTest {
         val postQuarry = backend.loadSnapshot("sandbox-rowan@kinhearth.dev", "Rowan")
         assertTrue(postQuarry.playerSkills.xpOf(SkillType.MINING) > 0L)
 
-        // Donate gathered resources to Tribe and upgrade Watchtower (18 wood, 14 stone, 4 berries)
+        // Donate gathered resources to Tribe and upgrade Watchtower
         val cost = BuildingCatalog.upgradeCost(BuildingType.WATCHTOWER, currentLevel = 1)
+        backend.grantPersonalRewards(
+            playerId = postQuarry.player.id,
+            tribeId = createdTribe.id,
+            rewardItems = cost.allItemCosts,
+            currentPersonalInventory = postQuarry.personalInventory,
+            scoutingPoints = 0L,
+            currentTribeInventory = postQuarry.tribeInventory,
+        )
         backend.donateToTribe(createdTribe.id, ItemKey.OAK_WOOD, cost.oakWood)
         backend.donateToTribe(createdTribe.id, ItemKey.RIVER_STONE, cost.riverStone)
+        if (cost.ironOre > 0L) {
+            backend.donateToTribe(createdTribe.id, ItemKey.IRON_ORE, cost.ironOre)
+        }
         backend.donateToTribe(createdTribe.id, ItemKey.SUNBERRY, cost.sunberry)
 
         val newWatchtowerLevel = backend.upgradeTribeBuilding(
@@ -155,7 +165,9 @@ class KinhearthGameLoopTest {
             buildingType = BuildingType.WATCHTOWER,
             woodCost = cost.oakWood,
             stoneCost = cost.riverStone,
+            oreCost = cost.ironOre,
             berryCost = cost.sunberry,
+            starlightShardCost = cost.starlightShards,
         )
         assertEquals(2, newWatchtowerLevel)
         val postUpgrade = backend.loadSnapshot("sandbox-rowan@kinhearth.dev", "Rowan")
@@ -405,22 +417,23 @@ class KinhearthGameLoopTest {
         val emberEgg = backend.adoptSanctuaryEgg(initSnap.player.id, tribe.id, "ember_newt", 0L)
         val pebbleEgg = backend.adoptSanctuaryEgg(initSnap.player.id, tribe.id, "pebble_tortoise", 0L)
 
-        // Walk 6,000 steps to hatch and raise both Sanctuary eggs to Adult stage (Lv. 20+)
+        // Walk enough steps to hatch and raise both Sanctuary eggs to Adult stage (Lv. 20+)
         val snapBeforeWalk = backend.loadSnapshot("sandbox-mira@kinhearth.dev", "Mira")
         val woods = snapBeforeWalk.exploredHexes.first { it.coordinate == HexCoordinate.STARTER_WOODS }
+        val stepsToAdult = 2_000L + com.aimfirststudios.walkrpg.domain.engine.PetProgression.totalBondXpForLevel(20)
         val bigWalk = resolver.resolve(
-            stepDelta = 6_000L,
+            stepDelta = stepsToAdult,
             hex = woods,
             player = snapBeforeWalk.player,
             playerSkills = snapBeforeWalk.playerSkills,
         )
         val raisedEmber = com.aimfirststudios.walkrpg.domain.engine.PetProgression.applyWalkSteps(
             pet = emberEgg,
-            stepDelta = 6_000L,
+            stepDelta = stepsToAdult,
         ).updatedPet
         val raisedPebble = com.aimfirststudios.walkrpg.domain.engine.PetProgression.applyWalkSteps(
             pet = pebbleEgg,
-            stepDelta = 6_000L,
+            stepDelta = stepsToAdult,
         ).updatedPet
         assertEquals(PetStage.ADULT, raisedEmber.stage)
         assertEquals(PetStage.ADULT, raisedPebble.stage)
@@ -441,6 +454,14 @@ class KinhearthGameLoopTest {
         val recipe = assertNotNull(PetFusionCatalog.resolveRecipe(emberEntry.pet, pebbleEntry.pet))
         assertEquals(PetSpeciesCatalog.MagmaDrake, recipe.resultSpecies)
         val inheritedTraits = PetFusionCatalog.inheritTraits(emberEntry.pet, pebbleEntry.pet)
+        backend.grantPersonalRewards(
+            playerId = preFusion.player.id,
+            tribeId = tribe.id,
+            rewardItems = PetFusionCatalog.fusionCost(recipe.resultSpecies.rarity),
+            currentPersonalInventory = preFusion.personalInventory,
+            scoutingPoints = 0L,
+            currentTribeInventory = preFusion.tribeInventory,
+        )
 
         val hybridEgg = backend.fuseTribePets(
             tribeId = tribe.id,

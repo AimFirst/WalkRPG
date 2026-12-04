@@ -3,14 +3,18 @@ package com.aimfirststudios.walkrpg.data.supabase
 import com.aimfirststudios.walkrpg.data.dto.AchievementUnlockedDto
 import com.aimfirststudios.walkrpg.data.dto.AchievementUnlockedInsertDto
 import com.aimfirststudios.walkrpg.data.dto.AddHexMasteryStepsParamsDto
+import com.aimfirststudios.walkrpg.data.dto.CampForagingPetParamsDto
 import com.aimfirststudios.walkrpg.data.dto.ClaimBossRewardParamsDto
+import com.aimfirststudios.walkrpg.data.dto.ClaimTribeDailyQuestParamsDto
 import com.aimfirststudios.walkrpg.data.dto.ClaimTribeGiftParamsDto
 import com.aimfirststudios.walkrpg.data.dto.ConsumeCampfireStewParamsDto
+import com.aimfirststudios.walkrpg.data.dto.ContributeTribeDailyQuestParamsDto
 import com.aimfirststudios.walkrpg.data.dto.CraftingJobClaimUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.CraftingJobDto
 import com.aimfirststudios.walkrpg.data.dto.CraftingJobInsertDto
 import com.aimfirststudios.walkrpg.data.dto.DealBossDamageParamsDto
 import com.aimfirststudios.walkrpg.data.dto.DonateToTribeParamsDto
+import com.aimfirststudios.walkrpg.data.dto.EnsureTribeDailyQuestsParamsDto
 import com.aimfirststudios.walkrpg.data.dto.ExploredHexDto
 import com.aimfirststudios.walkrpg.data.dto.ExploredHexUpsertDto
 import com.aimfirststudios.walkrpg.data.dto.FuseTribePetsParamsDto
@@ -54,6 +58,7 @@ import com.aimfirststudios.walkrpg.data.dto.TribeActivityLogDto
 import com.aimfirststudios.walkrpg.data.dto.TribeActivityLogInsertDto
 import com.aimfirststudios.walkrpg.data.dto.TribeBuildingDto
 import com.aimfirststudios.walkrpg.data.dto.TribeBuildingUpsertDto
+import com.aimfirststudios.walkrpg.data.dto.TribeDailyQuestDto
 import com.aimfirststudios.walkrpg.data.dto.TribeDto
 import com.aimfirststudios.walkrpg.data.dto.TribeFusionCodexDto
 import com.aimfirststudios.walkrpg.data.dto.TribeGiftDto
@@ -103,6 +108,7 @@ import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.Tribe
 import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
+import com.aimfirststudios.walkrpg.domain.model.TribeDailyQuest
 import com.aimfirststudios.walkrpg.domain.model.TribeGift
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberProfile
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberRole
@@ -112,14 +118,17 @@ import com.aimfirststudios.walkrpg.domain.model.UnlockedAchievement
 import com.aimfirststudios.walkrpg.domain.repository.KinhearthRepository
 import com.aimfirststudios.walkrpg.domain.repository.KinhearthSnapshot
 import com.kinhearth.domain.catalog.AchievementScope
+import com.kinhearth.domain.catalog.ArenaRewardItem
 import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.DailyChallengeCatalog
 import com.kinhearth.domain.catalog.EquipmentSlot
 import com.kinhearth.domain.catalog.HomesteadCatalog
 import com.kinhearth.domain.catalog.HomesteadFurnitureType
+import com.kinhearth.domain.catalog.PetFusionCatalog
 import com.kinhearth.domain.catalog.PetRarity
 import com.kinhearth.domain.catalog.PetSpeciesCatalog
 import com.kinhearth.domain.catalog.PetTraitCatalog
+import com.kinhearth.domain.catalog.ProgressionMaterialItem
 import com.kinhearth.domain.catalog.SkillType
 import com.kinhearth.domain.catalog.WorldBossCatalog
 import com.kinhearth.domain.combat.ArenaSkirmishResolution
@@ -521,6 +530,7 @@ class SupabaseKinhearthRepository(
                 .size
                 .toLong()
         }.getOrDefault(0L)
+        val sharedTribeQuests = ensureAndLoadTribeDailyQuests(activeTribe.id, todayDate)
 
         return KinhearthSnapshot(
             player = player,
@@ -549,10 +559,24 @@ class SupabaseKinhearthRepository(
             dailyChestClaimedToday = dailyChestClaimedToday,
             currentChallengeDate = todayDate,
             unlockedAchievements = personalAchievements + tribeAchievements,
+            sharedTribeQuests = sharedTribeQuests,
             lifetimeClaimedCraftsCount = lifetimeClaimedCrafts,
             lifetimeDefeatedBossesCount = lifetimeDefeatedBosses,
         )
     }
+
+    private suspend fun ensureAndLoadTribeDailyQuests(
+        tribeId: String,
+        questDate: String,
+    ): List<TribeDailyQuest> = runCatching {
+        supabase.postgrest.rpc(
+            function = "ensure_tribe_daily_quests",
+            parameters = EnsureTribeDailyQuestsParamsDto(
+                tribeId = tribeId,
+                questDate = questDate,
+            ),
+        ).decodeList<TribeDailyQuestDto>().map { it.toDomain() }.sortedBy { it.slot }
+    }.getOrDefault(emptyList())
 
     @OptIn(ExperimentalTime::class)
     private suspend fun ensureAndLoadOnboardingProgress(playerId: String): PlayerOnboardingProgress =
@@ -947,11 +971,15 @@ class SupabaseKinhearthRepository(
                 }
         }
 
-        if (result.resourceDrops.isNotEmpty()) {
-            val inventoryAfterDrops = result.resourceDrops.entries.fold(currentPersonalInventory) { inv, (itemKey, delta) ->
+        if (result.resourceDrops.isNotEmpty() || result.bonusItemDrops.isNotEmpty()) {
+            val afterBaseDrops = result.resourceDrops.entries.fold(currentPersonalInventory) { inv, (itemKey, delta) ->
                 inv.withDelta(itemKey, delta)
             }
-            val rowsToUpsert = result.resourceDrops.keys.map { it.dbKey }.distinct().map { itemKey ->
+            val inventoryAfterDrops = result.bonusItemDrops.entries.fold(afterBaseDrops) { inv, (itemId, delta) ->
+                if (delta > 0L) inv.withDelta(itemId, delta) else inv
+            }
+            val affectedKeys = (result.resourceDrops.keys.map { it.dbKey } + result.bonusItemDrops.keys).distinct()
+            val rowsToUpsert = affectedKeys.map { itemKey ->
                 PlayerInventoryRowDto(
                     playerId = player.id,
                     itemKey = itemKey,
@@ -1220,16 +1248,16 @@ class SupabaseKinhearthRepository(
         playerId: String,
         recipeKey: String,
         updatedPersonalInventory: InventoryMap,
-        spentItemKeys: Set<ItemKey>,
+        spentItemIds: Set<String>,
         startedAtEpochMillis: Long,
         finishesAtEpochMillis: Long,
     ): CraftingJob {
-        if (spentItemKeys.isNotEmpty()) {
-            val spentRows = spentItemKeys.map { key ->
+        if (spentItemIds.isNotEmpty()) {
+            val spentRows = spentItemIds.map { itemId ->
                 PlayerInventoryRowDto(
                     playerId = playerId,
-                    itemKey = key.dbKey,
-                    quantity = updatedPersonalInventory.quantityOf(key),
+                    itemKey = itemId,
+                    quantity = updatedPersonalInventory.quantityOf(itemId),
                 )
             }
             supabase.from("player_inventory")
@@ -1300,7 +1328,9 @@ class SupabaseKinhearthRepository(
         buildingType: BuildingType,
         woodCost: Long,
         stoneCost: Long,
+        oreCost: Long,
         berryCost: Long,
+        starlightShardCost: Long,
     ): Int = supabase.postgrest.rpc(
         function = "upgrade_tribe_building",
         parameters = UpgradeTribeBuildingParamsDto(
@@ -1308,7 +1338,9 @@ class SupabaseKinhearthRepository(
             buildingKey = buildingType.dbKey,
             woodCost = woodCost,
             stoneCost = stoneCost,
+            oreCost = oreCost,
             berryCost = berryCost,
+            starlightShardCost = starlightShardCost,
         ),
     ).decodeAs<Int>()
 
@@ -1317,11 +1349,19 @@ class SupabaseKinhearthRepository(
         itemKey: ItemKey,
         amount: Long,
     ) {
+        donateItemToTribe(tribeId = tribeId, itemId = itemKey.dbKey, amount = amount)
+    }
+
+    override suspend fun donateItemToTribe(
+        tribeId: String,
+        itemId: String,
+        amount: Long,
+    ) {
         supabase.postgrest.rpc(
             function = "donate_to_tribe",
             parameters = DonateToTribeParamsDto(
                 tribeId = tribeId,
-                itemKey = itemKey.dbKey,
+                itemKey = itemId,
                 amount = amount,
             ),
         )
@@ -1343,13 +1383,40 @@ class SupabaseKinhearthRepository(
         tribeId: String,
         species: String,
         updatedSunberryCount: Long,
+    ): Pet = createSanctuaryEggWithCost(
+        playerId = playerId,
+        tribeId = tribeId,
+        species = species,
+        costItemKey = ItemKey.SUNBERRY.dbKey,
+        updatedCostQuantity = updatedSunberryCount,
+    )
+
+    override suspend fun adoptSanctuaryEggWithShards(
+        playerId: String,
+        tribeId: String,
+        species: String,
+        updatedEggShardCount: Long,
+    ): Pet = createSanctuaryEggWithCost(
+        playerId = playerId,
+        tribeId = tribeId,
+        species = species,
+        costItemKey = ProgressionMaterialItem.EggShard.id,
+        updatedCostQuantity = updatedEggShardCount,
+    )
+
+    private suspend fun createSanctuaryEggWithCost(
+        playerId: String,
+        tribeId: String,
+        species: String,
+        costItemKey: String,
+        updatedCostQuantity: Long,
     ): Pet {
         supabase.from("player_inventory")
             .upsert(
                 PlayerInventoryRowDto(
                     playerId = playerId,
-                    itemKey = ItemKey.SUNBERRY.dbKey,
-                    quantity = updatedSunberryCount.coerceAtLeast(0L),
+                    itemKey = costItemKey,
+                    quantity = updatedCostQuantity.coerceAtLeast(0L),
                 )
             ) {
                 onConflict = "player_id,item_key"
@@ -1365,7 +1432,7 @@ class SupabaseKinhearthRepository(
                     stage = PetStage.EGG,
                     level = 1,
                     rarity = speciesInfo.rarity,
-                    traits = PetTraitCatalog.rollStarterTraits("$tribeId:$playerId:${speciesInfo.speciesKey}:$updatedSunberryCount"),
+                    traits = PetTraitCatalog.rollStarterTraits("$tribeId:$playerId:${speciesInfo.speciesKey}:$updatedCostQuantity"),
                     bondXp = 0L,
                     hatchStepsRemaining = speciesInfo.rarity.hatchSteps,
                 )
@@ -1385,6 +1452,26 @@ class SupabaseKinhearthRepository(
             )
 
         return created.toDomain()
+    }
+
+    override suspend fun assignPetToCampForaging(tribeId: String, petId: String) {
+        supabase.postgrest.rpc(
+            function = "assign_pet_camp_foraging",
+            parameters = CampForagingPetParamsDto(
+                tribeId = tribeId,
+                petId = petId,
+            ),
+        )
+    }
+
+    override suspend fun removePetFromCampForaging(tribeId: String, petId: String) {
+        supabase.postgrest.rpc(
+            function = "remove_pet_camp_foraging",
+            parameters = CampForagingPetParamsDto(
+                tribeId = tribeId,
+                petId = petId,
+            ),
+        )
     }
 
     override suspend fun updateIncubatorPets(updatedPets: List<Pet>) {
@@ -1717,18 +1804,26 @@ class SupabaseKinhearthRepository(
         resultSpecies: String,
         resultRarity: PetRarity,
         inheritedTraits: List<String>,
-    ): Pet = supabase.postgrest.rpc(
-        function = "fuse_tribe_pets",
-        parameters = FuseTribePetsParamsDto(
-            tribeId = tribeId,
-            petAId = petAId,
-            petBId = petBId,
-            newName = newName,
-            resultSpecies = resultSpecies,
-            resultRarity = resultRarity.dbKey,
-            inheritedTraits = inheritedTraits,
-        ),
-    ).decodeAs<PetDto>().toDomain()
+    ): Pet {
+        val fusionCosts = PetFusionCatalog.fusionCost(resultRarity)
+        val shardCost = fusionCosts[ArenaRewardItem.StarlightShard.id] ?: 0L
+        val essenceEntry = fusionCosts.entries.firstOrNull { it.key != ArenaRewardItem.StarlightShard.id }
+        return supabase.postgrest.rpc(
+            function = "fuse_tribe_pets",
+            parameters = FuseTribePetsParamsDto(
+                tribeId = tribeId,
+                petAId = petAId,
+                petBId = petBId,
+                newName = newName,
+                resultSpecies = resultSpecies,
+                resultRarity = resultRarity.dbKey,
+                inheritedTraits = inheritedTraits,
+                starlightShardCost = shardCost,
+                essenceItemKey = essenceEntry?.key,
+                essenceCost = essenceEntry?.value ?: 0L,
+            ),
+        ).decodeAs<PetDto>().toDomain()
+    }
 
     override fun observeWorldBoss(tribeId: String): Flow<TribeWorldBoss> = callbackFlow {
         val channel = supabase.channel("tribe-world-boss-$tribeId")
@@ -1803,14 +1898,14 @@ class SupabaseKinhearthRepository(
     override suspend fun upsertPlayerHomestead(
         homestead: PlayerHomestead,
         updatedPersonalInventory: InventoryMap?,
-        spentItemKeys: Set<ItemKey>,
+        spentItemIds: Set<String>,
     ): PlayerHomestead {
-        if (updatedPersonalInventory != null && spentItemKeys.isNotEmpty()) {
-            val spentRows = spentItemKeys.map { key ->
+        if (updatedPersonalInventory != null && spentItemIds.isNotEmpty()) {
+            val spentRows = spentItemIds.map { itemId ->
                 PlayerInventoryRowDto(
                     playerId = homestead.playerId,
-                    itemKey = key.dbKey,
-                    quantity = updatedPersonalInventory.quantityOf(key),
+                    itemKey = itemId,
+                    quantity = updatedPersonalInventory.quantityOf(itemId),
                 )
             }
             supabase.from("player_inventory")
@@ -2038,16 +2133,9 @@ class SupabaseKinhearthRepository(
         itemKey: String,
         quantity: Long,
         message: String,
-    ): TribeGift = supabase.postgrest.rpc(
-        function = "send_tribe_gift",
-        parameters = SendTribeGiftParamsDto(
-            tribeId = tribeId,
-            recipientId = recipientPlayerId,
-            itemKey = itemKey,
-            quantity = quantity,
-            message = message,
-        ),
-    ).decodeAs<TribeGiftDto>().toDomain()
+    ): TribeGift {
+        throw IllegalStateException("Direct player-to-player item trading is disabled to preserve progression pacing.")
+    }
 
     override suspend fun claimTribeGift(giftId: String): TribeGift =
         supabase.postgrest.rpc(
@@ -2067,6 +2155,70 @@ class SupabaseKinhearthRepository(
                     .getOrNull()
                     ?.takeIf { it.recipientPlayerId == recipientPlayerId && !it.claimed }
                     ?.let { trySend(it) }
+            }
+            .launchIn(this)
+
+        launch {
+            runCatching { channel.subscribe() }
+        }
+
+        awaitClose {
+            collectorJob.cancel()
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+                runCatching {
+                    channel.unsubscribe()
+                    supabase.realtime.removeChannel(channel)
+                }
+            }
+        }
+    }
+
+    override suspend fun contributeToTribeDailyQuest(
+        tribeId: String,
+        questDate: String,
+        questKey: String,
+        delta: Long,
+    ): TribeDailyQuest = supabase.postgrest.rpc(
+        function = "contribute_tribe_daily_quest",
+        parameters = ContributeTribeDailyQuestParamsDto(
+            tribeId = tribeId,
+            questDate = questDate,
+            questKey = questKey,
+            delta = delta,
+        ),
+    ).decodeAs<TribeDailyQuestDto>().toDomain()
+
+    override suspend fun claimTribeDailyQuestReward(
+        questId: String,
+        rewardItems: Map<String, Long>,
+    ): TribeDailyQuest = supabase.postgrest.rpc(
+        function = "claim_tribe_daily_quest_reward",
+        parameters = ClaimTribeDailyQuestParamsDto(
+            questId = questId,
+            rewardItems = rewardItems,
+        ),
+    ).decodeAs<TribeDailyQuestDto>().toDomain()
+
+    override fun observeTribeDailyQuests(tribeId: String): Flow<TribeDailyQuest> = callbackFlow {
+        val channel = supabase.channel("tribe-daily-quests-$tribeId")
+        val changeFlow = channel.postgresChangeFlow<PostgresAction>(schema = "public") {
+            table = "tribe_daily_quests"
+            filter("tribe_id", FilterOperator.EQ, tribeId)
+        }
+        val collectorJob = changeFlow
+            .onEach { action ->
+                val decoded = when (action) {
+                    is PostgresAction.Insert -> runCatching {
+                        action.decodeRecord<TribeDailyQuestDto>().toDomain()
+                    }.getOrNull()
+                    is PostgresAction.Update -> runCatching {
+                        action.decodeRecord<TribeDailyQuestDto>().toDomain()
+                    }.getOrNull()
+                    else -> null
+                }
+                if (decoded != null) {
+                    trySend(decoded)
+                }
             }
             .launchIn(this)
 

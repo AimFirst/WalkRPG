@@ -13,6 +13,7 @@ import com.kinhearth.domain.catalog.CraftingStation
 import com.kinhearth.domain.catalog.HomesteadPerkBonuses
 import com.kinhearth.domain.catalog.SkillCatalog
 import com.kinhearth.domain.catalog.SkillType
+import com.kinhearth.domain.catalog.TierMasteryGlobalBonuses
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -77,6 +78,7 @@ object PlayerStatsCalculator {
         tribeBuildings: TribeBuildingsMap,
         achievementBonuses: AchievementStatBonuses = AchievementStatBonuses.NONE,
         homesteadPerks: HomesteadPerkBonuses = HomesteadPerkBonuses.NONE,
+        tierMasteryBonuses: TierMasteryGlobalBonuses = TierMasteryGlobalBonuses.NONE,
     ): EffectivePlayerStats {
         val equip = loadout.aggregatedStats()
 
@@ -92,14 +94,26 @@ object PlayerStatsCalculator {
         val sanctuaryLv = tribeBuildings.levelOf(BuildingType.PET_SANCTUARY)
         val watchtowerLv = tribeBuildings.levelOf(BuildingType.WATCHTOWER)
         val storehouseLv = tribeBuildings.levelOf(BuildingType.STOREHOUSE)
+        val campfireLv = tribeBuildings.levelOf(BuildingType.CENTRAL_CAMPFIRE)
 
-        val stepsPerAction = max(
+        val rawStepsPerAction = max(
             MIN_STEPS_PER_ACTION,
             BASE_STEPS_PER_ACTION - equip.stepsPerActionReduction,
         )
+        val stepsPerAction = if (tierMasteryBonuses.strideReductionPct > 0.0) {
+            max(
+                MIN_STEPS_PER_ACTION,
+                (rawStepsPerAction.toDouble() * (1.0 - tierMasteryBonuses.strideReductionPct)).roundToInt(),
+            )
+        } else {
+            rawStepsPerAction
+        }
 
         val rawAttack = BASE_ATTACK + SkillCatalog.combatAttackBonus(combatLv) + equip.attack
-        val baseAttack = (rawAttack.toDouble() * (1.0 + achievementBonuses.combatAttackBonusPct)).roundToInt()
+        val baseAttack = (
+            rawAttack.toDouble() *
+                (1.0 + achievementBonuses.combatAttackBonusPct + tierMasteryBonuses.mightBonusPct)
+            ).roundToInt()
         val baseDefense = BASE_DEFENSE + SkillCatalog.combatDefenseBonus(combatLv) + equip.defense
         val effectiveMonsterDef = (baseDefense * (1.0 + equip.monsterZoneDefenseBonusPct)).roundToInt()
         val maxHp = BASE_MAX_HP + (player.level - 1).coerceAtLeast(0) * 10 + equip.maxHpBonus
@@ -137,7 +151,8 @@ object PlayerStatsCalculator {
             equip.petXpBonusPct +
             BuildingCatalog.petSanctuaryBondXpPct(sanctuaryLv) +
             homesteadPerks.petBondRateBonusPct +
-            achievementBonuses.petBondXpBonusPct
+            achievementBonuses.petBondXpBonusPct +
+            tierMasteryBonuses.petBondXpBonusPct
 
         val petHatchSpeedMultiplier = 1.0 +
             SkillCatalog.beastTamingHatchSpeedPct(beastTamingLv) +
@@ -181,7 +196,10 @@ object PlayerStatsCalculator {
                 homesteadPerks.scoutingGainBonusPct,
             worldBossDamageBonusPct = achievementBonuses.worldBossDamageBonusPct,
             passivePartnerBondXpPerSync = homesteadPerks.passivePartnerBondXpPerSync,
-            maxCampfireStamina = EffectivePlayerStats.BASE_CAMPFIRE_STAMINA + homesteadPerks.maxCampfireStaminaBonus,
+            maxCampfireStamina = EffectivePlayerStats.BASE_CAMPFIRE_STAMINA +
+                homesteadPerks.maxCampfireStaminaBonus +
+                BuildingCatalog.centralCampfireStaminaBonus(campfireLv) +
+                tierMasteryBonuses.maxStaminaFlatBonus,
             campfireRestRegenBonusPct = homesteadPerks.campfireRestRegenBonusPct,
         )
     }

@@ -21,6 +21,10 @@ import com.kinhearth.generated.resources.building_blacksmith
 import com.kinhearth.generated.resources.building_blacksmith_citadel
 import com.kinhearth.generated.resources.building_blacksmith_guildhall
 import com.kinhearth.generated.resources.building_blacksmith_outpost
+import com.kinhearth.generated.resources.building_central_campfire
+import com.kinhearth.generated.resources.building_central_campfire_citadel
+import com.kinhearth.generated.resources.building_central_campfire_guildhall
+import com.kinhearth.generated.resources.building_central_campfire_outpost
 import com.kinhearth.generated.resources.building_pet_sanctuary
 import com.kinhearth.generated.resources.building_pet_sanctuary_citadel
 import com.kinhearth.generated.resources.building_pet_sanctuary_guildhall
@@ -63,11 +67,14 @@ import com.kinhearth.generated.resources.homestead_furniture_pet_cushion
 import com.kinhearth.generated.resources.item_amber_nectar_treat
 import com.kinhearth.generated.resources.item_barkskin_vest
 import com.kinhearth.generated.resources.item_beastcaller_bell
+import com.kinhearth.generated.resources.item_egg_shard
 import com.kinhearth.generated.resources.item_ember_spice_biscuit
 import com.kinhearth.generated.resources.item_flint_dagger
 import com.kinhearth.generated.resources.item_frostmint_wafer
+import com.kinhearth.generated.resources.item_glacierforged_mail
 import com.kinhearth.generated.resources.item_hearthstone_charm
 import com.kinhearth.generated.resources.item_hunter_renown
+import com.kinhearth.generated.resources.item_iron_ore
 import com.kinhearth.generated.resources.item_ironshod_greaves
 import com.kinhearth.generated.resources.item_monster_trophy_t1
 import com.kinhearth.generated.resources.item_monster_trophy_t2
@@ -77,6 +84,8 @@ import com.kinhearth.generated.resources.item_oak_wood
 import com.kinhearth.generated.resources.item_packweaver_cloak
 import com.kinhearth.generated.resources.item_river_stone
 import com.kinhearth.generated.resources.item_scouting_points
+import com.kinhearth.generated.resources.item_starfrost_blade
+import com.kinhearth.generated.resources.item_starlight_aegis_rune
 import com.kinhearth.generated.resources.item_starlight_honey_drop
 import com.kinhearth.generated.resources.item_starlight_shard
 import com.kinhearth.generated.resources.item_stoneguard_plate
@@ -84,11 +93,14 @@ import com.kinhearth.generated.resources.item_sunberry
 import com.kinhearth.generated.resources.item_sunberry_tart
 import com.kinhearth.generated.resources.item_sunfire_blade
 import com.kinhearth.generated.resources.item_swiftleaf_boots
+import com.kinhearth.generated.resources.item_tier_2_essence
+import com.kinhearth.generated.resources.item_tier_3_essence
 import com.kinhearth.generated.resources.item_trailblazers_stew
 import com.kinhearth.generated.resources.item_wayfinder_lantern
 import com.kinhearth.generated.resources.item_windstrider_sandals
 import com.kinhearth.generated.resources.node_crystal_vein
 import com.kinhearth.generated.resources.node_frost_herb
+import com.kinhearth.generated.resources.node_iron_vein
 import com.kinhearth.generated.resources.node_oak_tree
 import com.kinhearth.generated.resources.node_river_boulder
 import com.kinhearth.generated.resources.node_sunberry_bush
@@ -179,6 +191,8 @@ import com.kinhearth.generated.resources.quest_onboarding_fuse_adult_pets
 import com.kinhearth.generated.resources.quest_onboarding_hatch_egg
 import com.kinhearth.generated.resources.quest_onboarding_send_expedition
 import com.kinhearth.generated.resources.quest_onboarding_walk_whispering_woods
+import com.kinhearth.generated.resources.quest_tribe_tribe_walk_10000_steps
+import com.kinhearth.generated.resources.quest_tribe_tribe_win_6_bounties
 import com.kinhearth.generated.resources.village_campfire
 import org.jetbrains.compose.resources.DrawableResource
 
@@ -210,6 +224,10 @@ object SpriteRegistry {
         "building_blacksmith_citadel" to Res.drawable.building_blacksmith_citadel,
         "building_blacksmith_guildhall" to Res.drawable.building_blacksmith_guildhall,
         "building_blacksmith_outpost" to Res.drawable.building_blacksmith_outpost,
+        "building_central_campfire" to Res.drawable.building_central_campfire,
+        "building_central_campfire_citadel" to Res.drawable.building_central_campfire_citadel,
+        "building_central_campfire_guildhall" to Res.drawable.building_central_campfire_guildhall,
+        "building_central_campfire_outpost" to Res.drawable.building_central_campfire_outpost,
         "building_pet_sanctuary" to Res.drawable.building_pet_sanctuary,
         "building_pet_sanctuary_citadel" to Res.drawable.building_pet_sanctuary_citadel,
         "building_pet_sanctuary_guildhall" to Res.drawable.building_pet_sanctuary_guildhall,
@@ -252,11 +270,14 @@ object SpriteRegistry {
         "item_amber_nectar_treat" to Res.drawable.item_amber_nectar_treat,
         "item_barkskin_vest" to Res.drawable.item_barkskin_vest,
         "item_beastcaller_bell" to Res.drawable.item_beastcaller_bell,
+        "item_egg_shard" to Res.drawable.item_egg_shard,
         "item_ember_spice_biscuit" to Res.drawable.item_ember_spice_biscuit,
         "item_flint_dagger" to Res.drawable.item_flint_dagger,
         "item_frostmint_wafer" to Res.drawable.item_frostmint_wafer,
+        "item_glacierforged_mail" to Res.drawable.item_glacierforged_mail,
         "item_hearthstone_charm" to Res.drawable.item_hearthstone_charm,
         "item_hunter_renown" to Res.drawable.item_hunter_renown,
+        "item_iron_ore" to Res.drawable.item_iron_ore,
         "item_ironshod_greaves" to Res.drawable.item_ironshod_greaves,
         "item_monster_trophy_t1" to Res.drawable.item_monster_trophy_t1,
         "item_monster_trophy_t2" to Res.drawable.item_monster_trophy_t2,
@@ -266,6 +287,8 @@ object SpriteRegistry {
         "item_packweaver_cloak" to Res.drawable.item_packweaver_cloak,
         "item_river_stone" to Res.drawable.item_river_stone,
         "item_scouting_points" to Res.drawable.item_scouting_points,
+        "item_starfrost_blade" to Res.drawable.item_starfrost_blade,
+        "item_starlight_aegis_rune" to Res.drawable.item_starlight_aegis_rune,
         "item_starlight_honey_drop" to Res.drawable.item_starlight_honey_drop,
         "item_starlight_shard" to Res.drawable.item_starlight_shard,
         "item_stoneguard_plate" to Res.drawable.item_stoneguard_plate,
@@ -273,11 +296,14 @@ object SpriteRegistry {
         "item_sunberry_tart" to Res.drawable.item_sunberry_tart,
         "item_sunfire_blade" to Res.drawable.item_sunfire_blade,
         "item_swiftleaf_boots" to Res.drawable.item_swiftleaf_boots,
+        "item_tier_2_essence" to Res.drawable.item_tier_2_essence,
+        "item_tier_3_essence" to Res.drawable.item_tier_3_essence,
         "item_trailblazers_stew" to Res.drawable.item_trailblazers_stew,
         "item_wayfinder_lantern" to Res.drawable.item_wayfinder_lantern,
         "item_windstrider_sandals" to Res.drawable.item_windstrider_sandals,
         "node_crystal_vein" to Res.drawable.node_crystal_vein,
         "node_frost_herb" to Res.drawable.node_frost_herb,
+        "node_iron_vein" to Res.drawable.node_iron_vein,
         "node_oak_tree" to Res.drawable.node_oak_tree,
         "node_river_boulder" to Res.drawable.node_river_boulder,
         "node_sunberry_bush" to Res.drawable.node_sunberry_bush,
@@ -368,6 +394,8 @@ object SpriteRegistry {
         "quest_onboarding_hatch_egg" to Res.drawable.quest_onboarding_hatch_egg,
         "quest_onboarding_send_expedition" to Res.drawable.quest_onboarding_send_expedition,
         "quest_onboarding_walk_whispering_woods" to Res.drawable.quest_onboarding_walk_whispering_woods,
+        "quest_tribe_tribe_walk_10000_steps" to Res.drawable.quest_tribe_tribe_walk_10000_steps,
+        "quest_tribe_tribe_win_6_bounties" to Res.drawable.quest_tribe_tribe_win_6_bounties,
         "village_campfire" to Res.drawable.village_campfire,
     )
 

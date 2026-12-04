@@ -813,13 +813,15 @@ private fun resolveLootVisuals(stack: LootStack): Triple<SpriteSpec, Color, Stri
     val tint = when (itemKey) {
         ItemKey.OAK_WOOD -> KinhearthPalette.HearthAmber
         ItemKey.RIVER_STONE -> KinhearthPalette.QuarrySlate
+        ItemKey.IRON_ORE -> KinhearthPalette.Parchment
         ItemKey.SUNBERRY -> KinhearthPalette.SunberryCoral
         ItemKey.SCOUTING_POINTS -> KinhearthPalette.MossGreen
         null -> KinhearthPalette.MossGreen
     }
     val badge = when (itemKey) {
         ItemKey.OAK_WOOD -> "WOOD"
-        ItemKey.RIVER_STONE -> "ORE"
+        ItemKey.RIVER_STONE -> "STONE"
+        ItemKey.IRON_ORE -> "ORE"
         ItemKey.SUNBERRY -> "BERRY"
         ItemKey.SCOUTING_POINTS -> "SCOUT"
         null -> stack.displayName.take(4).uppercase()

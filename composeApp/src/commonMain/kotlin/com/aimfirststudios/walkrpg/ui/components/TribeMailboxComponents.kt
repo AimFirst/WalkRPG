@@ -130,19 +130,10 @@ fun TribeMailboxBottomSheet(
                         color = KinhearthPalette.HearthAmber,
                     )
                     Text(
-                        text = "Claim wrapped gear, treats, or materials sent by your Tribe.",
+                        text = "Claim any remaining wrapped parcels sent earlier. Direct item trading is disabled; co-op rewards arrive via Shared Daily Tribe Quests.",
                         style = MaterialTheme.typography.bodySmall,
                         color = KinhearthPalette.MutedSage,
                     )
-                }
-                OutlinedButton(
-                    onClick = {
-                        onDismiss()
-                        onOpenSendGift()
-                    },
-                    enabled = !isBusy,
-                ) {
-                    Text("Send Gift")
                 }
             }
 
@@ -153,7 +144,7 @@ fun TribeMailboxBottomSheet(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "No incoming parcels right now. Wrap a spare weapon, treat, or bundle of timber for a Tribe mate!",
+                        text = "No unclaimed parcels. Complete Shared Daily Tribe Quests together to earn Starlight Shards and Pet Treats for everyone!",
                         style = MaterialTheme.typography.bodySmall,
                         color = KinhearthPalette.MutedSage,
                         modifier = Modifier.padding(14.dp),
@@ -323,7 +314,7 @@ fun SendGiftBottomSheet(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "Your personal pack is empty right now. Take a walk or forge an item to send a gift!",
+                        text = "Direct player-to-player item trading is disabled to protect Milestone 2 crafting & progression pacing. Contribute to Shared Daily Tribe Quests together instead!",
                         style = MaterialTheme.typography.bodySmall,
                         color = KinhearthPalette.MutedSage,
                         modifier = Modifier.padding(14.dp),

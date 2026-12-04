@@ -120,7 +120,7 @@ fun isBuildingUpgradeReady(
     val currentLevel = tribeBuildings.levelOf(type)
     if (currentLevel >= BuildingCatalog.MAX_LEVEL) return false
     val cost = BuildingCatalog.upgradeCost(type, currentLevel)
-    return tribeInventory.canAfford(cost.costsByItem)
+    return tribeInventory.canAffordItems(cost.allItemCosts)
 }
 
 sealed interface VillageHitTarget {
@@ -611,11 +611,15 @@ fun TribeVillageCanvas(
         // 7. Central Glowing Campfire Plaza
         drawCampfirePlaza(
             center = activeLayout.campfireCenter,
+            campfireLevel = tribeBuildings.levelOf(BuildingType.CENTRAL_CAMPFIRE),
+            isSelected = selectedBuilding == BuildingType.CENTRAL_CAMPFIRE,
+            isUpgradeReady = isBuildingUpgradeReady(BuildingType.CENTRAL_CAMPFIRE, tribeBuildings, tribeInventory),
             timeOfDay = timeOfDay,
             ambientPhase = ambientPhase,
             elapsedSeconds = elapsedSeconds,
             unit = u,
             spriteBitmaps = spriteBitmaps,
+            textMeasurer = textMeasurer,
         )
 
         // 8. Path Lantern Posts
@@ -937,6 +941,7 @@ private fun DrawScope.drawWindingPaths(
             BuildingType.PET_SANCTUARY -> -12f * unit
             BuildingType.ALCHEMY_LAB -> 12f * unit
             BuildingType.STOREHOUSE -> 8f * unit
+            BuildingType.CENTRAL_CAMPFIRE -> 0f
         }
         val bendY = when (type) {
             BuildingType.STOREHOUSE -> 0f
@@ -1385,6 +1390,7 @@ private fun BuildingType.shortVillageName(): String = when (this) {
     BuildingType.PET_SANCTUARY -> "Sanctuary"
     BuildingType.WATCHTOWER -> "Watchtower"
     BuildingType.STOREHOUSE -> "Storehouse"
+    BuildingType.CENTRAL_CAMPFIRE -> "Campfire"
 }
 
 private fun buildingFallbackTint(type: BuildingType): Color = when (type) {
@@ -1393,6 +1399,7 @@ private fun buildingFallbackTint(type: BuildingType): Color = when (type) {
     BuildingType.PET_SANCTUARY -> KinhearthPalette.MossGreen
     BuildingType.WATCHTOWER -> KinhearthPalette.QuarrySlate
     BuildingType.STOREHOUSE -> KinhearthPalette.HearthAmber
+    BuildingType.CENTRAL_CAMPFIRE -> KinhearthPalette.HearthAmber
 }
 
 private fun resolveBuildingSpriteSpec(type: BuildingType, tier: BuildingVisualTier): SpriteSpec {
@@ -1470,11 +1477,15 @@ private fun DrawScope.drawUpgradeReadyBadge(
 
 private fun DrawScope.drawCampfirePlaza(
     center: Offset,
+    campfireLevel: Int,
+    isSelected: Boolean,
+    isUpgradeReady: Boolean,
     timeOfDay: VillageTimeOfDay,
     ambientPhase: Float,
     elapsedSeconds: Float,
     unit: Float,
     spriteBitmaps: Map<String, ImageBitmap>,
+    textMeasurer: TextMeasurer,
 ) {
     val glowRadius = when (timeOfDay) {
         VillageTimeOfDay.DAY -> 50f * unit
@@ -1536,6 +1547,25 @@ private fun DrawScope.drawCampfirePlaza(
             center = Offset(ex, ey),
         )
     }
+
+    if (isUpgradeReady) {
+        drawUpgradeReadyBadge(
+            center = Offset(center.x, center.y - 38f * unit),
+            ambientPhase = ambientPhase,
+            unit = unit,
+        )
+    }
+    drawCompactPillLabel(
+        text = "Campfire Lv.$campfireLevel",
+        centerX = center.x,
+        topY = center.y + 18f * unit,
+        textColor = if (isSelected) KinhearthPalette.HearthAmber else KinhearthPalette.Parchment,
+        bgColor = Color(0xD8111F18),
+        borderColor = if (isSelected) KinhearthPalette.HearthAmber else Color(0xFF335241),
+        fontSizeSp = (9.5f * uOrDefault(unit)).coerceIn(8f, 12f),
+        unit = unit,
+        textMeasurer = textMeasurer,
+    )
 }
 
 private fun DrawScope.drawClearingLanterns(

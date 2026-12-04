@@ -39,9 +39,12 @@ object StaminaCalculator {
     const val SKIRMISH_STAMINA_COST: Int = 25
     const val TRAILBLAZERS_STEW_RESTORE: Int = 50
 
-    fun maxStaminaForCozyBed(cozyBedLevel: Int): Int {
+    fun maxStaminaForCozyBed(
+        cozyBedLevel: Int,
+        bonusMaxStamina: Int = 0,
+    ): Int {
         val safeLevel = cozyBedLevel.coerceIn(1, 5)
-        return BASE_MAX_STAMINA + (safeLevel - 1) * STAMINA_PER_COZY_BED_LEVEL
+        return BASE_MAX_STAMINA + (safeLevel - 1) * STAMINA_PER_COZY_BED_LEVEL + bonusMaxStamina.coerceAtLeast(0)
     }
 
     fun regenMultiplierForCozyBed(cozyBedLevel: Int): Double {
@@ -58,8 +61,9 @@ object StaminaCalculator {
         nowEpochMillis: Long,
         cozyBedLevel: Int = 1,
         stepRemainder: Int = 0,
+        bonusMaxStamina: Int = 0,
     ): StaminaSnapshot {
-        val maxStamina = maxStaminaForCozyBed(cozyBedLevel)
+        val maxStamina = maxStaminaForCozyBed(cozyBedLevel, bonusMaxStamina)
         val regenMult = regenMultiplierForCozyBed(cozyBedLevel)
         val baseStored = storedStamina.coerceIn(0, maxStamina)
         val safeRemainder = stepRemainder.coerceIn(0, (STEPS_PER_STAMINA - 1L).toInt())
@@ -120,6 +124,7 @@ object StaminaCalculator {
         stepsSynced: Long,
         cozyBedLevel: Int = 1,
         stepRemainder: Int = 0,
+        bonusMaxStamina: Int = 0,
     ): StaminaUpdateResult {
         val snap = computeCurrentStamina(
             storedStamina = storedStamina,
@@ -127,6 +132,7 @@ object StaminaCalculator {
             nowEpochMillis = nowEpochMillis,
             cozyBedLevel = cozyBedLevel,
             stepRemainder = stepRemainder,
+            bonusMaxStamina = bonusMaxStamina,
         )
         val baseStored = storedStamina.coerceIn(0, snap.maxStamina)
         val timeGained = (snap.currentStamina - baseStored).coerceAtLeast(0)
@@ -165,6 +171,7 @@ object StaminaCalculator {
         cost: Int = SKIRMISH_STAMINA_COST,
         cozyBedLevel: Int = 1,
         stepRemainder: Int = 0,
+        bonusMaxStamina: Int = 0,
     ): StaminaUpdateResult {
         require(cost > 0) { "Skirmish stamina cost must be positive." }
         val snap = computeCurrentStamina(
@@ -173,6 +180,7 @@ object StaminaCalculator {
             nowEpochMillis = nowEpochMillis,
             cozyBedLevel = cozyBedLevel,
             stepRemainder = stepRemainder,
+            bonusMaxStamina = bonusMaxStamina,
         )
         require(snap.currentStamina >= cost) {
             "Insufficient Campfire Stamina (${snap.currentStamina} / $cost required)."
@@ -205,6 +213,7 @@ object StaminaCalculator {
         restoreAmount: Int = TRAILBLAZERS_STEW_RESTORE,
         cozyBedLevel: Int = 1,
         stepRemainder: Int = 0,
+        bonusMaxStamina: Int = 0,
     ): StaminaUpdateResult {
         require(restoreAmount > 0) { "Restore amount must be positive." }
         val snap = computeCurrentStamina(
@@ -213,6 +222,7 @@ object StaminaCalculator {
             nowEpochMillis = nowEpochMillis,
             cozyBedLevel = cozyBedLevel,
             stepRemainder = stepRemainder,
+            bonusMaxStamina = bonusMaxStamina,
         )
         val baseStored = storedStamina.coerceIn(0, snap.maxStamina)
         val timeGained = (snap.currentStamina - baseStored).coerceAtLeast(0)

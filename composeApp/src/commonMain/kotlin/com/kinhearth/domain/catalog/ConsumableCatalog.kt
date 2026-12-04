@@ -29,40 +29,40 @@ sealed class PetTreatItem(
         id = "sunberry_tart",
         displayName = "Sunberry Tart",
         description = "Alchemy-baked pastry infused with sweet Sunberry glaze.",
-        baseBondXp = 350L,
-        beastTamingXp = 35L,
+        baseBondXp = 600L,
+        beastTamingXp = 45L,
     )
 
     data object AmberNectarTreat : PetTreatItem(
         id = "amber_nectar_treat",
         displayName = "Amber Nectar Treat",
         description = "Concentrated hearth-nectar delicacy prized by evolving companions.",
-        baseBondXp = 750L,
-        beastTamingXp = 70L,
+        baseBondXp = 1_800L,
+        beastTamingXp = 95L,
     )
 
     data object EmberSpiceBiscuit : PetTreatItem(
         id = "ember_spice_biscuit",
         displayName = "Ember-Spice Biscuit",
         description = "Crisp hearth-baked biscuit dusted with warm sun-cinder spices.",
-        baseBondXp = 380L,
-        beastTamingXp = 38L,
+        baseBondXp = 650L,
+        beastTamingXp = 48L,
     )
 
     data object FrostmintWafer : PetTreatItem(
         id = "frostmint_wafer",
         displayName = "Frostmint Wafer",
         description = "Chilled alpine wafer infused with crisp mountain mint and dew.",
-        baseBondXp = 380L,
-        beastTamingXp = 38L,
+        baseBondXp = 650L,
+        beastTamingXp = 48L,
     )
 
     data object StarlightHoneyDrop : PetTreatItem(
         id = "starlight_honey_drop",
         displayName = "Starlight Honey Drop",
         description = "Luminous crystal-glazed sweet brewed for star-attuned companions.",
-        baseBondXp = 650L,
-        beastTamingXp = 60L,
+        baseBondXp = 1_400L,
+        beastTamingXp = 80L,
     )
 }
 

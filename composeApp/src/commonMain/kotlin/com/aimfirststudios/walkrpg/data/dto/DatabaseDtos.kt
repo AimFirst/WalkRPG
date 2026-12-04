@@ -27,6 +27,7 @@ import com.aimfirststudios.walkrpg.domain.model.Tribe
 import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuilding
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
+import com.aimfirststudios.walkrpg.domain.model.TribeDailyQuest
 import com.aimfirststudios.walkrpg.domain.model.TribeFusionCodexEntry
 import com.aimfirststudios.walkrpg.domain.model.TribeGift
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberRole
@@ -456,7 +457,15 @@ data class UpgradeTribeBuildingParamsDto(
     @SerialName("p_building_key") val buildingKey: String,
     @SerialName("p_wood_cost") val woodCost: Long,
     @SerialName("p_stone_cost") val stoneCost: Long,
-    @SerialName("p_berry_cost") val berryCost: Long,
+    @SerialName("p_ore_cost") val oreCost: Long = 0L,
+    @SerialName("p_berry_cost") val berryCost: Long = 0L,
+    @SerialName("p_starlight_shard_cost") val starlightShardCost: Long = 0L,
+)
+
+@Serializable
+data class CampForagingPetParamsDto(
+    @SerialName("p_tribe_id") val tribeId: String,
+    @SerialName("p_pet_id") val petId: String,
 )
 
 @Serializable
@@ -667,6 +676,9 @@ data class FuseTribePetsParamsDto(
     @SerialName("p_result_species") val resultSpecies: String,
     @SerialName("p_result_rarity") val resultRarity: String,
     @SerialName("p_inherited_traits") val inheritedTraits: List<String>,
+    @SerialName("p_starlight_shard_cost") val starlightShardCost: Long = 0L,
+    @SerialName("p_essence_item_key") val essenceItemKey: String? = null,
+    @SerialName("p_essence_cost") val essenceCost: Long = 0L,
 )
 
 @Serializable
@@ -906,6 +918,49 @@ data class SendTribeGiftParamsDto(
 @Serializable
 data class ClaimTribeGiftParamsDto(
     @SerialName("p_gift_id") val giftId: String,
+)
+
+@Serializable
+data class TribeDailyQuestDto(
+    val id: String,
+    @SerialName("tribe_id") val tribeId: String,
+    @SerialName("quest_date") val questDate: String,
+    val slot: Int,
+    @SerialName("quest_key") val questKey: String,
+    val progress: Long = 0L,
+    val target: Long,
+    @SerialName("claimed_by_player_ids") val claimedByPlayerIds: List<String> = emptyList(),
+) {
+    fun toDomain(): TribeDailyQuest = TribeDailyQuest(
+        id = id,
+        tribeId = tribeId,
+        questDate = questDate,
+        slot = slot,
+        questKey = questKey,
+        progress = progress.coerceAtLeast(0L),
+        target = target.coerceAtLeast(1L),
+        claimedByPlayerIds = claimedByPlayerIds,
+    )
+}
+
+@Serializable
+data class EnsureTribeDailyQuestsParamsDto(
+    @SerialName("p_tribe_id") val tribeId: String,
+    @SerialName("p_quest_date") val questDate: String,
+)
+
+@Serializable
+data class ContributeTribeDailyQuestParamsDto(
+    @SerialName("p_tribe_id") val tribeId: String,
+    @SerialName("p_quest_date") val questDate: String,
+    @SerialName("p_quest_key") val questKey: String,
+    @SerialName("p_delta") val delta: Long,
+)
+
+@Serializable
+data class ClaimTribeDailyQuestParamsDto(
+    @SerialName("p_quest_id") val questId: String,
+    @SerialName("p_reward_items") val rewardItems: Map<String, Long>,
 )
 
 fun List<PlayerInventoryRowDto>.toPlayerInventoryMap(): InventoryMap {

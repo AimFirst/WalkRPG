@@ -1,6 +1,7 @@
 package com.aimfirststudios.walkrpg.data.local
 
 import com.aimfirststudios.walkrpg.data.supabase.InviteCodeGenerator
+import com.aimfirststudios.walkrpg.domain.engine.CampForagingResolver
 import com.aimfirststudios.walkrpg.domain.engine.LevelProgression
 import com.aimfirststudios.walkrpg.domain.engine.PetProgression
 import com.aimfirststudios.walkrpg.domain.engine.StaminaCalculator
@@ -35,6 +36,7 @@ import com.aimfirststudios.walkrpg.domain.model.Tribe
 import com.aimfirststudios.walkrpg.domain.model.TribeActivityEvent
 import com.aimfirststudios.walkrpg.domain.model.TribeBuilding
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
+import com.aimfirststudios.walkrpg.domain.model.TribeDailyQuest
 import com.aimfirststudios.walkrpg.domain.model.TribeFusionCodexEntry
 import com.aimfirststudios.walkrpg.domain.model.TribeGift
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberProfile
@@ -49,14 +51,18 @@ import com.aimfirststudios.walkrpg.domain.repository.KinhearthRepository
 import com.aimfirststudios.walkrpg.domain.repository.KinhearthSnapshot
 import com.aimfirststudios.walkrpg.domain.repository.SignUpOutcome
 import com.kinhearth.domain.catalog.AchievementScope
+import com.kinhearth.domain.catalog.ArenaRewardItem
 import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.DailyChallengeCatalog
 import com.kinhearth.domain.catalog.EquipmentSlot
 import com.kinhearth.domain.catalog.HomesteadCatalog
 import com.kinhearth.domain.catalog.HomesteadFurnitureType
+import com.kinhearth.domain.catalog.PetFusionCatalog
 import com.kinhearth.domain.catalog.PetRarity
 import com.kinhearth.domain.catalog.PetSpeciesCatalog
 import com.kinhearth.domain.catalog.PetTraitCatalog
+import com.kinhearth.domain.catalog.ProgressionMaterialItem
+import com.kinhearth.domain.catalog.SharedTribeQuestCatalog
 import com.kinhearth.domain.catalog.SkillType
 import com.kinhearth.domain.catalog.WorldBossCatalog
 import com.kinhearth.domain.combat.ArenaSkirmishResolution
@@ -97,11 +103,13 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
     private val dailyChallengesByPlayerDate = mutableMapOf<Pair<String, String>, MutableList<PlayerDailyChallenge>>()
     private val dailyChestClaimsByPlayerDate = mutableSetOf<Pair<String, String>>()
     private val achievementsByCompositeKey = mutableMapOf<String, UnlockedAchievement>()
+    private val tribeDailyQuestsByTribeDate = mutableMapOf<Pair<String, String>, MutableList<TribeDailyQuest>>()
 
     private val activityStream = MutableSharedFlow<TribeActivityEvent>(extraBufferCapacity = 64)
     private val hexStream = MutableSharedFlow<ExploredHex>(extraBufferCapacity = 64)
     private val worldBossStream = MutableSharedFlow<TribeWorldBoss>(extraBufferCapacity = 64)
     private val giftStream = MutableSharedFlow<TribeGift>(extraBufferCapacity = 64)
+    private val tribeDailyQuestStream = MutableSharedFlow<TribeDailyQuest>(extraBufferCapacity = 64)
 
     private var nextIdCounter = 1
 
@@ -310,6 +318,7 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         val lifetimeDefeatedBosses = worldBossesByTribe[activeTribe.id]
             ?.count { it.defeated }
             ?.toLong() ?: 0L
+        val sharedTribeQuests = ensureTribeDailyQuests(activeTribe.id, todayDate)
 
         return KinhearthSnapshot(
             player = player,
@@ -338,9 +347,31 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
             dailyChestClaimedToday = dailyChestClaimedToday,
             currentChallengeDate = todayDate,
             unlockedAchievements = personalUnlockedAchievements + tribeUnlockedAchievements,
+            sharedTribeQuests = sharedTribeQuests,
             lifetimeClaimedCraftsCount = lifetimeClaimedCrafts,
             lifetimeDefeatedBossesCount = lifetimeDefeatedBosses,
         )
+    }
+
+    private fun ensureTribeDailyQuests(
+        tribeId: String,
+        questDate: String,
+    ): List<TribeDailyQuest> {
+        val list = tribeDailyQuestsByTribeDate.getOrPut(tribeId to questDate) {
+            SharedTribeQuestCatalog.all.map { def ->
+                TribeDailyQuest(
+                    id = "tribe-quest-${nextIdCounter++}",
+                    tribeId = tribeId,
+                    questDate = questDate,
+                    slot = def.slotNumber,
+                    questKey = def.key,
+                    progress = 0L,
+                    target = def.target,
+                    claimedByPlayerIds = emptyList(),
+                )
+            }.toMutableList()
+        }
+        return list.sortedBy { it.slot }
     }
 
     @OptIn(ExperimentalTime::class)
@@ -490,6 +521,11 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         result.resourceDrops.forEach { (key, delta) ->
             personalMap[key.dbKey] = (personalMap[key.dbKey] ?: 0L) + delta
         }
+        result.bonusItemDrops.forEach { (itemId, delta) ->
+            if (delta > 0L) {
+                personalMap[itemId] = (personalMap[itemId] ?: 0L) + delta
+            }
+        }
 
         val index = memberships.indexOfFirst { it.tribeId == tribeId && it.playerId == player.id }
         if (index >= 0) {
@@ -617,9 +653,10 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         require(
             target.tribeId == tribeId &&
                 target.role != PetCustodyRole.EXPEDITION &&
+                target.role != PetCustodyRole.CAMP_FORAGING &&
                 (target.custodianPlayerId == null || target.custodianPlayerId == player.id)
         ) {
-            "Pet is unavailable, on an expedition, or currently held by another tribe member."
+            "Pet is unavailable, on an expedition or foraging slot, or currently held by another tribe member."
         }
         custodyByPetId[petId] = target.copy(
             custodianPlayerId = player.id,
@@ -676,13 +713,13 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         playerId: String,
         recipeKey: String,
         updatedPersonalInventory: InventoryMap,
-        spentItemKeys: Set<ItemKey>,
+        spentItemIds: Set<String>,
         startedAtEpochMillis: Long,
         finishesAtEpochMillis: Long,
     ): CraftingJob {
         val personalMap = playerInventories.getOrPut(playerId) { mutableMapOf() }
-        spentItemKeys.forEach { key ->
-            personalMap[key.dbKey] = updatedPersonalInventory.quantityOf(key)
+        spentItemIds.forEach { itemId ->
+            personalMap[itemId] = updatedPersonalInventory.quantityOf(itemId)
         }
         val job = CraftingJob(
             id = "craft-${nextIdCounter++}",
@@ -718,23 +755,31 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         buildingType: BuildingType,
         woodCost: Long,
         stoneCost: Long,
+        oreCost: Long,
         berryCost: Long,
+        starlightShardCost: Long,
     ): Int {
-        require(woodCost >= 0L && stoneCost >= 0L && berryCost >= 0L) {
+        require(woodCost >= 0L && stoneCost >= 0L && oreCost >= 0L && berryCost >= 0L && starlightShardCost >= 0L) {
             "Upgrade costs cannot be negative."
         }
         val tribeMap = tribeInventories.getOrPut(tribeId) { mutableMapOf() }
         val woodHave = tribeMap[ItemKey.OAK_WOOD.dbKey] ?: 0L
         val stoneHave = tribeMap[ItemKey.RIVER_STONE.dbKey] ?: 0L
+        val oreHave = tribeMap[ItemKey.IRON_ORE.dbKey] ?: 0L
         val berryHave = tribeMap[ItemKey.SUNBERRY.dbKey] ?: 0L
+        val shardsHave = tribeMap[ArenaRewardItem.StarlightShard.id] ?: 0L
 
         require(woodHave >= woodCost) { "Insufficient Tribe Oak Wood." }
         require(stoneHave >= stoneCost) { "Insufficient Tribe River Stone." }
+        require(oreHave >= oreCost) { "Insufficient Tribe Iron Ore." }
         require(berryHave >= berryCost) { "Insufficient Tribe Sunberries." }
+        require(shardsHave >= starlightShardCost) { "Insufficient Tribe Starlight Shards." }
 
         if (woodCost > 0L) tribeMap[ItemKey.OAK_WOOD.dbKey] = woodHave - woodCost
         if (stoneCost > 0L) tribeMap[ItemKey.RIVER_STONE.dbKey] = stoneHave - stoneCost
+        if (oreCost > 0L) tribeMap[ItemKey.IRON_ORE.dbKey] = oreHave - oreCost
         if (berryCost > 0L) tribeMap[ItemKey.SUNBERRY.dbKey] = berryHave - berryCost
+        if (starlightShardCost > 0L) tribeMap[ArenaRewardItem.StarlightShard.id] = shardsHave - starlightShardCost
 
         val buildings = tribeBuildingsByTribeId.getOrPut(tribeId) { mutableMapOf() }
         val current = buildings[buildingType]?.level ?: 1
@@ -752,17 +797,25 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         itemKey: ItemKey,
         amount: Long,
     ) {
+        donateItemToTribe(tribeId = tribeId, itemId = itemKey.dbKey, amount = amount)
+    }
+
+    override suspend fun donateItemToTribe(
+        tribeId: String,
+        itemId: String,
+        amount: Long,
+    ) {
         require(amount > 0L) { "Donation amount must be positive." }
         val activeUser = _sessionState.value as? AuthSessionState.Authenticated
             ?: error("Not authenticated")
         val player = playersByUserId[activeUser.userId] ?: error("Player profile missing")
         val personalMap = playerInventories.getOrPut(player.id) { mutableMapOf() }
-        val currentQty = personalMap[itemKey.dbKey] ?: 0L
-        require(currentQty >= amount) { "Insufficient personal inventory for ${itemKey.displayName}." }
+        val currentQty = personalMap[itemId] ?: 0L
+        require(currentQty >= amount) { "Insufficient personal inventory for $itemId." }
 
-        personalMap[itemKey.dbKey] = currentQty - amount
+        personalMap[itemId] = currentQty - amount
         val tribeMap = tribeInventories.getOrPut(tribeId) { mutableMapOf() }
-        tribeMap[itemKey.dbKey] = (tribeMap[itemKey.dbKey] ?: 0L) + amount
+        tribeMap[itemId] = (tribeMap[itemId] ?: 0L) + amount
     }
 
     override suspend fun renamePet(petId: String, newName: String) {
@@ -781,6 +834,26 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         val personalMap = playerInventories.getOrPut(playerId) { mutableMapOf() }
         personalMap[ItemKey.SUNBERRY.dbKey] = updatedSunberryCount.coerceAtLeast(0L)
 
+        return createSanctuaryEggEntity(playerId = playerId, tribeId = tribeId, species = species)
+    }
+
+    override suspend fun adoptSanctuaryEggWithShards(
+        playerId: String,
+        tribeId: String,
+        species: String,
+        updatedEggShardCount: Long,
+    ): Pet {
+        val personalMap = playerInventories.getOrPut(playerId) { mutableMapOf() }
+        personalMap[ProgressionMaterialItem.EggShard.id] = updatedEggShardCount.coerceAtLeast(0L)
+
+        return createSanctuaryEggEntity(playerId = playerId, tribeId = tribeId, species = species)
+    }
+
+    private fun createSanctuaryEggEntity(
+        playerId: String,
+        tribeId: String,
+        species: String,
+    ): Pet {
         val speciesInfo = PetSpeciesCatalog.infoFor(species)
         val eggId = "pet-${nextIdCounter++}"
         val egg = Pet(
@@ -803,6 +876,46 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
             role = PetCustodyRole.SANCTUARY,
         )
         return egg
+    }
+
+    override suspend fun assignPetToCampForaging(tribeId: String, petId: String) {
+        val activeUser = _sessionState.value as? AuthSessionState.Authenticated
+            ?: error("Not authenticated")
+        val player = playersByUserId[activeUser.userId] ?: error("Player profile missing")
+        val sanctuaryLv = tribeBuildingsByTribeId[tribeId]?.get(BuildingType.PET_SANCTUARY)?.level ?: 1
+        val maxSlots = CampForagingResolver.maxSlotsForSanctuaryLevel(sanctuaryLv)
+        val currentlyAssigned = custodyByPetId.values.count {
+            it.tribeId == tribeId &&
+                it.custodianPlayerId == player.id &&
+                it.role == PetCustodyRole.CAMP_FORAGING
+        }
+        require(currentlyAssigned < maxSlots) {
+            "All $maxSlots Camp Foraging slots are occupied. Upgrade Pet Sanctuary to unlock more!"
+        }
+        val pet = petsById[petId] ?: error("Pet not found.")
+        require(!pet.isEgg) { "Hatch this egg before assigning it to Camp Foraging." }
+        val custody = custodyByPetId[petId] ?: error("Pet custody not found.")
+        require(
+            custody.tribeId == tribeId &&
+                custody.role == PetCustodyRole.SANCTUARY &&
+                custody.custodianPlayerId == null
+        ) {
+            "Only resting Sanctuary pets can be assigned to Camp Foraging."
+        }
+        custodyByPetId[petId] = custody.copy(
+            custodianPlayerId = player.id,
+            role = PetCustodyRole.CAMP_FORAGING,
+        )
+    }
+
+    override suspend fun removePetFromCampForaging(tribeId: String, petId: String) {
+        val custody = custodyByPetId[petId] ?: return
+        if (custody.tribeId == tribeId && custody.role == PetCustodyRole.CAMP_FORAGING) {
+            custodyByPetId[petId] = custody.copy(
+                custodianPlayerId = null,
+                role = PetCustodyRole.SANCTUARY,
+            )
+        }
     }
 
     override suspend fun updateIncubatorPets(updatedPets: List<Pet>) {
@@ -1065,6 +1178,22 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
             "Both pets must be resting in the Tribe Sanctuary and at Adult stage (Lv. 20+) to fuse."
         }
 
+        val activeUser = _sessionState.value as? AuthSessionState.Authenticated
+        val player = activeUser?.let { playersByUserId[it.userId] }
+        val fusionCosts = PetFusionCatalog.fusionCost(resultRarity)
+        if (player != null) {
+            val personalMap = playerInventories.getOrPut(player.id) { mutableMapOf() }
+            fusionCosts.forEach { (itemId, required) ->
+                val have = personalMap[itemId] ?: 0L
+                require(have >= required) {
+                    "Need $required $itemId for Pet Fusion (have $have)."
+                }
+            }
+            fusionCosts.forEach { (itemId, cost) ->
+                personalMap[itemId] = (personalMap[itemId] ?: 0L) - cost
+            }
+        }
+
         petsById.remove(petAId)
         petsById.remove(petBId)
         custodyByPetId.remove(petAId)
@@ -1089,9 +1218,6 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
             custodianPlayerId = null,
             role = PetCustodyRole.SANCTUARY,
         )
-
-        val activeUser = _sessionState.value as? AuthSessionState.Authenticated
-        val player = activeUser?.let { playersByUserId[it.userId] }
         val codexMap = fusionCodexByTribe.getOrPut(tribeId) { mutableMapOf() }
         val isNewDiscovery = !codexMap.containsKey(cleanSpecies)
         if (isNewDiscovery) {
@@ -1157,12 +1283,12 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
     override suspend fun upsertPlayerHomestead(
         homestead: PlayerHomestead,
         updatedPersonalInventory: InventoryMap?,
-        spentItemKeys: Set<ItemKey>,
+        spentItemIds: Set<String>,
     ): PlayerHomestead {
-        if (updatedPersonalInventory != null && spentItemKeys.isNotEmpty()) {
+        if (updatedPersonalInventory != null && spentItemIds.isNotEmpty()) {
             val personalMap = playerInventories.getOrPut(homestead.playerId) { mutableMapOf() }
-            spentItemKeys.forEach { key ->
-                personalMap[key.dbKey] = updatedPersonalInventory.quantityOf(key)
+            spentItemIds.forEach { itemId ->
+                personalMap[itemId] = updatedPersonalInventory.quantityOf(itemId)
             }
         }
         val normalized = homestead.copy(
@@ -1311,7 +1437,6 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         }
     }
 
-    @OptIn(ExperimentalTime::class)
     override suspend fun sendTribeGift(
         tribeId: String,
         recipientPlayerId: String,
@@ -1319,62 +1444,7 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         quantity: Long,
         message: String,
     ): TribeGift {
-        val activeUser = _sessionState.value as? AuthSessionState.Authenticated
-            ?: error("Not authenticated")
-        val sender = playersByUserId[activeUser.userId] ?: error("Player profile missing")
-        val cleanItemKey = itemKey.trim()
-        require(quantity > 0L) { "Gift quantity must be positive." }
-        require(cleanItemKey.isNotBlank() && cleanItemKey != ItemKey.SCOUTING_POINTS.dbKey) {
-            "Invalid item for gifting."
-        }
-        require(recipientPlayerId.isNotBlank() && recipientPlayerId != sender.id) {
-            "Select another tribe member as the gift recipient."
-        }
-        require(memberships.any { it.tribeId == tribeId && it.playerId == sender.id }) {
-            "Not a member of this tribe."
-        }
-        require(memberships.any { it.tribeId == tribeId && it.playerId == recipientPlayerId }) {
-            "Recipient is not a member of this tribe."
-        }
-
-        val personalMap = playerInventories.getOrPut(sender.id) { mutableMapOf() }
-        val haveQty = personalMap[cleanItemKey] ?: 0L
-        require(haveQty >= quantity) { "Insufficient personal inventory for $cleanItemKey." }
-        val remaining = haveQty - quantity
-        personalMap[cleanItemKey] = remaining
-        if (remaining == 0L) {
-            val equippedSlot = playerEquipmentByPlayerId[sender.id]
-                ?.entries
-                ?.firstOrNull { it.value.itemKey == cleanItemKey }
-                ?.key
-            if (equippedSlot != null) {
-                playerEquipmentByPlayerId[sender.id]?.remove(equippedSlot)
-            }
-        }
-
-        val gift = TribeGift(
-            id = "gift-${nextIdCounter++}",
-            tribeId = tribeId,
-            senderPlayerId = sender.id,
-            recipientPlayerId = recipientPlayerId,
-            itemKey = cleanItemKey,
-            quantity = quantity,
-            message = message.trim().take(160),
-            claimed = false,
-            createdAtEpochMillis = Clock.System.now().toEpochMilliseconds(),
-        )
-        giftsById[gift.id] = gift
-        giftStream.tryEmit(gift)
-
-        val recipientName = playersByUserId.values.firstOrNull { it.id == recipientPlayerId }?.displayName ?: "a tribe mate"
-        val cleanLabel = cleanItemKey.replace('_', ' ')
-        logTribeActivity(
-            tribeId = tribeId,
-            actorPlayerId = sender.id,
-            eventType = "gift_sent",
-            summary = "${sender.displayName} sent a wrapped gift (${quantity}x $cleanLabel) to $recipientName!",
-        )
-        return gift
+        throw IllegalStateException("Direct player-to-player item trading is disabled to preserve progression pacing.")
     }
 
     override suspend fun claimTribeGift(giftId: String): TribeGift {
@@ -1397,6 +1467,58 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
 
     override fun observeTribeGifts(tribeId: String, recipientPlayerId: String): Flow<TribeGift> =
         giftStream.filter { it.tribeId == tribeId && it.recipientPlayerId == recipientPlayerId && !it.claimed }
+
+    override suspend fun contributeToTribeDailyQuest(
+        tribeId: String,
+        questDate: String,
+        questKey: String,
+        delta: Long,
+    ): TribeDailyQuest {
+        ensureTribeDailyQuests(tribeId, questDate)
+        val list = tribeDailyQuestsByTribeDate.getValue(tribeId to questDate)
+        val idx = list.indexOfFirst { it.questKey == questKey }
+        require(idx >= 0) { "Tribe daily quest '$questKey' not found." }
+        val existing = list[idx]
+        val updated = existing.copy(
+            progress = (existing.progress + delta.coerceAtLeast(0L)).coerceAtMost(existing.target),
+        )
+        list[idx] = updated
+        tribeDailyQuestStream.tryEmit(updated)
+        return updated
+    }
+
+    override suspend fun claimTribeDailyQuestReward(
+        questId: String,
+        rewardItems: Map<String, Long>,
+    ): TribeDailyQuest {
+        val activeUser = _sessionState.value as? AuthSessionState.Authenticated
+            ?: error("Not authenticated")
+        val player = playersByUserId[activeUser.userId] ?: error("Player profile missing")
+        val list = tribeDailyQuestsByTribeDate.values.firstOrNull { entries ->
+            entries.any { it.id == questId }
+        } ?: error("Shared daily quest not found.")
+        val idx = list.indexOfFirst { it.id == questId }
+        val quest = list[idx]
+        require(memberships.any { it.tribeId == quest.tribeId && it.playerId == player.id }) {
+            "Not a member of this tribe."
+        }
+        require(quest.isCompleted) { "Shared Tribe Quest is not yet complete." }
+        require(!quest.hasClaimed(player.id)) { "You have already claimed this Shared Tribe Quest reward." }
+
+        val updated = quest.copy(claimedByPlayerIds = quest.claimedByPlayerIds + player.id)
+        list[idx] = updated
+        val personalMap = playerInventories.getOrPut(player.id) { mutableMapOf() }
+        rewardItems.forEach { (itemId, qty) ->
+            if (qty > 0L) {
+                personalMap[itemId] = (personalMap[itemId] ?: 0L) + qty
+            }
+        }
+        tribeDailyQuestStream.tryEmit(updated)
+        return updated
+    }
+
+    override fun observeTribeDailyQuests(tribeId: String): Flow<TribeDailyQuest> =
+        tribeDailyQuestStream.filter { it.tribeId == tribeId }
 
     @OptIn(ExperimentalTime::class)
     override suspend fun addSandboxTribeMember(

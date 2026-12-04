@@ -312,9 +312,10 @@ fun WorldBossCard(
                             )
                             val wood = reward.materials[ItemKey.OAK_WOOD] ?: 0L
                             val stone = reward.materials[ItemKey.RIVER_STONE] ?: 0L
+                            val ore = reward.materials[ItemKey.IRON_ORE] ?: 0L
                             val berry = reward.materials[ItemKey.SUNBERRY] ?: 0L
                             Text(
-                                text = "+$wood Wood • +$stone Stone • +$berry Berries • +${reward.xpBonus} XP • ${reward.bonusEggDisplayName} Mystery Egg",
+                                text = "+$wood Wood • +$stone Stone • +$ore Ore • +$berry Berries • +${reward.xpBonus} XP • ${reward.bonusEggDisplayName} Mystery Egg",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = KinhearthPalette.Parchment,
                             )

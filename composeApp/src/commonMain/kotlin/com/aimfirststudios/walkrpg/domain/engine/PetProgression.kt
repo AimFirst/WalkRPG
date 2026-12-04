@@ -18,7 +18,8 @@ object PetProgression {
     const val MYTHIC_EGG_HATCH_STEPS: Int = 5000
     const val HYBRID_EGG_HATCH_STEPS: Int = RARE_EGG_HATCH_STEPS
     const val SUNBERRY_BOND_XP: Long = 150L
-    const val BOND_XP_PER_LEVEL: Long = 200L
+    const val BASE_LEVEL_XP: Long = 450L
+    const val LEVEL_XP_STEP_INCREMENT: Long = 150L
     const val TEEN_LEVEL: Int = 10
     const val ADULT_LEVEL: Int = 20
     const val MAX_PET_LEVEL: Int = 50
@@ -27,8 +28,24 @@ object PetProgression {
     fun eggHatchTargetSteps(pet: Pet): Int =
         pet.speciesInfo.rarity.hatchSteps
 
-    fun levelForBondXp(bondXp: Long): Int =
-        (1 + (bondXp.coerceAtLeast(0L) / BOND_XP_PER_LEVEL).toInt()).coerceIn(1, MAX_PET_LEVEL)
+    fun xpRequiredForLevelStep(currentLevel: Int): Long {
+        val safeLv = currentLevel.coerceAtLeast(1)
+        return BASE_LEVEL_XP + (safeLv - 1).toLong() * LEVEL_XP_STEP_INCREMENT
+    }
+
+    fun totalBondXpForLevel(level: Int): Long {
+        val n = (level.coerceIn(1, MAX_PET_LEVEL) - 1).toLong()
+        return n * BASE_LEVEL_XP + (n * (n - 1L) / 2L) * LEVEL_XP_STEP_INCREMENT
+    }
+
+    fun levelForBondXp(bondXp: Long): Int {
+        val safeXp = bondXp.coerceAtLeast(0L)
+        var level = 1
+        while (level < MAX_PET_LEVEL && safeXp >= totalBondXpForLevel(level + 1)) {
+            level += 1
+        }
+        return level
+    }
 
     fun stageForHatchedLevel(level: Int): PetStage = when {
         level >= ADULT_LEVEL -> PetStage.ADULT
@@ -42,15 +59,23 @@ object PetProgression {
     fun bondLevel(bondXp: Long): Int =
         levelForBondXp(bondXp)
 
-    fun xpIntoCurrentLevel(bondXp: Long): Long =
-        bondXp.coerceAtLeast(0L) % BOND_XP_PER_LEVEL
+    fun xpIntoCurrentLevel(bondXp: Long): Long {
+        val safeXp = bondXp.coerceAtLeast(0L)
+        val level = levelForBondXp(safeXp)
+        return (safeXp - totalBondXpForLevel(level)).coerceAtLeast(0L)
+    }
 
-    fun levelProgressFraction(bondXp: Long): Float =
-        if (levelForBondXp(bondXp) >= MAX_PET_LEVEL) {
-            1f
-        } else {
-            (xpIntoCurrentLevel(bondXp).toFloat() / BOND_XP_PER_LEVEL.toFloat()).coerceIn(0f, 1f)
-        }
+    fun xpNeededInCurrentLevel(bondXp: Long): Long {
+        val level = levelForBondXp(bondXp)
+        return if (level >= MAX_PET_LEVEL) 0L else xpRequiredForLevelStep(level)
+    }
+
+    fun levelProgressFraction(bondXp: Long): Float {
+        val level = levelForBondXp(bondXp)
+        if (level >= MAX_PET_LEVEL) return 1f
+        val needed = xpRequiredForLevelStep(level).coerceAtLeast(1L)
+        return (xpIntoCurrentLevel(bondXp).toFloat() / needed.toFloat()).coerceIn(0f, 1f)
+    }
 
     fun applyWalkSteps(
         pet: Pet,

@@ -30,6 +30,13 @@ enum class ItemKey(
         description = "Smooth, dense stone pried from mossy quarry veins.",
     ),
 
+    @SerialName("iron_ore")
+    IRON_ORE(
+        dbKey = "iron_ore",
+        displayName = "Iron Ore",
+        description = "Dense metallic ore veined through deep quarries and alpine crags.",
+    ),
+
     @SerialName("sunberry")
     SUNBERRY(
         dbKey = "sunberry",
@@ -57,8 +64,8 @@ enum class ItemKey(
         )
 
     companion object {
-        val personalResources: List<ItemKey> = listOf(OAK_WOOD, RIVER_STONE, SUNBERRY)
-        val storehouseResources: List<ItemKey> = listOf(OAK_WOOD, RIVER_STONE, SUNBERRY, SCOUTING_POINTS)
+        val personalResources: List<ItemKey> = listOf(OAK_WOOD, RIVER_STONE, IRON_ORE, SUNBERRY)
+        val storehouseResources: List<ItemKey> = listOf(OAK_WOOD, RIVER_STONE, IRON_ORE, SUNBERRY, SCOUTING_POINTS)
 
         fun fromDbKey(raw: String): ItemKey? = entries.firstOrNull { it.dbKey == raw }
     }
@@ -82,6 +89,14 @@ data class InventoryMap(
     fun canAfford(costs: Map<ItemKey, Long>): Boolean =
         costs.all { (key, required) -> quantityOf(key) >= required }
 
+    fun canAffordItems(costs: Map<String, Long>): Boolean =
+        costs.all { (itemId, required) -> quantityOf(itemId) >= required }
+
+    fun withSpentItems(costs: Map<String, Long>): InventoryMap =
+        costs.entries.fold(this) { acc, (itemId, cost) ->
+            acc.withDelta(itemId, -cost)
+        }
+
     fun ownedEquipmentForSlot(slot: EquipmentSlot): List<EquipmentItem> =
         EquipmentCatalog.bySlot(slot).filter { quantityOf(it.id) > 0L }
 
@@ -94,9 +109,6 @@ data class InventoryMap(
     fun ownedTreats(): List<PetTreatItem> =
         ConsumableCatalog.allTreats.filter { quantityOf(it.id) > 0L }
 
-    fun giftableItems(): List<Pair<String, Long>> =
-        quantities.entries
-            .filter { (key, qty) -> qty > 0L && key != ItemKey.SCOUTING_POINTS.dbKey }
-            .sortedBy { it.key }
-            .map { it.key to it.value }
+    // Direct player-to-player item trading is disabled to preserve progression pacing.
+    fun giftableItems(): List<Pair<String, Long>> = emptyList()
 }

@@ -243,11 +243,12 @@ class SpriteEngineTest {
                 assertEquals(128, spec.stripWidthPx)
             }
         }
-        assertEquals(5, ResourceNodeCatalog.all.size)
+        assertEquals(6, ResourceNodeCatalog.all.size)
         assertEquals(
             setOf(
                 "node_oak_tree",
                 "node_river_boulder",
+                "node_iron_vein",
                 "node_sunberry_bush",
                 "node_crystal_vein",
                 "node_frost_herb",
