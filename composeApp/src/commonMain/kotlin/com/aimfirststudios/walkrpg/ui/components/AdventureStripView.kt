@@ -64,6 +64,9 @@ import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.Player
 import com.aimfirststudios.walkrpg.domain.steps.HealthSensorState
 import com.aimfirststudios.walkrpg.presentation.MarchVignetteState
+import com.aimfirststudios.walkrpg.ui.animation.AnimatedCounterText
+import com.aimfirststudios.walkrpg.ui.animation.TactileActionButton
+import com.aimfirststudios.walkrpg.ui.animation.TactileOutlinedActionButton
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.adventure.AdventureEncounter
 import com.kinhearth.domain.adventure.EncounterKind
@@ -605,8 +608,10 @@ fun AdventureStripView(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "🔥 Stamina: ${staminaSnapshot.currentStamina} / ${staminaSnapshot.maxStamina}",
+                    AnimatedCounterText(
+                        targetValue = staminaSnapshot.currentStamina,
+                        prefix = "🔥 Stamina: ",
+                        suffix = " / ${staminaSnapshot.maxStamina}",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = KinhearthPalette.HearthAmber,
@@ -639,7 +644,7 @@ fun AdventureStripView(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Button(
+                    TactileActionButton(
                         onClick = onOpenArena,
                         enabled = !isBusy,
                         colors = ButtonDefaults.buttonColors(
@@ -662,7 +667,7 @@ fun AdventureStripView(
                     }
 
                     if (stewCount > 0L) {
-                        OutlinedButton(
+                        TactileOutlinedActionButton(
                             onClick = onConsumeStew,
                             enabled = !isBusy && staminaSnapshot.currentStamina < staminaSnapshot.maxStamina,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),

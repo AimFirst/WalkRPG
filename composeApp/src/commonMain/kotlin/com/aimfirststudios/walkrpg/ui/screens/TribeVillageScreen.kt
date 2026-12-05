@@ -62,6 +62,10 @@ import com.aimfirststudios.walkrpg.domain.model.TribeMemberProfile
 import com.aimfirststudios.walkrpg.domain.model.TribeMembership
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
 import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
+import com.aimfirststudios.walkrpg.ui.animation.AnimatedCounterText
+import com.aimfirststudios.walkrpg.ui.animation.AnimatedLongCounterText
+import com.aimfirststudios.walkrpg.ui.animation.TactileActionButton
+import com.aimfirststudios.walkrpg.ui.animation.TactileOutlinedActionButton
 import com.aimfirststudios.walkrpg.ui.components.HomesteadCabinSheetContent
 import com.aimfirststudios.walkrpg.ui.components.SendGiftBottomSheet
 import com.aimfirststudios.walkrpg.ui.components.TribeActivityFeedCard
@@ -512,13 +516,25 @@ private fun VillageTopHudStrip(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        text = "Village Lv. ${tribeBuildings.totalVillageLevel} • Scouting: ${membership?.contributedScoutingSteps ?: 0L} steps",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = KinhearthPalette.MutedSage,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AnimatedCounterText(
+                            targetValue = tribeBuildings.totalVillageLevel,
+                            prefix = "Village Lv. ",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = KinhearthPalette.MutedSage,
+                        )
+                        AnimatedLongCounterText(
+                            targetValue = membership?.contributedScoutingSteps ?: 0L,
+                            prefix = "• Scouting: ",
+                            suffix = " steps",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = KinhearthPalette.MutedSage,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
 
                 Row(
@@ -547,7 +563,7 @@ private fun VillageTopHudStrip(
                             style = MaterialTheme.typography.labelMedium,
                         )
                     }
-                    Button(
+                    TactileActionButton(
                         onClick = onOpenStorehouseDonate,
                         enabled = !isBusy,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -621,12 +637,11 @@ private fun CompactHudResourceBadge(
                 color = KinhearthPalette.MutedSage,
                 maxLines = 1,
             )
-            Text(
-                text = quantity.toString(),
+            AnimatedLongCounterText(
+                targetValue = quantity,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.ExtraBold,
                 color = accent,
-                maxLines = 1,
             )
         }
     }
@@ -849,7 +864,7 @@ private fun BuildingContextualSheetContent(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Button(
+                        TactileActionButton(
                             onClick = onUpgradeBuilding,
                             enabled = !isBusy && canAfford,
                             modifier = Modifier.weight(1f),
@@ -986,28 +1001,28 @@ private fun DonationDrawerRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OutlinedButton(
+                TactileOutlinedActionButton(
                     onClick = { onDonate(1L) },
                     enabled = !isBusy && available >= 1L,
                     modifier = Modifier.weight(1f),
                 ) {
                     Text("+1")
                 }
-                OutlinedButton(
+                TactileOutlinedActionButton(
                     onClick = { onDonate(5L) },
                     enabled = !isBusy && available >= 5L,
                     modifier = Modifier.weight(1f),
                 ) {
                     Text("+5")
                 }
-                OutlinedButton(
+                TactileOutlinedActionButton(
                     onClick = { onDonate(10L) },
                     enabled = !isBusy && available >= 10L,
                     modifier = Modifier.weight(1f),
                 ) {
                     Text("+10")
                 }
-                Button(
+                TactileActionButton(
                     onClick = { onDonate(available) },
                     enabled = !isBusy && available > 0L,
                     modifier = Modifier.weight(1.2f),

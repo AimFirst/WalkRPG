@@ -63,6 +63,11 @@ import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.model.TribeFusionCodexEntry
 import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
 import com.aimfirststudios.walkrpg.presentation.KinhearthViewModel
+import com.aimfirststudios.walkrpg.ui.animation.AnimatedCounterText
+import com.aimfirststudios.walkrpg.ui.animation.AnimatedLongCounterText
+import com.aimfirststudios.walkrpg.ui.animation.ShimmerProgressBar
+import com.aimfirststudios.walkrpg.ui.animation.TactileActionButton
+import com.aimfirststudios.walkrpg.ui.animation.TactileOutlinedActionButton
 import com.aimfirststudios.walkrpg.ui.components.PetAvatarCanvas
 import com.aimfirststudios.walkrpg.ui.components.PetFusionAltarCard
 import com.aimfirststudios.walkrpg.ui.components.PetFusionBottomSheet
@@ -309,7 +314,7 @@ fun SanctuaryScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Button(
+                                    TactileActionButton(
                                         onClick = { onClaimExpedition(expedition.id) },
                                         enabled = !isBusy && isReady,
                                         modifier = Modifier.weight(1f),
@@ -361,7 +366,7 @@ fun SanctuaryScreen(
                             color = KinhearthPalette.MutedSage,
                         )
                     }
-                    OutlinedButton(
+                    TactileOutlinedActionButton(
                         onClick = onAdoptEgg,
                         enabled = !isBusy && canAdoptEgg,
                     ) {
@@ -369,7 +374,7 @@ fun SanctuaryScreen(
                     }
                 }
 
-                OutlinedButton(
+                TactileOutlinedActionButton(
                     onClick = onAdoptEggWithShards,
                     enabled = !isBusy && canAdoptWithShards,
                     modifier = Modifier.fillMaxWidth(),
@@ -421,18 +426,17 @@ fun SanctuaryScreen(
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                     )
-                                    Text(
-                                        text = "${egg.hatchStepsRemaining} steps remaining",
+                                    AnimatedCounterText(
+                                        targetValue = egg.hatchStepsRemaining,
+                                        suffix = " steps remaining",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = KinhearthPalette.MutedSage,
                                     )
-                                    LinearProgressIndicator(
-                                        progress = { hatchedFraction },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(6.dp),
-                                        color = KinhearthPalette.MossGreen,
+                                    ShimmerProgressBar(
+                                        progress = hatchedFraction,
+                                        barColor = KinhearthPalette.MossGreen,
                                         trackColor = KinhearthPalette.CardPine,
+                                        height = 6.dp,
                                     )
                                 }
                                 if (equippedByMe) {
@@ -626,11 +630,22 @@ fun SanctuaryScreen(
                                                 )
                                             }
                                         }
-                                        Text(
-                                            text = "${pet.speciesInfo.displayName} • Lv. ${pet.level} ${pet.stage.displayName} • ${pet.speciesInfo.rarity.displayName} • ${pet.bondXp} Bond XP",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = KinhearthPalette.MutedSage,
-                                        )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = "${pet.speciesInfo.displayName} • Lv. ${pet.level} ${pet.stage.displayName} • ${pet.speciesInfo.rarity.displayName} •",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = KinhearthPalette.MutedSage,
+                                            )
+                                            AnimatedLongCounterText(
+                                                targetValue = pet.bondXp,
+                                                suffix = " Bond XP",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = KinhearthPalette.MutedSage,
+                                            )
+                                        }
                                         val petStats = pet.currentStats
                                         Text(
                                             text = "Might ${petStats.might} • Foraging ${petStats.foraging} • Spirit ${petStats.spirit} • Fav: ${pet.speciesInfo.favoriteTreat.displayName} (2x)",
@@ -710,7 +725,7 @@ fun SanctuaryScreen(
                                             Text("Rest in Sanctuary")
                                         }
                                     } else {
-                                        Button(
+                                        TactileActionButton(
                                             onClick = { onEquipPet(pet.id) },
                                             enabled = !isBusy && inSanctuary,
                                             modifier = Modifier.weight(1f),
@@ -719,7 +734,7 @@ fun SanctuaryScreen(
                                         }
                                     }
 
-                                    Button(
+                                    TactileActionButton(
                                         onClick = { dispatchTargetPet = pet },
                                         enabled = !isBusy && inSanctuary && wildExploredHexes.isNotEmpty(),
                                         colors = ButtonDefaults.buttonColors(
@@ -763,7 +778,7 @@ fun SanctuaryScreen(
                                         sortedTreats.take(2).forEach { treat ->
                                             val count = personalInventory.quantityOf(treat.id)
                                             val isFav = pet.isFavoriteTreat(treat.id)
-                                            OutlinedButton(
+                                            TactileOutlinedActionButton(
                                                 onClick = { onFeedTreat(pet.id, treat.id) },
                                                 enabled = !isBusy && count > 0L,
                                                 modifier = Modifier.weight(1f),

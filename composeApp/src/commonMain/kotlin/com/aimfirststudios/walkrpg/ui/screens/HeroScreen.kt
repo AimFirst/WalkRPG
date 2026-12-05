@@ -22,13 +22,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,6 +51,10 @@ import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.model.TribeMemberProfile
 import com.aimfirststudios.walkrpg.domain.model.UnlockedAchievement
+import com.aimfirststudios.walkrpg.ui.animation.AnimatedCounterText
+import com.aimfirststudios.walkrpg.ui.animation.AnimatedLongCounterText
+import com.aimfirststudios.walkrpg.ui.animation.FloatingLevelUpPill
+import com.aimfirststudios.walkrpg.ui.animation.ShimmerProgressBar
 import com.aimfirststudios.walkrpg.ui.components.AppVersionFooter
 import com.aimfirststudios.walkrpg.ui.components.CombatTacticsCard
 import com.aimfirststudios.walkrpg.ui.components.EquipmentSlotDrawer
@@ -80,6 +85,7 @@ fun HeroScreen(
     tribeMembers: List<TribeMemberProfile> = emptyList(),
     playerHomestead: PlayerHomestead? = null,
     unlockedAchievements: List<UnlockedAchievement> = emptyList(),
+    skillLevelUpCounts: Map<SkillType, Int> = emptyMap(),
     isBusy: Boolean,
     onEquipItem: (String) -> Unit,
     onUnequipSlot: (EquipmentSlot) -> Unit,
@@ -178,6 +184,7 @@ fun HeroScreen(
         CollapsibleSkillsCard(
             playerId = player.id,
             playerSkills = playerSkills,
+            skillLevelUpCounts = skillLevelUpCounts,
             expanded = skillsExpanded,
             onToggleExpanded = { skillsExpanded = !skillsExpanded },
         )
@@ -287,8 +294,9 @@ private fun HeroHeaderBar(
                             color = KinhearthPalette.MossGreenDark,
                             shape = RoundedCornerShape(6.dp),
                         ) {
-                            Text(
-                                text = "Lv. ${player.level}",
+                            AnimatedCounterText(
+                                targetValue = player.level,
+                                prefix = "Lv. ",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = KinhearthPalette.MossGreen,
@@ -394,6 +402,7 @@ private fun CollapsibleCombatGambitCard(
 private fun CollapsibleSkillsCard(
     playerId: String,
     playerSkills: PlayerSkillsMap,
+    skillLevelUpCounts: Map<SkillType, Int>,
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
 ) {
@@ -449,6 +458,7 @@ private fun CollapsibleSkillsCard(
                             xpForNextLevel = progress.xpNeededForNextLevel,
                             progressFraction = progress.progressFraction,
                             perkReadout = perkReadout,
+                            externalLevelUpCount = skillLevelUpCounts[skillType] ?: 0,
                         )
                     }
                 }
@@ -465,60 +475,83 @@ private fun SkillProgressRow(
     xpForNextLevel: Long,
     progressFraction: Float,
     perkReadout: String,
+    externalLevelUpCount: Int,
 ) {
+    var previousLevel by remember(skillType) { mutableIntStateOf(level) }
+    var levelUpBurstCount by remember(skillType) { mutableIntStateOf(0) }
+    LaunchedEffect(level) {
+        if (level > previousLevel) {
+            levelUpBurstCount += 1
+        }
+        previousLevel = level
+    }
+    val combinedBurstTrigger = levelUpBurstCount + externalLevelUpCount
+
     Surface(
         color = KinhearthPalette.CardElevated,
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "${skillType.icon} ${skillType.displayName}",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = "Lv. $level",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = KinhearthPalette.HearthAmber,
-                )
-            }
-
-            LinearProgressIndicator(
-                progress = { progressFraction },
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(6.dp),
-                color = KinhearthPalette.MossGreen,
-                trackColor = KinhearthPalette.DeepForestBg,
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    text = perkReadout,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = KinhearthPalette.MossGreen,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${skillType.icon} ${skillType.displayName}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    AnimatedCounterText(
+                        targetValue = level,
+                        prefix = "Lv. ",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = KinhearthPalette.HearthAmber,
+                    )
+                }
+
+                ShimmerProgressBar(
+                    progress = progressFraction,
+                    barColor = KinhearthPalette.MossGreen,
+                    trackColor = KinhearthPalette.DeepForestBg,
+                    shimmerTriggerKey = combinedBurstTrigger,
+                    height = 6.dp,
                 )
-                Text(
-                    text = "$xpIntoLevel / $xpForNextLevel XP",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = KinhearthPalette.MutedSage,
-                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = perkReadout,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = KinhearthPalette.MossGreen,
+                    )
+                    AnimatedLongCounterText(
+                        targetValue = xpIntoLevel,
+                        suffix = " / $xpForNextLevel XP",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = KinhearthPalette.MutedSage,
+                    )
+                }
             }
+
+            FloatingLevelUpPill(
+                triggerKey = combinedBurstTrigger,
+                text = "+1 Level",
+                accentColor = KinhearthPalette.HearthAmber,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 6.dp, end = 48.dp),
+            )
         }
     }
 }

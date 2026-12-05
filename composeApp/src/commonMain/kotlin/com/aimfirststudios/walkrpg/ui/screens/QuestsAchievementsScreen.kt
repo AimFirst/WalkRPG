@@ -1,5 +1,11 @@
 package com.aimfirststudios.walkrpg.ui.screens
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -35,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aimfirststudios.walkrpg.domain.model.ItemDisplayResolver
@@ -42,6 +49,8 @@ import com.aimfirststudios.walkrpg.domain.model.PlayerDailyChallenge
 import com.aimfirststudios.walkrpg.domain.model.PlayerOnboardingProgress
 import com.aimfirststudios.walkrpg.domain.model.ProgressionCounters
 import com.aimfirststudios.walkrpg.domain.model.UnlockedAchievement
+import com.aimfirststudios.walkrpg.ui.animation.AnimatedCounterText
+import com.aimfirststudios.walkrpg.ui.animation.TactileActionButton
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.catalog.AchievementCatalog
 import com.kinhearth.domain.catalog.AchievementDefinition
@@ -254,7 +263,7 @@ private fun DailyChallengesTabContent(
                                     fontWeight = FontWeight.Bold,
                                     color = KinhearthPalette.Parchment,
                                 )
-                                Button(
+                                TactileActionButton(
                                     onClick = { onClaimSharedTribeQuest(quest.id) },
                                     enabled = !isBusy && quest.canClaim(playerId),
                                 ) {
@@ -285,6 +294,22 @@ private fun DailyChallengesTabContent(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            val chestGlowScale = if (chestReady) {
+                val transition = rememberInfiniteTransition(label = "supplyChestReady")
+                val pulse by transition.animateFloat(
+                    initialValue = 1.0f,
+                    targetValue = 1.07f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(900, easing = LinearEasing),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                    label = "chestScale",
+                )
+                pulse
+            } else {
+                1.0f
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -292,8 +317,14 @@ private fun DailyChallengesTabContent(
             ) {
                 Surface(
                     color = KinhearthPalette.CardElevated,
+                    border = if (chestReady) BorderStroke(1.5.dp, KinhearthPalette.HearthAmber) else null,
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.size(52.dp),
+                    modifier = Modifier
+                        .size(52.dp)
+                        .graphicsLayer {
+                            scaleX = chestGlowScale
+                            scaleY = chestGlowScale
+                        },
                 ) {
                     SpriteStripAnimator(
                         spec = DailyChallengeCatalog.supplyChestSprite,
@@ -330,7 +361,7 @@ private fun DailyChallengesTabContent(
                 trackColor = KinhearthPalette.CardElevated,
             )
 
-            Button(
+            TactileActionButton(
                 onClick = onClaimDailySupplyChest,
                 enabled = !isBusy && chestReady,
                 colors = ButtonDefaults.buttonColors(
@@ -453,7 +484,7 @@ private fun DailyChallengesTabContent(
                         }
 
                         challenge.isCompleted -> {
-                            Button(
+                            TactileActionButton(
                                 onClick = { onClaimDailyChallenge(challenge.id) },
                                 enabled = !isBusy,
                             ) {
@@ -617,7 +648,7 @@ private fun TrailblazerPathTabContent(
                             style = MaterialTheme.typography.labelSmall,
                             color = KinhearthPalette.MutedSage,
                         )
-                        Button(onClick = { onNavigateToTarget(step.targetTab) }) {
+                        TactileActionButton(onClick = { onNavigateToTarget(step.targetTab) }) {
                             Text(step.actionLabel)
                         }
                     }
@@ -672,8 +703,10 @@ private fun AchievementsTabContent(
                     color = KinhearthPalette.HearthAmberDark,
                     shape = RoundedCornerShape(12.dp),
                 ) {
-                    Text(
-                        text = "⭐ $achievementPoints AP",
+                    AnimatedCounterText(
+                        targetValue = achievementPoints,
+                        prefix = "⭐ ",
+                        suffix = " AP",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.ExtraBold,
                         color = KinhearthPalette.HearthAmber,

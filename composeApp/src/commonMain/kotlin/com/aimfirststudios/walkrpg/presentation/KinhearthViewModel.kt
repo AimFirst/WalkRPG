@@ -33,8 +33,11 @@ import com.aimfirststudios.walkrpg.domain.model.HeroBodyType
 import com.aimfirststudios.walkrpg.domain.model.HeroCustomizationPalette
 import com.aimfirststudios.walkrpg.domain.model.ItemDisplayResolver
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
+import com.aimfirststudios.walkrpg.domain.model.LootStack
+import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetCustodyRole
 import com.aimfirststudios.walkrpg.domain.model.PetStage
+import com.aimfirststudios.walkrpg.domain.model.Player
 import com.aimfirststudios.walkrpg.domain.model.PlayerHomestead
 import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
 import com.aimfirststudios.walkrpg.domain.model.PlayerOnboardingProgress
@@ -55,6 +58,11 @@ import com.aimfirststudios.walkrpg.domain.steps.StepSource
 import com.aimfirststudios.walkrpg.domain.wear.NoOpWearSyncBridge
 import com.aimfirststudios.walkrpg.domain.wear.WearCommand
 import com.aimfirststudios.walkrpg.domain.wear.WearSyncBridge
+import com.aimfirststudios.walkrpg.ui.animation.AchievementQuestBannerEvent
+import com.aimfirststudios.walkrpg.ui.animation.BannerNotificationKind
+import com.aimfirststudios.walkrpg.ui.animation.MilestoneCelebrationEvent
+import com.aimfirststudios.walkrpg.ui.animation.toBurstPalette
+import com.aimfirststudios.walkrpg.ui.components.buildingVisualTier
 import com.aimfirststudios.walkrpg.wear.contract.WearStateSnapshot
 import com.kinhearth.domain.adventure.AdventureEncounter
 import com.kinhearth.domain.adventure.AdventureEncounterQueue
@@ -82,7 +90,9 @@ import com.kinhearth.domain.catalog.SkillType
 import com.kinhearth.domain.catalog.WorldBossCatalog
 import com.kinhearth.domain.combat.ArenaCombatResolver
 import com.kinhearth.domain.combat.ArenaMode
+import com.kinhearth.domain.combat.ArenaSkirmishResolution
 import com.kinhearth.domain.combat.SkirmishOutcome
+import com.kinhearth.ui.sprites.AdventureSprites
 import kotlin.math.max
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
@@ -166,6 +176,10 @@ class KinhearthViewModel(
     private var encounterBatchSequence: Long = 0L
     private var autoSyncRequestedThisSession: Boolean = false
     private var skirmishSeedSequence: Long = 0L
+    private var celebrationSequence: Long = 0L
+    private var bannerSequence: Long = 0L
+    private val celebratedSkirmishIds: MutableSet<String> = mutableSetOf()
+    private val pendingSkirmishHeroLevelUps: MutableMap<String, MilestoneCelebrationEvent.HeroLevelUp> = mutableMapOf()
     private val acknowledgedSummaryIds: MutableSet<String> = mutableSetOf()
     private val syncMutex = Mutex()
 
@@ -281,6 +295,8 @@ class KinhearthViewModel(
                     AuthSessionState.Unauthenticated -> {
                         stopRealtimeSubscriptions()
                         stopAutoSyncLoop()
+                        celebratedSkirmishIds.clear()
+                        pendingSkirmishHeroLevelUps.clear()
                         _uiState.update {
                             it.copy(
                                 stage = ScreenStage.AUTH,
@@ -311,6 +327,9 @@ class KinhearthViewModel(
                                 progressionCounters = ProgressionCounters(),
                                 sharedTribeQuests = emptyList(),
                                 pendingAdventureEncounters = emptyList(),
+                                celebrationQueue = emptyList(),
+                                achievementBanners = emptyList(),
+                                skillLevelUpCounts = emptyMap(),
                                 isRealtimeConnected = false,
                             )
                         }
@@ -413,11 +432,16 @@ class KinhearthViewModel(
         stopRealtimeSubscriptions()
         stopAutoSyncLoop()
         acknowledgedSummaryIds.clear()
+        celebratedSkirmishIds.clear()
+        pendingSkirmishHeroLevelUps.clear()
         _uiState.update {
             it.copy(
                 lastAdventureSummary = null,
                 isAdventureSummaryModalVisible = false,
                 strideRemainderSteps = 0,
+                celebrationQueue = emptyList(),
+                achievementBanners = emptyList(),
+                skillLevelUpCounts = emptyMap(),
             )
         }
         runGuarded {
@@ -737,6 +761,109 @@ class KinhearthViewModel(
         _uiState.update { it.copy(activeSkirmish = null) }
     }
 
+    fun dismissCurrentCelebration() {
+        _uiState.update { current ->
+            if (current.celebrationQueue.isEmpty()) current
+            else current.copy(celebrationQueue = current.celebrationQueue.drop(1))
+        }
+    }
+
+    fun dismissCurrentBanner() {
+        _uiState.update { current ->
+            if (current.achievementBanners.isEmpty()) current
+            else current.copy(achievementBanners = current.achievementBanners.drop(1))
+        }
+    }
+
+    fun onArenaSkirmishPlaybackFinished(resolution: ArenaSkirmishResolution) {
+        if (!celebratedSkirmishIds.add(resolution.skirmishId)) return
+        if (resolution.mode == ArenaMode.APEX_WARDEN &&
+            resolution.outcome == SkirmishOutcome.VICTORY &&
+            resolution.enemyRemainingHp <= 0
+        ) {
+            enqueueCelebration(
+                MilestoneCelebrationEvent.ApexWardenDefeated(
+                    eventId = nextCelebrationId(),
+                    wardenName = resolution.targetTitle,
+                    defeatedLevel = resolution.targetLevel,
+                    nextRespawnLevel = resolution.wardenRespawnedAtLevel ?: (resolution.targetLevel + 1),
+                    rewards = resolution.lootEarned,
+                    xpGained = resolution.xpGained,
+                    palette = resolution.targetElement.toBurstPalette(),
+                )
+            )
+        }
+        pendingSkirmishHeroLevelUps.remove(resolution.skirmishId)?.let(::enqueueCelebration)
+    }
+
+    private fun nextCelebrationId(): Long = ++celebrationSequence
+
+    private fun nextBannerId(): Long = ++bannerSequence
+
+    private fun enqueueCelebration(event: MilestoneCelebrationEvent) {
+        _uiState.update { current ->
+            current.copy(celebrationQueue = current.celebrationQueue + event)
+        }
+    }
+
+    private fun enqueueBanner(banner: AchievementQuestBannerEvent) {
+        _uiState.update { current ->
+            current.copy(achievementBanners = current.achievementBanners + banner)
+        }
+    }
+
+    private fun bumpSkillLevelUpCounts(leveledSkills: Collection<SkillType>) {
+        if (leveledSkills.isEmpty()) return
+        _uiState.update { current ->
+            val updated = current.skillLevelUpCounts.toMutableMap()
+            leveledSkills.forEach { skill ->
+                updated[skill] = (updated[skill] ?: 0) + 1
+            }
+            current.copy(skillLevelUpCounts = updated)
+        }
+    }
+
+    private fun buildHeroLevelUpEvent(
+        player: Player,
+        newLevel: Int,
+    ): MilestoneCelebrationEvent.HeroLevelUp {
+        val levelsGained = (newLevel - player.level).coerceAtLeast(1)
+        return MilestoneCelebrationEvent.HeroLevelUp(
+            eventId = nextCelebrationId(),
+            heroName = player.displayName,
+            newLevel = newLevel,
+            levelsGained = levelsGained,
+            heroSprite = AdventureSprites.heroFor(player.heroBodyType).act,
+            heroAccentHex = player.heroAccentHex,
+            statHighlights = listOf(
+                "+${10 * levelsGained} Max HP",
+                "+${2 * levelsGained} Spirit",
+            ),
+        )
+    }
+
+    private fun buildPetMilestoneEvent(
+        beforePet: Pet,
+        afterPet: Pet,
+    ): MilestoneCelebrationEvent.PetHatchedOrEvolved {
+        val unlockedTraitName = afterPet.unlockedTraits
+            .lastOrNull()
+            ?.takeIf { afterPet.unlockedTraits.size > beforePet.unlockedTraits.size }
+            ?.displayName
+        return MilestoneCelebrationEvent.PetHatchedOrEvolved(
+            eventId = nextCelebrationId(),
+            petName = afterPet.name,
+            speciesDisplayName = afterPet.speciesInfo.displayName,
+            fromStage = beforePet.stage,
+            toStage = afterPet.stage,
+            fromSprite = beforePet.sprite,
+            toSprite = afterPet.sprite,
+            level = afterPet.level,
+            unlockedTraitName = unlockedTraitName,
+            palette = afterPet.element.toBurstPalette(),
+        )
+    }
+
     private suspend fun persistAndSurfaceSkirmish(
         state: KinhearthUiState,
         tribeId: String,
@@ -747,6 +874,11 @@ class KinhearthViewModel(
         val updatedCombatSkill = state.playerSkills
             .withAddedXp(player.id, SkillType.COMBAT, resolution.combatSkillXpGained)
             .skillOf(player.id, SkillType.COMBAT)
+        val combatLeveledUp = updatedCombatSkill.level > state.playerSkills.levelOf(SkillType.COMBAT)
+        val newHeroLevel = LevelProgression.levelForTotalXp(player.xp + resolution.xpGained)
+        if (newHeroLevel > player.level) {
+            pendingSkirmishHeroLevelUps[resolution.skirmishId] = buildHeroLevelUpEvent(player, newHeroLevel)
+        }
 
         activeGameRepository.persistArenaSkirmish(
             player = player,
@@ -783,6 +915,9 @@ class KinhearthViewModel(
             )
         )
         refreshSnapshot(preferredTribeId = tribeId)
+        if (combatLeveledUp) {
+            bumpSkillLevelUpCounts(listOf(SkillType.COMBAT))
+        }
 
         val headline = when {
             resolution.mode == ArenaMode.APEX_WARDEN && isWin ->
@@ -1188,6 +1323,30 @@ class KinhearthViewModel(
                     CompanionReaction.TAP_BOUNCE
                 }
 
+                if (resolution.leveledUp && resolution.updatedPlayer.level > player.level) {
+                    enqueueCelebration(buildHeroLevelUpEvent(player, resolution.updatedPlayer.level))
+                }
+                if (resolution.leveledUpSkills.isNotEmpty()) {
+                    bumpSkillLevelUpCounts(resolution.leveledUpSkills.keys)
+                }
+                val beforePartner = state.activePartnerPet
+                val partnerUpdate = resolution.petUpdate
+                if (beforePartner != null && partnerUpdate != null && (partnerUpdate.didHatch || partnerUpdate.didEvolve)) {
+                    enqueueCelebration(buildPetMilestoneEvent(beforePartner, partnerUpdate.updatedPet))
+                }
+                incubatorUpdates.filter { it.didHatch }.forEach { update ->
+                    val beforeEgg = state.tribePets.firstOrNull { it.pet.id == update.updatedPet.id }?.pet
+                    if (beforeEgg != null) {
+                        enqueueCelebration(buildPetMilestoneEvent(beforeEgg, update.updatedPet))
+                    }
+                }
+                foragingResolution.outcomes.filter { it.petUpdate.didEvolve }.forEach { outcome ->
+                    val beforePet = state.campForagingPets.firstOrNull { it.pet.id == outcome.petUpdate.updatedPet.id }?.pet
+                    if (beforePet != null) {
+                        enqueueCelebration(buildPetMilestoneEvent(beforePet, outcome.petUpdate.updatedPet))
+                    }
+                }
+
                 val statusHeadline = when {
                     bossDefeatedNow && bossBefore != null ->
                         "Victory! Dealt $bossDamageDealt dmg and defeated ${bossBefore.bossName}! Claim your Boss Chest!"
@@ -1326,6 +1485,9 @@ class KinhearthViewModel(
                 updatedPlayer = updatedPlayer,
             )
             refreshSnapshot(preferredTribeId = tribe.id)
+            if (updatedPlayer.level > player.level) {
+                enqueueCelebration(buildHeroLevelUpEvent(player, updatedPlayer.level))
+            }
             val lootSummary = reward.materials.entries.joinToString(", ") { (key, qty) ->
                 "+$qty ${key.displayName}"
             }
@@ -1492,6 +1654,12 @@ class KinhearthViewModel(
                 updatedBeastTamingSkill = updatedBeastSkill,
             )
             refreshSnapshot(preferredTribeId = tribe.id)
+            if (feedResult.didEvolve) {
+                enqueueCelebration(buildPetMilestoneEvent(pet, feedResult.updatedPet))
+            }
+            if (updatedBeastSkill.level > state.playerSkills.levelOf(SkillType.BEAST_TAMING)) {
+                bumpSkillLevelUpCounts(listOf(SkillType.BEAST_TAMING))
+            }
             val progressionNotice = recordGameEvents(
                 listOf(
                     GameEvent.PetTreatFed(
@@ -1692,6 +1860,12 @@ class KinhearthViewModel(
                 )
             }
             refreshSnapshot(preferredTribeId = tribe.id)
+            if (reward.updatedPet.stage != petEntry.pet.stage) {
+                enqueueCelebration(buildPetMilestoneEvent(petEntry.pet, reward.updatedPet))
+            }
+            if (updatedBeastSkill.level > state.playerSkills.levelOf(SkillType.BEAST_TAMING)) {
+                bumpSkillLevelUpCounts(listOf(SkillType.BEAST_TAMING))
+            }
             val lootSummary = reward.resourceDrops.entries.joinToString(", ") { (k, v) -> "+$v ${k.displayName}" }
             val matchTag = if (reward.elementMatched) " (+30% Element Bonus!)" else ""
             _uiState.update {
@@ -1871,6 +2045,9 @@ class KinhearthViewModel(
                 updatedCraftingSkill = updatedCraftingSkill,
             )
             refreshSnapshot(preferredTribeId = state.activeTribe?.id)
+            if (updatedCraftingSkill.level > state.playerSkills.levelOf(SkillType.CRAFTING)) {
+                bumpSkillLevelUpCounts(listOf(SkillType.CRAFTING))
+            }
             val progressionNotice = recordGameEvents(
                 listOf(
                     GameEvent.ItemCrafted(
@@ -1913,6 +2090,7 @@ class KinhearthViewModel(
             return
         }
 
+        val previousVillageLevel = state.tribeBuildings.totalVillageLevel
         runGuarded {
             val newLevel = activeGameRepository.upgradeTribeBuilding(
                 tribeId = tribe.id,
@@ -1935,6 +2113,21 @@ class KinhearthViewModel(
                 }
             }
             refreshSnapshot(preferredTribeId = tribe.id)
+            val newVillageLevel = _uiState.value.tribeBuildings.totalVillageLevel
+            if (newVillageLevel > previousVillageLevel) {
+                val tier = buildingVisualTier(newLevel)
+                enqueueCelebration(
+                    MilestoneCelebrationEvent.TribeVillageLevelUp(
+                        eventId = nextCelebrationId(),
+                        tribeName = tribe.name,
+                        newVillageLevel = newVillageLevel,
+                        upgradedBuildingName = building.displayName,
+                        buildingNewLevel = newLevel,
+                        buildingSprite = BuildingCatalog.definitionFor(building).spriteForTier(tier.name),
+                        perkSummary = BuildingCatalog.currentBuffSummary(building, newLevel),
+                    )
+                )
+            }
             _uiState.update {
                 it.copy(statusMessage = "Upgraded ${building.displayName} to Lv. $newLevel!")
             }
@@ -2090,6 +2283,16 @@ class KinhearthViewModel(
                 rewardItems = def.rewardItems,
             )
             refreshSnapshot(preferredTribeId = tribe.id)
+            enqueueBanner(
+                AchievementQuestBannerEvent(
+                    bannerId = nextBannerId(),
+                    kind = BannerNotificationKind.TRIBE_QUEST,
+                    title = "Tribe Quest Complete!",
+                    subtitle = "${def.title} • ${def.rewardSummary}",
+                    sprite = def.sprite,
+                    fallbackBadge = "TRIBE",
+                )
+            )
             _uiState.update {
                 it.copy(statusMessage = "Claimed Shared Tribe Quest: ${def.rewardSummary}!")
             }
@@ -2281,6 +2484,22 @@ class KinhearthViewModel(
                 currentTribeInventory = state.tribeInventory,
             )
             refreshSnapshot(preferredTribeId = tribe.id)
+            val lootStacks = reward.items.entries.map { (itemId, qty) ->
+                val info = ItemDisplayResolver.resolve(itemId)
+                LootStack(
+                    itemKey = itemId,
+                    displayName = info.displayName,
+                    quantity = qty.toInt(),
+                    spriteKey = info.sprite?.resourceKey ?: "item_sunberry",
+                )
+            }
+            enqueueCelebration(
+                MilestoneCelebrationEvent.DailySupplyChestOpened(
+                    eventId = nextCelebrationId(),
+                    rewards = lootStacks,
+                    scoutingPoints = reward.scoutingPoints,
+                )
+            )
             _uiState.update {
                 it.copy(statusMessage = "Opened Daily Supply Chest: ${reward.summary}!")
             }
@@ -2297,6 +2516,7 @@ class KinhearthViewModel(
         val tribeId = state.activeTribe?.id
         val nowMillis = Clock.System.now().toEpochMilliseconds()
         val currentOnboarding = state.onboardingProgress ?: PlayerOnboardingProgress(playerId = player.id)
+        val previousDailyById = state.dailyChallenges.associateBy { it.id }
 
         val result = ProgressionTracker.processEvents(
             playerId = player.id,
@@ -2351,6 +2571,48 @@ class KinhearthViewModel(
             result.grantedOnboardingRewards.isNotEmpty()
         ) {
             refreshSnapshot(preferredTribeId = tribeId)
+        }
+
+        result.completedOnboardingSteps.forEach { step ->
+            enqueueBanner(
+                AchievementQuestBannerEvent(
+                    bannerId = nextBannerId(),
+                    kind = BannerNotificationKind.TRAILBLAZER,
+                    title = "Trailblazer Step ${step.stepIndex}/10 Complete!",
+                    subtitle = "${step.title} • ${step.reward.summary}",
+                    sprite = step.sprite,
+                    fallbackBadge = step.badgeIcon,
+                )
+            )
+        }
+        result.achievementUnlockNotices.forEach { notice ->
+            enqueueBanner(
+                AchievementQuestBannerEvent(
+                    bannerId = nextBannerId(),
+                    kind = BannerNotificationKind.ACHIEVEMENT,
+                    title = "${notice.definition.title} (${notice.tier.displayName})",
+                    subtitle = "+1 AP • ${notice.definition.description}",
+                    sprite = notice.definition.sprite,
+                    fallbackBadge = notice.definition.icon,
+                )
+            )
+        }
+        result.changedDailyChallenges.forEach { updatedChallenge ->
+            val wasCompleted = previousDailyById[updatedChallenge.id]?.isCompleted == true
+            if (updatedChallenge.isCompleted && !wasCompleted) {
+                DailyChallengeCatalog.byKey(updatedChallenge.challengeKey)?.let { def ->
+                    enqueueBanner(
+                        AchievementQuestBannerEvent(
+                            bannerId = nextBannerId(),
+                            kind = BannerNotificationKind.DAILY_QUEST,
+                            title = "Daily Challenge Complete!",
+                            subtitle = "${def.title} • Ready to claim",
+                            sprite = def.sprite,
+                            fallbackBadge = def.badgeIcon,
+                        )
+                    )
+                }
+            }
         }
 
         val highlights = buildList {

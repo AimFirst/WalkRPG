@@ -14,18 +14,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -58,6 +58,10 @@ import com.aimfirststudios.walkrpg.domain.model.FrontierHexPreview
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
 import com.aimfirststudios.walkrpg.domain.model.HexCoordinate
 import com.aimfirststudios.walkrpg.domain.model.PetExpedition
+import com.aimfirststudios.walkrpg.ui.animation.AnimatedLongCounterText
+import com.aimfirststudios.walkrpg.ui.animation.FloatingLevelUpPill
+import com.aimfirststudios.walkrpg.ui.animation.ShimmerProgressBar
+import com.aimfirststudios.walkrpg.ui.animation.TactileActionButton
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 
 private const val BASE_HEX_RADIUS = 88f
@@ -127,8 +131,10 @@ fun WorldMapScreen(
                     color = KinhearthPalette.MossGreenDark,
                     shape = RoundedCornerShape(12.dp),
                 ) {
-                    Text(
-                        text = "🧭 $scoutingPoints pts",
+                    AnimatedLongCounterText(
+                        targetValue = scoutingPoints,
+                        prefix = "🧭 ",
+                        suffix = " pts",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.ExtraBold,
                         color = KinhearthPalette.MossGreen,
@@ -547,23 +553,42 @@ private fun HexInspectorPanel(
                         val expTag = if (expeditionCount > 0) " • $expeditionCount pet(s) scouting" else ""
                         val stars = selectedExplored.effectiveMasteryStars
                         val nextTarget = HexMasteryRules.nextStarThreshold(stars)
+                        var previousStars by remember(selectedExplored.coordinate) { mutableIntStateOf(stars) }
+                        var masteryBurstCount by remember(selectedExplored.coordinate) { mutableIntStateOf(0) }
+                        LaunchedEffect(stars) {
+                            if (stars > previousStars) {
+                                masteryBurstCount += 1
+                            }
+                            previousStars = stars
+                        }
                         Text(
                             text = "Loot x${formatOneDecimal(lootMult)} • Favored Pet: ${favored?.icon ?: ""} ${favored?.displayName ?: "Any"}$expTag",
                             style = MaterialTheme.typography.labelSmall,
                             color = KinhearthPalette.MossGreen,
                         )
-                        Text(
-                            text = "Mastery ${HexMasteryRules.starTrackText(stars)} • ${HexMasteryRules.perkSummary(stars)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (stars > 0) KinhearthPalette.HearthAmber else KinhearthPalette.MutedSage,
-                        )
-                        LinearProgressIndicator(
-                            progress = { HexMasteryRules.progressTowardNextStar(selectedExplored.stepsInvested) },
-                            modifier = Modifier.fillMaxWidth(),
-                            color = KinhearthPalette.HearthAmber,
-                            trackColor = KinhearthPalette.CardElevated,
-                        )
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = "Mastery ${HexMasteryRules.starTrackText(stars)} • ${HexMasteryRules.perkSummary(stars)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (stars > 0) KinhearthPalette.HearthAmber else KinhearthPalette.MutedSage,
+                                )
+                                ShimmerProgressBar(
+                                    progress = HexMasteryRules.progressTowardNextStar(selectedExplored.stepsInvested),
+                                    barColor = KinhearthPalette.HearthAmber,
+                                    trackColor = KinhearthPalette.CardElevated,
+                                    shimmerTriggerKey = masteryBurstCount,
+                                    height = 6.dp,
+                                )
+                            }
+                            FloatingLevelUpPill(
+                                triggerKey = masteryBurstCount,
+                                text = "+1★ Mastery!",
+                                accentColor = KinhearthPalette.HearthAmber,
+                                modifier = Modifier.align(Alignment.TopEnd),
+                            )
+                        }
                         Text(
                             text = if (nextTarget != null) {
                                 "${selectedExplored.stepsInvested} / $nextTarget steps to ${stars + 1}★"
@@ -573,7 +598,7 @@ private fun HexInspectorPanel(
                             style = MaterialTheme.typography.labelSmall,
                             color = KinhearthPalette.MutedSage,
                         )
-                        Button(
+                        TactileActionButton(
                             onClick = { onTravelHere(selectedExplored.coordinate) },
                             enabled = !isBusy && !isHere,
                             modifier = Modifier.fillMaxWidth(),
@@ -609,7 +634,7 @@ private fun HexInspectorPanel(
                         style = MaterialTheme.typography.bodySmall,
                         color = if (canAfford) KinhearthPalette.MossGreen else KinhearthPalette.ErrorCrimson,
                     )
-                    Button(
+                    TactileActionButton(
                         onClick = { onDispelMist(selectedFrontier) },
                         enabled = !isBusy && canAfford,
                         colors = ButtonDefaults.buttonColors(

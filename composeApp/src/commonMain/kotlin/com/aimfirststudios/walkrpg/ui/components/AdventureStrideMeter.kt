@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aimfirststudios.walkrpg.domain.engine.WorldMapGenerator
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
+import com.aimfirststudios.walkrpg.ui.animation.AnimatedCounterText
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.adventure.AdventureEncounter
 import com.kinhearth.domain.adventure.EncounterKind
@@ -109,8 +110,9 @@ fun AdventureStrideMeter(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "$clampedPartial / $safeThreshold steps",
+                    AnimatedCounterText(
+                        targetValue = clampedPartial,
+                        suffix = " / $safeThreshold steps",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = KinhearthPalette.Parchment,

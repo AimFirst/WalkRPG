@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,6 +48,8 @@ import com.aimfirststudios.walkrpg.presentation.KinhearthUiState
 import com.aimfirststudios.walkrpg.presentation.KinhearthViewModel
 import com.aimfirststudios.walkrpg.presentation.MainDestination
 import com.aimfirststudios.walkrpg.presentation.ScreenStage
+import com.aimfirststudios.walkrpg.ui.animation.AchievementQuestBannerHost
+import com.aimfirststudios.walkrpg.ui.animation.MilestoneCelebrationOverlay
 import com.aimfirststudios.walkrpg.ui.components.SmartBannerActionTarget
 import com.aimfirststudios.walkrpg.ui.screens.ArenaScreen
 import com.aimfirststudios.walkrpg.ui.screens.AuthScreen
@@ -97,8 +100,9 @@ private fun KinhearthRootContent(
     state: KinhearthUiState,
     viewModel: KinhearthViewModel,
 ) {
-    Scaffold(
-        topBar = {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            topBar = {
             if (state.stage == ScreenStage.MAIN_GAME) {
                 TopAppBar(
                     title = {
@@ -376,6 +380,7 @@ private fun KinhearthRootContent(
                                     onStartWarden = viewModel::startApexWardenSkirmish,
                                     onConsumeStew = viewModel::consumeTrailblazersStew,
                                     onDismissSkirmish = viewModel::dismissActiveSkirmish,
+                                    onSkirmishPlaybackFinished = viewModel::onArenaSkirmishPlaybackFinished,
                                 )
                             }
 
@@ -453,6 +458,7 @@ private fun KinhearthRootContent(
                                                 tribeMembers = state.tribeMembers,
                                                 playerHomestead = state.playerHomestead,
                                                 unlockedAchievements = state.unlockedAchievements,
+                                                skillLevelUpCounts = state.skillLevelUpCounts,
                                                 isBusy = state.isBusy,
                                                 onEquipItem = viewModel::equipGearItem,
                                                 onUnequipSlot = viewModel::unequipGearSlot,
@@ -520,6 +526,20 @@ private fun KinhearthRootContent(
                 }
             }
         }
+        }
+
+        AchievementQuestBannerHost(
+            banner = state.activeBanner,
+            onDismiss = viewModel::dismissCurrentBanner,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding(),
+        )
+
+        MilestoneCelebrationOverlay(
+            event = state.activeCelebration,
+            onDismiss = viewModel::dismissCurrentCelebration,
+        )
     }
 }
 

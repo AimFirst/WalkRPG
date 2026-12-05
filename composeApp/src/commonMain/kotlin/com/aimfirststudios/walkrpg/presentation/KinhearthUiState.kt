@@ -32,6 +32,8 @@ import com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody
 import com.aimfirststudios.walkrpg.domain.model.TribeWorldBoss
 import com.aimfirststudios.walkrpg.domain.model.UnlockedAchievement
 import com.aimfirststudios.walkrpg.domain.steps.HealthSensorState
+import com.aimfirststudios.walkrpg.ui.animation.AchievementQuestBannerEvent
+import com.aimfirststudios.walkrpg.ui.animation.MilestoneCelebrationEvent
 import com.kinhearth.domain.adventure.AdventureEncounter
 import com.kinhearth.domain.catalog.AchievementCatalog
 import com.kinhearth.domain.catalog.AchievementStatBonuses
@@ -163,7 +165,16 @@ data class KinhearthUiState(
     val errorMessage: String? = null,
     val companionReaction: CompanionReaction = CompanionReaction.IDLE,
     val companionReactionCount: Int = 0,
+    val celebrationQueue: List<MilestoneCelebrationEvent> = emptyList(),
+    val achievementBanners: List<AchievementQuestBannerEvent> = emptyList(),
+    val skillLevelUpCounts: Map<SkillType, Int> = emptyMap(),
 ) {
+    val activeCelebration: MilestoneCelebrationEvent?
+        get() = celebrationQueue.firstOrNull()
+
+    val activeBanner: AchievementQuestBannerEvent?
+        get() = achievementBanners.firstOrNull()
+
     val activePartnerPet: Pet?
         get() = player?.let { currentPlayer ->
             tribePets.firstOrNull { it.isEquippedBy(currentPlayer.id) }?.pet

@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -29,7 +30,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -72,6 +75,12 @@ import com.aimfirststudios.walkrpg.presentation.MarchVignetteState
 import com.aimfirststudios.walkrpg.presentation.WalkReport
 import com.kinhearth.domain.adventure.AdventureEncounter
 import com.kinhearth.domain.stats.HeroStatCalculator
+import com.aimfirststudios.walkrpg.ui.animation.AnimatedCounterText
+import com.aimfirststudios.walkrpg.ui.animation.AnimatedLongCounterText
+import com.aimfirststudios.walkrpg.ui.animation.FloatingLevelUpPill
+import com.aimfirststudios.walkrpg.ui.animation.ShimmerProgressBar
+import com.aimfirststudios.walkrpg.ui.animation.TactileActionButton
+import com.aimfirststudios.walkrpg.ui.animation.TactileOutlinedActionButton
 import com.aimfirststudios.walkrpg.ui.components.AdventureStripView
 import com.aimfirststudios.walkrpg.ui.components.AdventureSummaryModal
 import com.aimfirststudios.walkrpg.ui.components.AppVersionFooter
@@ -324,8 +333,9 @@ fun CampHomeScreen(
                             color = KinhearthPalette.HearthAmberDark,
                             shape = RoundedCornerShape(12.dp),
                         ) {
-                            Text(
-                                text = "Lv. ${player.level}",
+                            AnimatedCounterText(
+                                targetValue = player.level,
+                                prefix = "Lv. ",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = KinhearthPalette.HearthAmber,
@@ -348,8 +358,10 @@ fun CampHomeScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(
-                        text = "XP: ${levelSnapshot.xpIntoCurrentLevel} / ${levelSnapshot.xpNeededForNextLevel}",
+                    AnimatedLongCounterText(
+                        targetValue = levelSnapshot.xpIntoCurrentLevel,
+                        prefix = "XP: ",
+                        suffix = " / ${levelSnapshot.xpNeededForNextLevel}",
                         style = MaterialTheme.typography.labelSmall,
                         color = KinhearthPalette.MutedSage,
                     )
@@ -501,21 +513,38 @@ fun CampHomeScreen(
                         // 3-Star Biome Hex Mastery Progress
                         val stars = currentHex.effectiveMasteryStars
                         val nextTarget = HexMasteryRules.nextStarThreshold(stars)
+                        var previousStars by remember(currentHex.coordinate) { mutableIntStateOf(stars) }
+                        var masteryBurstCount by remember(currentHex.coordinate) { mutableIntStateOf(0) }
+                        LaunchedEffect(stars) {
+                            if (stars > previousStars) {
+                                masteryBurstCount += 1
+                            }
+                            previousStars = stars
+                        }
                         val masteryHeader = "Hex Mastery: ${HexMasteryRules.starTrackText(stars)} (${HexMasteryRules.perkSummary(stars)})"
-                        Text(
-                            text = masteryHeader,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (stars > 0) KinhearthPalette.HearthAmber else KinhearthPalette.MutedSage,
-                        )
-                        LinearProgressIndicator(
-                            progress = { HexMasteryRules.progressTowardNextStar(currentHex.stepsInvested) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(5.dp),
-                            color = KinhearthPalette.HearthAmber,
-                            trackColor = KinhearthPalette.DeepForestBg,
-                        )
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = masteryHeader,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (stars > 0) KinhearthPalette.HearthAmber else KinhearthPalette.MutedSage,
+                                )
+                                ShimmerProgressBar(
+                                    progress = HexMasteryRules.progressTowardNextStar(currentHex.stepsInvested),
+                                    barColor = KinhearthPalette.HearthAmber,
+                                    trackColor = KinhearthPalette.DeepForestBg,
+                                    shimmerTriggerKey = masteryBurstCount,
+                                    height = 5.dp,
+                                )
+                            }
+                            FloatingLevelUpPill(
+                                triggerKey = masteryBurstCount,
+                                text = "+1★ Mastery!",
+                                accentColor = KinhearthPalette.HearthAmber,
+                                modifier = Modifier.align(Alignment.TopEnd),
+                            )
+                        }
                         Text(
                             text = if (nextTarget != null) {
                                 "${currentHex.stepsInvested} / $nextTarget steps toward ${stars + 1}★ Mastery"
@@ -549,7 +578,7 @@ fun CampHomeScreen(
                     }
                 }
 
-                OutlinedButton(
+                TactileOutlinedActionButton(
                     onClick = onOpenWorldMap,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -618,14 +647,14 @@ fun CampHomeScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                OutlinedButton(
+                                TactileOutlinedActionButton(
                                     onClick = onAddDebugSteps,
                                     enabled = !isBusy && !isAutoSyncing,
                                     modifier = Modifier.weight(1f),
                                 ) {
                                     Text("+500 Debug Steps")
                                 }
-                                OutlinedButton(
+                                TactileOutlinedActionButton(
                                     onClick = onAddDebugWorkout,
                                     enabled = !isBusy && !isAutoSyncing,
                                     modifier = Modifier.weight(1f),
@@ -737,7 +766,7 @@ fun CampHomeScreen(
                                 val count = personalInventory.quantityOf(treat.id)
                                 val isFavorite = activePartner.isFavoriteTreat(treat.id)
                                 val favTag = if (isFavorite) " ★ 2x Favorite!" else ""
-                                Button(
+                                TactileActionButton(
                                     onClick = { onFeedTreat(treat.id) },
                                     enabled = !isBusy && count > 0L,
                                     colors = ButtonDefaults.buttonColors(
@@ -795,7 +824,7 @@ fun CampHomeScreen(
                         fontWeight = FontWeight.SemiBold,
                         color = KinhearthPalette.HearthAmber,
                     )
-                    OutlinedButton(onClick = onOpenSanctuary) {
+                    TactileOutlinedActionButton(onClick = onOpenSanctuary) {
                         Text("Open Sanctuary")
                     }
                 }
@@ -853,7 +882,7 @@ fun CampHomeScreen(
                                     )
                                 }
                                 if (!equippedByMe) {
-                                    Button(
+                                    TactileActionButton(
                                         onClick = { onEquipPet(entry.pet.id) },
                                         enabled = !isBusy && available,
                                     ) {
@@ -1012,8 +1041,8 @@ fun ResourcePill(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
-                text = quantity.toString(),
+            AnimatedLongCounterText(
+                targetValue = quantity,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.ExtraBold,
                 color = accent,

@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -48,6 +49,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aimfirststudios.walkrpg.ui.animation.AnimatedCounterText
+import com.aimfirststudios.walkrpg.ui.animation.TactileOutlinedActionButton
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.combat.ArenaSkirmishResolution
 import com.kinhearth.domain.combat.CombatActor
@@ -69,6 +72,7 @@ fun ArenaBattleStage(
     isBusy: Boolean,
     onFightAgain: () -> Unit,
     onDismiss: () -> Unit,
+    onSkirmishPlaybackFinished: (ArenaSkirmishResolution) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var speedMultiplier by remember(resolution.skirmishId) { mutableIntStateOf(1) }
@@ -76,6 +80,13 @@ fun ArenaBattleStage(
     var currentTurnIndex by remember(resolution.skirmishId) { mutableIntStateOf(-1) }
     var beatProgress by remember(resolution.skirmishId) { mutableFloatStateOf(0f) }
     var isFinished by remember(resolution.skirmishId) { mutableStateOf(resolution.turns.isEmpty()) }
+    val latestOnPlaybackFinished by rememberUpdatedState(onSkirmishPlaybackFinished)
+
+    LaunchedEffect(resolution.skirmishId, isFinished) {
+        if (isFinished) {
+            latestOnPlaybackFinished(resolution)
+        }
+    }
 
     val totalTurns = resolution.turns.size
     val baseBeatMillis = remember(resolution.skirmishId) {
@@ -213,7 +224,7 @@ fun ArenaBattleStage(
                             enabled = !isFinished,
                             label = { Text(if (speedMultiplier == 2) "2x Speed" else "1x Speed") },
                         )
-                        OutlinedButton(
+                        TactileOutlinedActionButton(
                             onClick = { isSkipped = true },
                             enabled = !isFinished,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
@@ -455,8 +466,10 @@ private fun CombatantHpColumn(
             color = barColor,
             trackColor = KinhearthPalette.CardElevated,
         )
-        Text(
-            text = "$currentHp / $maxHp HP",
+        AnimatedCounterText(
+            targetValue = currentHp,
+            suffix = " / $maxHp HP",
+            durationMillis = 240,
             style = MaterialTheme.typography.labelSmall,
             color = barColor,
             fontWeight = FontWeight.SemiBold,

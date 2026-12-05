@@ -53,6 +53,9 @@ import com.aimfirststudios.walkrpg.domain.model.PlayerLoadout
 import com.aimfirststudios.walkrpg.domain.model.PlayerSkillsMap
 import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.aimfirststudios.walkrpg.domain.model.UnlockedAchievement
+import com.aimfirststudios.walkrpg.ui.animation.AnimatedCounterText
+import com.aimfirststudios.walkrpg.ui.animation.TactileActionButton
+import com.aimfirststudios.walkrpg.ui.animation.TactileOutlinedActionButton
 import com.aimfirststudios.walkrpg.ui.components.ArenaBattleStage
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.catalog.ApexWardenDefinition
@@ -95,6 +98,7 @@ fun ArenaScreen(
     onStartWarden: (String) -> Unit,
     onConsumeStew: () -> Unit,
     onDismissSkirmish: () -> Unit,
+    onSkirmishPlaybackFinished: (ArenaSkirmishResolution) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var activeTab by remember { mutableStateOf(ArenaTab.BOUNTIES) }
@@ -159,6 +163,7 @@ fun ArenaScreen(
                     }
                 },
                 onDismiss = onDismissSkirmish,
+                onSkirmishPlaybackFinished = onSkirmishPlaybackFinished,
             )
             Spacer(Modifier.height(12.dp))
             return@Column
@@ -197,8 +202,9 @@ fun ArenaScreen(
                         color = if (staminaSnap.bountiesReady > 0) KinhearthPalette.MossGreenDark else KinhearthPalette.CardElevated,
                         shape = RoundedCornerShape(10.dp),
                     ) {
-                        Text(
-                            text = "${staminaSnap.bountiesReady} Ready",
+                        AnimatedCounterText(
+                            targetValue = staminaSnap.bountiesReady,
+                            suffix = " Ready",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = if (staminaSnap.bountiesReady > 0) KinhearthPalette.MossGreen else KinhearthPalette.MutedSage,
@@ -211,8 +217,10 @@ fun ArenaScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(
-                        text = "🔥 Stamina: ${staminaSnap.currentStamina} / ${staminaSnap.maxStamina}",
+                    AnimatedCounterText(
+                        targetValue = staminaSnap.currentStamina,
+                        prefix = "🔥 Stamina: ",
+                        suffix = " / ${staminaSnap.maxStamina}",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = KinhearthPalette.HearthAmber,
@@ -259,7 +267,7 @@ fun ArenaScreen(
                         modifier = Modifier.weight(1f),
                     )
                     if (stewCount > 0L && staminaSnap.currentStamina < staminaSnap.maxStamina) {
-                        OutlinedButton(
+                        TactileOutlinedActionButton(
                             onClick = onConsumeStew,
                             enabled = !isBusy,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
@@ -450,7 +458,7 @@ private fun BountyContractCard(
                     color = KinhearthPalette.HearthAmber,
                     modifier = Modifier.weight(1f),
                 )
-                Button(
+                TactileActionButton(
                     onClick = { onBattle(selectedLevel) },
                     enabled = !isBusy && canAffordSkirmish,
                     colors = ButtonDefaults.buttonColors(
@@ -581,8 +589,10 @@ private fun ApexWardenCard(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text(
-                            text = "Persistent HP: ${wardenState.currentHp} / ${wardenState.maxHp}",
+                        AnimatedCounterText(
+                            targetValue = wardenState.currentHp,
+                            prefix = "Persistent HP: ",
+                            suffix = " / ${wardenState.maxHp}",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = KinhearthPalette.SunberryCoral,
@@ -615,7 +625,7 @@ private fun ApexWardenCard(
                         color = KinhearthPalette.MossGreen,
                         modifier = Modifier.weight(1f),
                     )
-                    Button(
+                    TactileActionButton(
                         onClick = onChallenge,
                         enabled = !isBusy && canAffordSkirmish,
                         colors = ButtonDefaults.buttonColors(
