@@ -17,6 +17,7 @@ sealed class PetTreatItem(
             frameHeightPx = 24,
             fps = 2,
         )
+
     data object RawSunberry : PetTreatItem(
         id = "sunberry",
         displayName = "Sunberry",
@@ -64,6 +65,22 @@ sealed class PetTreatItem(
         baseBondXp = 1_400L,
         beastTamingXp = 80L,
     )
+
+    data object CalderaCinderCake : PetTreatItem(
+        id = "caldera_cinder_cake",
+        displayName = "Caldera Cinder Cake",
+        description = "Tier 4 Alchemy delicacy infused with Ember Caldera essence for rapid companion growth.",
+        baseBondXp = 3_200L,
+        beastTamingXp = 150L,
+    )
+
+    data object AstralAmbrosia : PetTreatItem(
+        id = "astral_ambrosia",
+        displayName = "Astral Ambrosia",
+        description = "Tier 5 celestial elixir-confection distilled from Astral Sanctum essence.",
+        baseBondXp = 5_500L,
+        beastTamingXp = 220L,
+    )
 }
 
 sealed class StaminaConsumableItem(
@@ -97,6 +114,8 @@ object ConsumableCatalog {
         PetTreatItem.FrostmintWafer,
         PetTreatItem.StarlightHoneyDrop,
         PetTreatItem.AmberNectarTreat,
+        PetTreatItem.CalderaCinderCake,
+        PetTreatItem.AstralAmbrosia,
     )
 
     val craftedTreats: List<PetTreatItem> = listOf(
@@ -105,6 +124,8 @@ object ConsumableCatalog {
         PetTreatItem.FrostmintWafer,
         PetTreatItem.StarlightHoneyDrop,
         PetTreatItem.AmberNectarTreat,
+        PetTreatItem.CalderaCinderCake,
+        PetTreatItem.AstralAmbrosia,
     )
 
     val allStaminaConsumables: List<StaminaConsumableItem> = listOf(

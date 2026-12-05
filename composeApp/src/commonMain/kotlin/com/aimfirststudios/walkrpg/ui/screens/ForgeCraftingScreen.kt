@@ -87,7 +87,7 @@ fun ForgeCraftingScreen(
 
     val blacksmithLv = tribeBuildings.levelOf(BuildingType.BLACKSMITH)
     val alchemyLv = tribeBuildings.levelOf(BuildingType.ALCHEMY_LAB)
-    val craftingLv = playerSkills.levelOf(SkillType.CRAFTING)
+    val craftingLv = playerSkills.levelOf(SkillType.FORGING)
 
     val filteredRecipes = RecipeCatalog.byCategory(selectedCategory).filter { recipe ->
         if (!unlockedOnly) {
@@ -215,27 +215,46 @@ fun ForgeCraftingScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     ResourcePill(
-                        label = "T2 Essence",
+                        label = "T2 Ess",
                         quantity = personalInventory.quantityOf(ProgressionMaterialItem.Tier2Essence.id),
                         accent = KinhearthPalette.MossGreen,
                         modifier = Modifier.weight(1f),
                     )
                     ResourcePill(
-                        label = "T3 Essence",
+                        label = "T3 Ess",
                         quantity = personalInventory.quantityOf(ProgressionMaterialItem.Tier3Essence.id),
                         accent = KinhearthPalette.MossGreen,
                         modifier = Modifier.weight(1f),
                     )
                     ResourcePill(
-                        label = "Trophies",
-                        quantity = personalInventory.quantityOf(ArenaRewardItem.Tier1MonsterTrophy.id) +
-                            personalInventory.quantityOf(ArenaRewardItem.Tier2MonsterTrophy.id) +
-                            personalInventory.quantityOf(ArenaRewardItem.Tier3MonsterTrophy.id),
+                        label = "T4 Ess",
+                        quantity = personalInventory.quantityOf(ProgressionMaterialItem.Tier4Essence.id),
                         accent = KinhearthPalette.SunberryCoral,
                         modifier = Modifier.weight(1f),
                     )
                     ResourcePill(
-                        label = "Shards",
+                        label = "T5 Ess",
+                        quantity = personalInventory.quantityOf(ProgressionMaterialItem.Tier5Essence.id),
+                        accent = androidx.compose.ui.graphics.Color(0xFFC59BFF),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ResourcePill(
+                        label = "Trophies (T1–T5)",
+                        quantity = personalInventory.quantityOf(ArenaRewardItem.Tier1MonsterTrophy.id) +
+                            personalInventory.quantityOf(ArenaRewardItem.Tier2MonsterTrophy.id) +
+                            personalInventory.quantityOf(ArenaRewardItem.Tier3MonsterTrophy.id) +
+                            personalInventory.quantityOf(ArenaRewardItem.Tier4MonsterTrophy.id) +
+                            personalInventory.quantityOf(ArenaRewardItem.Tier5MonsterTrophy.id),
+                        accent = KinhearthPalette.SunberryCoral,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ResourcePill(
+                        label = "Starlight Shards",
                         quantity = personalInventory.quantityOf(ArenaRewardItem.StarlightShard.id),
                         accent = KinhearthPalette.HearthAmber,
                         modifier = Modifier.weight(1f),
@@ -513,10 +532,31 @@ private fun RecipeCard(
 
                 is CraftRecipe.TreatRecipe -> {
                     Text(
-                        text = "+${recipe.treat.baseBondXp} Bond XP • +${recipe.treat.beastTamingXp} Beast-Taming XP",
+                        text = "+${recipe.treat.baseBondXp} Bond XP • +${recipe.treat.beastTamingXp} Bonding XP",
                         style = MaterialTheme.typography.labelSmall,
                         color = KinhearthPalette.SunberryCoral,
                     )
+                }
+
+                is CraftRecipe.RuneRecipe -> {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        EquipmentCatalog.statHighlights(recipe.rune.stats).forEach { badge ->
+                            Surface(
+                                color = androidx.compose.ui.graphics.Color(0xFFC59BFF).copy(alpha = 0.22f),
+                                shape = RoundedCornerShape(8.dp),
+                            ) {
+                                Text(
+                                    text = badge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = KinhearthPalette.Parchment,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
                 }
 
                 is CraftRecipe.StaminaRecipe -> {

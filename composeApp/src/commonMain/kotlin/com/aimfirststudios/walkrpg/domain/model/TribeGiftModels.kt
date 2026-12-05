@@ -4,6 +4,7 @@ import com.kinhearth.domain.catalog.ArenaRewardCatalog
 import com.kinhearth.domain.catalog.ConsumableCatalog
 import com.kinhearth.domain.catalog.EquipmentCatalog
 import com.kinhearth.domain.catalog.ProgressionMaterialCatalog
+import com.kinhearth.domain.catalog.RuneCatalog
 import com.kinhearth.ui.sprites.SpriteSpec
 
 data class TribeGift(
@@ -92,6 +93,16 @@ object ItemDisplayResolver {
                 categoryLabel = reward.categoryLabel,
                 icon = reward.icon,
                 sprite = reward.sprite,
+            )
+        }
+
+        RuneCatalog.byId(itemKey)?.let { rune ->
+            return ItemDisplayInfo(
+                itemKey = itemKey,
+                displayName = rune.displayName,
+                categoryLabel = "${rune.element.displayName} Rune",
+                icon = rune.element.icon,
+                sprite = rune.sprite,
             )
         }
 

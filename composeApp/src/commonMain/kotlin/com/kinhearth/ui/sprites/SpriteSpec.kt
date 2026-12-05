@@ -195,3 +195,27 @@ object AdventureSprites {
     fun resourceNodeFor(biome: HexBiome): SpriteSpec =
         ResourceNodeCatalog.byBiome(biome)?.sprite ?: VillagePropSprites.Campfire
 }
+
+enum class AscendedCrownStyle {
+    TERRA_LAUREL,
+    FROST_DIADEM,
+    EMBER_HALO,
+    GALE_CREST,
+    ASTRAL_CIRCLET,
+}
+
+/**
+ * Distinct layered visual specification for an Ascended companion variant.
+ * Combines the species' Adult sprite strip with an animated elemental aura, crown crest,
+ * and luminous highlight tint without duplicating PNG strip assets.
+ */
+data class AscendedVisualSpec(
+    val variantKey: String,
+    val speciesKey: String,
+    val baseSprite: SpriteSpec,
+    val auraColorHex: Long,
+    val crownColorHex: Long,
+    val highlightColorHex: Long,
+    val crownStyle: AscendedCrownStyle,
+)
+

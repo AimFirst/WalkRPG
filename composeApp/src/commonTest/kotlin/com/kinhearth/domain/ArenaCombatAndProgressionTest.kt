@@ -80,7 +80,7 @@ class ArenaCombatAndProgressionTest {
             selectedLevel = 1,
             player = gearedHero,
             playerSkills = PlayerSkillsMap(
-                mapOf(SkillType.COMBAT to PlayerSkill(gearedHero.id, SkillType.COMBAT, level = 6, xp = 2_000L))
+                mapOf(SkillType.SLAYING to PlayerSkill(gearedHero.id, SkillType.SLAYING, level = 6, xp = 2_000L))
             ),
             playerLoadout = loadoutOf(EquipmentItem.SunfireBlade, EquipmentItem.StoneguardPlate),
             tribeBuildings = TribeBuildingsMap.defaultFor("tribe-1"),
@@ -101,7 +101,7 @@ class ArenaCombatAndProgressionTest {
             selectedLevel = 1,
             player = replayPlayer,
             playerSkills = PlayerSkillsMap(
-                mapOf(SkillType.COMBAT to PlayerSkill(gearedHero.id, SkillType.COMBAT, level = 6, xp = 2_000L))
+                mapOf(SkillType.SLAYING to PlayerSkill(gearedHero.id, SkillType.SLAYING, level = 6, xp = 2_000L))
             ),
             playerLoadout = loadoutOf(EquipmentItem.SunfireBlade, EquipmentItem.StoneguardPlate),
             tribeBuildings = TribeBuildingsMap.defaultFor("tribe-1"),
@@ -156,7 +156,7 @@ class ArenaCombatAndProgressionTest {
         // Skirmish 2: Hero restarts at full 100% HP while Warden starts at persisted lower HP
         val playerAfterChip = player.copy(arenaProgress = firstSkirmish.updatedArenaProgress)
         val finisherSkills = PlayerSkillsMap(
-            mapOf(SkillType.COMBAT to PlayerSkill(player.id, SkillType.COMBAT, level = 15, xp = 25_000L))
+            mapOf(SkillType.SLAYING to PlayerSkill(player.id, SkillType.SLAYING, level = 15, xp = 25_000L))
         )
         val finisherLoadout = loadoutOf(EquipmentItem.SunfireBlade, EquipmentItem.StoneguardPlate)
 
@@ -205,7 +205,7 @@ class ArenaCombatAndProgressionTest {
     fun combatResolverIsDeterministicAndAppliesElementalCounterMightAndSpiritStats() {
         val t3Warden = ArenaCatalog.apexWardens[2] // Tier 3 Frostbound Leviathan (FROST -> countered by FLAME)
         assertEquals(PetElement.FROST, t3Warden.element)
-        assertEquals(PetElement.FLAME, ElementalAffinityRules.counterFor(t3Warden.element))
+        assertEquals(PetElement.EMBER, ElementalAffinityRules.counterFor(t3Warden.element))
 
         val noRuneGambit = CombatGambit(prioritizeElementalAdvantage = false)
         val runeGambit = CombatGambit(prioritizeElementalAdvantage = true, preferredRuneElement = null)
@@ -272,8 +272,8 @@ class ArenaCombatAndProgressionTest {
             player = neutralPlayer.copy(combatGambit = runeGambit),
             playerSkills = PlayerSkillsMap(
                 mapOf(
-                    SkillType.COMBAT to PlayerSkill(neutralPlayer.id, SkillType.COMBAT, level = 12, xp = 12_000L),
-                    SkillType.BEAST_TAMING to PlayerSkill(neutralPlayer.id, SkillType.BEAST_TAMING, level = 12, xp = 12_000L),
+                    SkillType.SLAYING to PlayerSkill(neutralPlayer.id, SkillType.SLAYING, level = 12, xp = 12_000L),
+                    SkillType.BONDING to PlayerSkill(neutralPlayer.id, SkillType.BONDING, level = 12, xp = 12_000L),
                 )
             ),
             playerLoadout = loadoutOf(EquipmentItem.SunfireBlade, EquipmentItem.StoneguardPlate),
@@ -336,7 +336,7 @@ class ArenaCombatAndProgressionTest {
             maxStamina = 100,
             cozyBedLevel = 1,
             currentPersonalInventory = snapAfterWalk.personalInventory,
-            updatedCombatSkill = snapAfterWalk.playerSkills.skillOf(snapAfterWalk.player.id, SkillType.COMBAT),
+            updatedCombatSkill = snapAfterWalk.playerSkills.skillOf(snapAfterWalk.player.id, SkillType.SLAYING),
         )
         assertEquals(75, remainingStamina)
 

@@ -54,6 +54,7 @@ import com.aimfirststudios.walkrpg.ui.components.SmartBannerActionTarget
 import com.aimfirststudios.walkrpg.ui.screens.ArenaScreen
 import com.aimfirststudios.walkrpg.ui.screens.AuthScreen
 import com.aimfirststudios.walkrpg.ui.screens.CampHomeScreen
+import com.aimfirststudios.walkrpg.ui.screens.CodexScreen
 import com.aimfirststudios.walkrpg.ui.screens.ForgeCraftingScreen
 import com.aimfirststudios.walkrpg.ui.screens.HeroScreen
 import com.aimfirststudios.walkrpg.ui.screens.PersonalHomesteadScreen
@@ -421,6 +422,7 @@ private fun KinhearthRootContent(
                                     onClaimExpedition = viewModel::claimExpedition,
                                     onFastForwardSandboxExpedition = viewModel::fastForwardSandboxExpedition,
                                     onFusePets = viewModel::fuseTribePets,
+                                    onAscendPet = viewModel::ascendPet,
                                 )
                             }
 
@@ -458,10 +460,13 @@ private fun KinhearthRootContent(
                                                 tribeMembers = state.tribeMembers,
                                                 playerHomestead = state.playerHomestead,
                                                 unlockedAchievements = state.unlockedAchievements,
+                                                collectionBonuses = state.collectionBonuses,
                                                 skillLevelUpCounts = state.skillLevelUpCounts,
                                                 isBusy = state.isBusy,
                                                 onEquipItem = viewModel::equipGearItem,
                                                 onUnequipSlot = viewModel::unequipGearSlot,
+                                                onSocketRune = viewModel::socketRune,
+                                                onUnsocketRune = viewModel::unsocketRune,
                                                 onUpdateCombatGambit = viewModel::updateCombatGambit,
                                                 onUpdateHeroCustomization = viewModel::updateHeroCustomization,
                                                 onSendGift = viewModel::sendTribeGift,
@@ -479,6 +484,12 @@ private fun KinhearthRootContent(
                                                 isBusy = state.isBusy,
                                                 onStartCraft = viewModel::startCraft,
                                                 onClaimCraft = viewModel::claimCraft,
+                                            )
+                                        }
+
+                                        HeroSubTab.CODEX -> {
+                                            CodexScreen(
+                                                collectionLog = state.collectionLog,
                                             )
                                         }
                                     }

@@ -153,14 +153,14 @@ class StepResolverTest {
         assertEquals(result.xpGained, result.updatedPlayer.xp)
         assertTrue(result.resourceDrops.values.sum() >= 11L)
         assertTrue(result.resourceDrops.keys.all { it in ItemKey.personalResources })
-        assertTrue((result.skillXpGained[SkillType.WOODCUTTING] ?: 0L) > 0L)
+        assertTrue((result.skillXpGained[SkillType.FORAGING] ?: 0L) > 0L)
         assertEquals(0, result.combatEncounters)
         assertEquals(0, result.monstersDefeated)
-        assertEquals(0L, result.skillXpGained[SkillType.COMBAT] ?: 0L)
+        assertEquals(0L, result.skillXpGained[SkillType.SLAYING] ?: 0L)
     }
 
     @Test
-    fun mossyQuarryGrantsMiningXpAndMistfenGrantsHerbalismXp() {
+    fun mossyQuarryAndMistfenGrantForagingXpMatchingNodeYield() {
         val resolver = StepResolver(random = Random(7))
         val player = basePlayer()
 
@@ -172,7 +172,7 @@ class StepResolverTest {
         val stone = quarryResult.resourceDrops[ItemKey.RIVER_STONE] ?: 0L
         val wood = quarryResult.resourceDrops[ItemKey.OAK_WOOD] ?: 0L
         assertTrue(stone > wood, "Expected Mossy Quarry to yield more stone ($stone) than wood ($wood)")
-        assertTrue((quarryResult.skillXpGained[SkillType.MINING] ?: 0L) > (quarryResult.skillXpGained[SkillType.WOODCUTTING] ?: 0L))
+        assertTrue((quarryResult.skillXpGained[SkillType.FORAGING] ?: 0L) > 0L)
 
         val swampResult = resolver.resolve(
             stepDelta = 5_000L,
@@ -181,7 +181,7 @@ class StepResolverTest {
         )
         val berries = swampResult.resourceDrops[ItemKey.SUNBERRY] ?: 0L
         assertTrue(berries > (swampResult.resourceDrops[ItemKey.RIVER_STONE] ?: 0L))
-        assertTrue((swampResult.skillXpGained[SkillType.HERBALISM] ?: 0L) > (swampResult.skillXpGained[SkillType.MINING] ?: 0L))
+        assertTrue((swampResult.skillXpGained[SkillType.FORAGING] ?: 0L) > 0L)
     }
 
     @Test
@@ -200,7 +200,7 @@ class StepResolverTest {
         assertFalse(afterFirst.didHatch)
         assertEquals(PetStage.EGG, afterFirst.updatedPet.stage)
         assertEquals(100, afterFirst.updatedPet.hatchStepsRemaining)
-        assertEquals(20L, firstWalk.skillXpGained[SkillType.BEAST_TAMING])
+        assertEquals(20L, firstWalk.skillXpGained[SkillType.BONDING])
 
         val secondWalk = resolver.resolve(
             stepDelta = 500L,
@@ -250,9 +250,9 @@ class StepResolverTest {
         val player = basePlayer()
         val skills = PlayerSkillsMap(
             mapOf(
-                SkillType.WOODCUTTING to PlayerSkill(player.id, SkillType.WOODCUTTING, level = 5, xp = 1_000L),
-                SkillType.CRAFTING to PlayerSkill(player.id, SkillType.CRAFTING, level = 6, xp = 1_500L),
-                SkillType.BEAST_TAMING to PlayerSkill(player.id, SkillType.BEAST_TAMING, level = 4, xp = 600L),
+                SkillType.FORAGING to PlayerSkill(player.id, SkillType.FORAGING, level = 5, xp = 1_000L),
+                SkillType.FORGING to PlayerSkill(player.id, SkillType.FORGING, level = 6, xp = 1_500L),
+                SkillType.BONDING to PlayerSkill(player.id, SkillType.BONDING, level = 4, xp = 600L),
             )
         )
         val buildings = TribeBuildingsMap(
@@ -270,21 +270,21 @@ class StepResolverTest {
             loadout = loadoutWith(EquipmentItem.PackweaverCloak, EquipmentItem.BeastcallerBell),
             tribeBuildings = buildings,
         )
-        // Wood: 1.0 + 0.20 (Woodcutting Lv.5) + 0.20 (Packweaver) + 0.12 (Storehouse Lv.3) = 1.52
-        assertEquals(1.52, stats.woodYieldMultiplier, 0.0001)
-        // Watchtower Lv.4: +9% rare drop
-        assertEquals(0.09, stats.critRareDropChance, 0.0001)
-        // Pet Sanctuary Lv.3 (+20% hatch, +16% bond) + Beastcaller Bell (+25%) + Beast-Taming Lv.4 (+15%)
-        assertEquals(1.56, stats.petBondMultiplier, 0.0001)
-        assertEquals(1.60, stats.petHatchSpeedMultiplier, 0.0001)
+        // Wood: 1.0 + 0.19 (Foraging Lv.5 with T1 mastery) + 0.20 (Packweaver) + 0.12 (Storehouse Lv.3) = 1.51
+        assertEquals(1.51, stats.woodYieldMultiplier, 0.0001)
+        // Watchtower Lv.4 (+9%) + Foraging Lv.5 T1 mastery (+2%) = 11% rare drop
+        assertEquals(0.11, stats.critRareDropChance, 0.0001)
+        // Pet Sanctuary Lv.3 (+20% hatch, +16% bond) + Beastcaller Bell (+25%) + Bonding Lv.4 (+12% bond/hatch)
+        assertEquals(1.53, stats.petBondMultiplier, 0.0001)
+        assertEquals(1.57, stats.petHatchSpeedMultiplier, 0.0001)
 
-        // Blacksmith Lv.4 (-18%) + Crafting Lv.6 (-20%) = -38% -> 0.62 * 105s = 65s
+        // Blacksmith Lv.4 (-18%) + Forging Lv.6 (-19%) = -37% -> 0.63 * 105s = 66s
         val craftDuration = CraftingCalculator.effectiveDurationSeconds(
             recipe = CraftRecipe.CraftSunfireBlade,
             craftingSkillLevel = 6,
             stationBuildingLevel = 4,
         )
-        assertEquals(65L, craftDuration)
+        assertEquals(66L, craftDuration)
     }
 
     @Test

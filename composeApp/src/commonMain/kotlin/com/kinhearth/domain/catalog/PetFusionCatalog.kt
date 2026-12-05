@@ -19,86 +19,89 @@ sealed interface PetFusionValidation {
 }
 
 object PetFusionCatalog {
-    // 7 Rare Dual-Element Hybrids
+    // 20 Ordered Dual-Element Hybrids (Primary Element + Secondary Element)
     val rareRecipes: List<PetFusionRecipe> = listOf(
-        PetFusionRecipe(
-            parentA = PetSpeciesCatalog.EmberNewt,
-            parentB = PetSpeciesCatalog.PebbleTortoise,
-            elementA = PetElement.FLAME,
-            elementB = PetElement.STONE,
-            resultSpecies = PetSpeciesCatalog.MagmaDrake,
-        ),
-        PetFusionRecipe(
-            parentA = PetSpeciesCatalog.EmberNewt,
-            parentB = PetSpeciesCatalog.BramblePup,
-            elementA = PetElement.FLAME,
-            elementB = PetElement.MOSS,
-            resultSpecies = PetSpeciesCatalog.CinderStag,
-        ),
-        PetFusionRecipe(
-            parentA = PetSpeciesCatalog.EmberNewt,
-            parentB = PetSpeciesCatalog.RimeFox,
-            elementA = PetElement.FLAME,
-            elementB = PetElement.FROST,
-            resultSpecies = PetSpeciesCatalog.SteamOtter,
-        ),
-        PetFusionRecipe(
-            parentA = PetSpeciesCatalog.EmberNewt,
-            parentB = PetSpeciesCatalog.WispOwl,
-            elementA = PetElement.FLAME,
-            elementB = PetElement.ASTRAL,
-            resultSpecies = PetSpeciesCatalog.StarfirePhoenix,
-        ),
-        PetFusionRecipe(
-            parentA = PetSpeciesCatalog.RimeFox,
-            parentB = PetSpeciesCatalog.PebbleTortoise,
-            elementA = PetElement.FROST,
-            elementB = PetElement.STONE,
-            resultSpecies = PetSpeciesCatalog.GlacierBear,
-        ),
-        PetFusionRecipe(
-            parentA = PetSpeciesCatalog.BramblePup,
-            parentB = PetSpeciesCatalog.PebbleTortoise,
-            elementA = PetElement.MOSS,
-            elementB = PetElement.STONE,
-            resultSpecies = PetSpeciesCatalog.ElderwoodTreant,
-        ),
-        PetFusionRecipe(
-            parentA = PetSpeciesCatalog.BramblePup,
-            parentB = PetSpeciesCatalog.WispOwl,
-            elementA = PetElement.MOSS,
-            elementB = PetElement.ASTRAL,
-            resultSpecies = PetSpeciesCatalog.MoonlightMoth,
-        ),
+        // TERRA Primary
+        PetFusionRecipe(PetSpeciesCatalog.BramblePup, PetSpeciesCatalog.RimeFox, PetElement.TERRA, PetElement.FROST, PetSpeciesCatalog.GlacierBear),
+        PetFusionRecipe(PetSpeciesCatalog.BramblePup, PetSpeciesCatalog.EmberNewt, PetElement.TERRA, PetElement.EMBER, PetSpeciesCatalog.MagmaDrake),
+        PetFusionRecipe(PetSpeciesCatalog.BramblePup, PetSpeciesCatalog.ZephyrLynx, PetElement.TERRA, PetElement.GALE, PetSpeciesCatalog.ElderwoodTreant),
+        PetFusionRecipe(PetSpeciesCatalog.BramblePup, PetSpeciesCatalog.WispOwl, PetElement.TERRA, PetElement.ASTRAL, PetSpeciesCatalog.MoonlightMoth),
+        // FROST Primary
+        PetFusionRecipe(PetSpeciesCatalog.RimeFox, PetSpeciesCatalog.BramblePup, PetElement.FROST, PetElement.TERRA, PetSpeciesCatalog.PermafrostStag),
+        PetFusionRecipe(PetSpeciesCatalog.RimeFox, PetSpeciesCatalog.EmberNewt, PetElement.FROST, PetElement.EMBER, PetSpeciesCatalog.SteamOtter),
+        PetFusionRecipe(PetSpeciesCatalog.RimeFox, PetSpeciesCatalog.ZephyrLynx, PetElement.FROST, PetElement.GALE, PetSpeciesCatalog.BlizzardFalcon),
+        PetFusionRecipe(PetSpeciesCatalog.RimeFox, PetSpeciesCatalog.WispOwl, PetElement.FROST, PetElement.ASTRAL, PetSpeciesCatalog.AuroraFox),
+        // EMBER Primary
+        PetFusionRecipe(PetSpeciesCatalog.EmberNewt, PetSpeciesCatalog.BramblePup, PetElement.EMBER, PetElement.TERRA, PetSpeciesCatalog.CinderStag),
+        PetFusionRecipe(PetSpeciesCatalog.EmberNewt, PetSpeciesCatalog.RimeFox, PetElement.EMBER, PetElement.FROST, PetSpeciesCatalog.GeyserSalamander),
+        PetFusionRecipe(PetSpeciesCatalog.EmberNewt, PetSpeciesCatalog.ZephyrLynx, PetElement.EMBER, PetElement.GALE, PetSpeciesCatalog.AshwingGriffin),
+        PetFusionRecipe(PetSpeciesCatalog.EmberNewt, PetSpeciesCatalog.WispOwl, PetElement.EMBER, PetElement.ASTRAL, PetSpeciesCatalog.StarfirePhoenix),
+        // GALE Primary
+        PetFusionRecipe(PetSpeciesCatalog.ZephyrLynx, PetSpeciesCatalog.BramblePup, PetElement.GALE, PetElement.TERRA, PetSpeciesCatalog.DustdevilBadger),
+        PetFusionRecipe(PetSpeciesCatalog.ZephyrLynx, PetSpeciesCatalog.RimeFox, PetElement.GALE, PetElement.FROST, PetSpeciesCatalog.HailcrestOwl),
+        PetFusionRecipe(PetSpeciesCatalog.ZephyrLynx, PetSpeciesCatalog.EmberNewt, PetElement.GALE, PetElement.EMBER, PetSpeciesCatalog.SiroccoJackal),
+        PetFusionRecipe(PetSpeciesCatalog.ZephyrLynx, PetSpeciesCatalog.WispOwl, PetElement.GALE, PetElement.ASTRAL, PetSpeciesCatalog.NebulaSwallow),
+        // ASTRAL Primary
+        PetFusionRecipe(PetSpeciesCatalog.WispOwl, PetSpeciesCatalog.BramblePup, PetElement.ASTRAL, PetElement.TERRA, PetSpeciesCatalog.RunestoneTortoise),
+        PetFusionRecipe(PetSpeciesCatalog.WispOwl, PetSpeciesCatalog.RimeFox, PetElement.ASTRAL, PetElement.FROST, PetSpeciesCatalog.CometLynx),
+        PetFusionRecipe(PetSpeciesCatalog.WispOwl, PetSpeciesCatalog.EmberNewt, PetElement.ASTRAL, PetElement.EMBER, PetSpeciesCatalog.SolarisWyvern),
+        PetFusionRecipe(PetSpeciesCatalog.WispOwl, PetSpeciesCatalog.ZephyrLynx, PetElement.ASTRAL, PetElement.GALE, PetSpeciesCatalog.VoidstrideCrane),
     )
 
-    // 2 Mythic Crown Hybrids (specific Rare pairs)
+    // 5 Tri-Element Apex Mythics (specific Adult Dual-Element pairs)
     val mythicRecipes: List<PetFusionRecipe> = listOf(
         PetFusionRecipe(
+            parentA = PetSpeciesCatalog.MagmaDrake,
+            parentB = PetSpeciesCatalog.ElderwoodTreant,
+            elementA = PetElement.TERRA,
+            elementB = PetElement.EMBER,
+            resultSpecies = PetSpeciesCatalog.SovereignChimera,
+            requiresExactSpeciesPair = true,
+        ),
+        PetFusionRecipe(
             parentA = PetSpeciesCatalog.SteamOtter,
-            parentB = PetSpeciesCatalog.MoonlightMoth,
+            parentB = PetSpeciesCatalog.AuroraFox,
             elementA = PetElement.FROST,
             elementB = PetElement.ASTRAL,
             resultSpecies = PetSpeciesCatalog.PrismLeviathan,
             requiresExactSpeciesPair = true,
         ),
         PetFusionRecipe(
-            parentA = PetSpeciesCatalog.MagmaDrake,
-            parentB = PetSpeciesCatalog.ElderwoodTreant,
-            elementA = PetElement.FLAME,
-            elementB = PetElement.MOSS,
-            resultSpecies = PetSpeciesCatalog.SovereignChimera,
+            parentA = PetSpeciesCatalog.GlacierBear,
+            parentB = PetSpeciesCatalog.BlizzardFalcon,
+            elementA = PetElement.GALE,
+            elementB = PetElement.FROST,
+            resultSpecies = PetSpeciesCatalog.TempestColossus,
+            requiresExactSpeciesPair = true,
+        ),
+        PetFusionRecipe(
+            parentA = PetSpeciesCatalog.AshwingGriffin,
+            parentB = PetSpeciesCatalog.NebulaSwallow,
+            elementA = PetElement.ASTRAL,
+            elementB = PetElement.GALE,
+            resultSpecies = PetSpeciesCatalog.EclipseSeraph,
+            requiresExactSpeciesPair = true,
+        ),
+        PetFusionRecipe(
+            parentA = PetSpeciesCatalog.PermafrostStag,
+            parentB = PetSpeciesCatalog.MoonlightMoth,
+            elementA = PetElement.TERRA,
+            elementB = PetElement.ASTRAL,
+            resultSpecies = PetSpeciesCatalog.WorldrootDragon,
             requiresExactSpeciesPair = true,
         ),
     )
 
     val allRecipes: List<PetFusionRecipe> = rareRecipes + mythicRecipes
 
-    fun resolveRecipe(elementA: PetElement, elementB: PetElement): PetFusionRecipe? {
-        if (elementA == elementB) return null
+    /**
+     * Resolves an ordered Dual-Element fusion where [primaryElement] is slot 1 and
+     * [secondaryElement] is slot 2. Swapping element order produces a distinct species!
+     */
+    fun resolveRecipe(primaryElement: PetElement, secondaryElement: PetElement): PetFusionRecipe? {
+        if (primaryElement == secondaryElement) return null
         return rareRecipes.firstOrNull { recipe ->
-            (recipe.elementA == elementA && recipe.elementB == elementB) ||
-                (recipe.elementA == elementB && recipe.elementB == elementA)
+            recipe.elementA == primaryElement && recipe.elementB == secondaryElement
         }
     }
 
@@ -106,13 +109,16 @@ object PetFusionCatalog {
         val speciesA = petA.speciesInfo.speciesKey
         val speciesB = petB.speciesInfo.speciesKey
 
-        // 1. Check Mythic Crown exact-species pairs first
+        // 1. Check Tri-Element Apex Mythic exact-species pairs first (order-independent)
         mythicRecipes.firstOrNull { recipe ->
             (recipe.parentA.speciesKey == speciesA && recipe.parentB.speciesKey == speciesB) ||
                 (recipe.parentA.speciesKey == speciesB && recipe.parentB.speciesKey == speciesA)
         }?.let { return it }
 
-        // 2. Otherwise match any distinct element pair between the two parents against Rare recipes
+        // 2. Match ordered primary elements (Pet A = Primary, Pet B = Secondary)
+        resolveRecipe(petA.element, petB.element)?.let { return it }
+
+        // 3. Fallback when both parents share a primary element but carry distinct secondary/tertiary elements
         for (eA in petA.speciesInfo.elements) {
             for (eB in petB.speciesInfo.elements) {
                 if (eA != eB) {
@@ -146,7 +152,7 @@ object PetFusionCatalog {
         }
         val recipe = resolveRecipe(petA.pet, petB.pet)
             ?: return PetFusionValidation.Invalid(
-                "These elements don't form a known Kinhearth hybrid. Try pairing Flame, Moss, Stone, Frost, or Astral Adults — or fuse Steam Otter + Moonlight Moth / Magma Drake + Elderwood Treant!"
+                "Choose two Adults with distinct elements (or a Tri-Element Mythic pair from the Fusion Codex)."
             )
         return PetFusionValidation.Valid(recipe)
     }

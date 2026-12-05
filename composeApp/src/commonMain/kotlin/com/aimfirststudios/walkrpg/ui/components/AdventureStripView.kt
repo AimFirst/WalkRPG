@@ -762,6 +762,24 @@ private fun HexBiome.dioramaPalette(): BiomeDioramaPalette = when (this) {
         trail = Color(0xFF5C7587),
         particle = Color(0xFFD4F4FF),
     )
+    HexBiome.EMBER_CALDERA -> BiomeDioramaPalette(
+        skyTop = Color(0xFF2B110E),
+        skyBottom = Color(0xFF8C311C),
+        ridgeFar = Color(0xFF5A2116),
+        ridgeNear = Color(0xFF3E1811),
+        ground = Color(0xFF2E1410),
+        trail = Color(0xFF6A3529),
+        particle = Color(0xFFFF9E5E),
+    )
+    HexBiome.ASTRAL_SANCTUM -> BiomeDioramaPalette(
+        skyTop = Color(0xFF100B2C),
+        skyBottom = Color(0xFF3C256D),
+        ridgeFar = Color(0xFF2A194E),
+        ridgeNear = Color(0xFF1D1138),
+        ground = Color(0xFF1B1233),
+        trail = Color(0xFF4B377B),
+        particle = Color(0xFF8EFFD8),
+    )
 }
 
 private fun DrawScope.drawAdventureBackdrop(

@@ -51,10 +51,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aimfirststudios.walkrpg.domain.model.HeroBodyType
 import com.aimfirststudios.walkrpg.domain.model.HeroCustomizationPalette
+import com.aimfirststudios.walkrpg.domain.model.InventoryMap
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
+import com.kinhearth.domain.catalog.EquipmentCatalog
 import com.kinhearth.domain.catalog.EquipmentItem
 import com.kinhearth.domain.catalog.EquipmentSlot
 import com.kinhearth.domain.catalog.EquipmentStats
+import com.kinhearth.domain.catalog.RuneCatalog
 import com.kinhearth.domain.stats.StatBreakdown
 import com.kinhearth.ui.sprites.AdventureSprites
 import com.kinhearth.ui.sprites.SpriteStripAnimator
@@ -379,6 +382,10 @@ fun EquipmentSlotDrawer(
     onEquip: (String) -> Unit,
     onUnequip: () -> Unit,
     onDismiss: () -> Unit,
+    personalInventory: InventoryMap = InventoryMap(),
+    socketedRuneIds: List<String> = emptyList(),
+    onSocketRune: (Int, String) -> Unit = { _, _ -> },
+    onUnsocketRune: (Int) -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -417,6 +424,101 @@ fun EquipmentSlotDrawer(
                 style = MaterialTheme.typography.labelMedium,
                 color = KinhearthPalette.MutedSage,
             )
+
+            if (currentlyEquipped != null && currentlyEquipped.runeSocketCount > 0) {
+                Surface(
+                    color = KinhearthPalette.CardElevated,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Rune Sockets (${socketedRuneIds.size}/${currentlyEquipped.runeSocketCount})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = KinhearthPalette.HearthAmber,
+                        )
+                        val ownedRunes = RuneCatalog.all.filter { personalInventory.quantityOf(it.id) > 0L }
+                        for (socketIdx in 0 until currentlyEquipped.runeSocketCount) {
+                            val runeId = socketedRuneIds.getOrNull(socketIdx)
+                            val socketedRune = runeId?.let { RuneCatalog.byId(it) }
+                            if (socketedRune != null) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        SpriteStripAnimator(
+                                            spec = socketedRune.sprite,
+                                            modifier = Modifier.size(28.dp),
+                                            fallbackTint = Color(socketedRune.element.accentColorHex),
+                                        )
+                                        Column {
+                                            Text(
+                                                text = socketedRune.displayName,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = KinhearthPalette.Parchment,
+                                            )
+                                            Text(
+                                                text = EquipmentCatalog.statHighlights(socketedRune.stats).joinToString(" • "),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = KinhearthPalette.MossGreen,
+                                            )
+                                        }
+                                    }
+                                    TextButton(
+                                        onClick = { onUnsocketRune(socketIdx) },
+                                        enabled = !isBusy,
+                                    ) {
+                                        Text("Remove")
+                                    }
+                                }
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "Socket ${socketIdx + 1}: Empty",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = KinhearthPalette.MutedSage,
+                                    )
+                                    if (ownedRunes.isEmpty()) {
+                                        Text(
+                                            text = "Craft Elemental Runes in Forge & Alchemy to socket here.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = KinhearthPalette.MutedSage,
+                                        )
+                                    } else {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            ownedRunes.forEach { rune ->
+                                                val qty = personalInventory.quantityOf(rune.id)
+                                                OutlinedButton(
+                                                    onClick = { onSocketRune(socketIdx, rune.id) },
+                                                    enabled = !isBusy,
+                                                ) {
+                                                    Text("${rune.element.icon} ${rune.displayName} (x$qty)")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             if (ownedItems.isEmpty()) {
                 Surface(

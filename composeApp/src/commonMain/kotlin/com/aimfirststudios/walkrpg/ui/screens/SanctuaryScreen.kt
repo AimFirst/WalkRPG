@@ -53,6 +53,7 @@ import com.aimfirststudios.walkrpg.domain.model.ExpeditionDuration
 import com.aimfirststudios.walkrpg.domain.model.ExploredHex
 import com.aimfirststudios.walkrpg.domain.model.HexCoordinate
 import com.aimfirststudios.walkrpg.domain.model.InventoryMap
+import com.aimfirststudios.walkrpg.domain.model.ItemDisplayResolver
 import com.aimfirststudios.walkrpg.domain.model.ItemKey
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetCustodyRole
@@ -116,11 +117,13 @@ fun SanctuaryScreen(
     onClaimExpedition: (String) -> Unit,
     onFastForwardSandboxExpedition: (String) -> Unit,
     onFusePets: (String, String, String) -> Unit,
+    onAscendPet: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var activeTab by remember { mutableStateOf(SanctuarySubTab.SANCTUARY) }
     var renamingPet by remember { mutableStateOf<Pet?>(null) }
     var dispatchTargetPet by remember { mutableStateOf<Pet?>(null) }
+    var petForAscension by remember { mutableStateOf<Pet?>(null) }
     var showFusionSheet by remember { mutableStateOf(false) }
     var nowEpochMillis by remember { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }
 
@@ -146,9 +149,11 @@ fun SanctuaryScreen(
     val canAdoptEgg = sunberriesHave >= KinhearthViewModel.EGG_ADOPTION_SUNBERRY_COST
     val canAdoptWithShards = eggShardsHave >= CampForagingResolver.EGG_SHARD_ADOPTION_COST
     val discoveredCodexCount = remember(tribePets, fusionCodex) {
-        val fromCodex = fusionCodex.map { PetSpeciesCatalog.infoFor(it.resultSpecies).speciesKey }
-        val fromOwned = tribePets.filter { !it.pet.isEgg }.map { it.pet.speciesInfo.speciesKey }
-        (fromCodex + fromOwned).distinct().size
+        val logSnap = com.kinhearth.domain.catalog.CollectionLogCatalog.evaluate(
+            tribePets = tribePets,
+            fusionCodex = fusionCodex,
+        )
+        logSnap.discoveredStandardSpeciesKeys.size + logSnap.discoveredAscendedSpeciesKeys.size
     }
 
     Column(
@@ -162,7 +167,7 @@ fun SanctuaryScreen(
             SanctuarySubTab.entries.forEachIndexed { index, tab ->
                 val label = when (tab) {
                     SanctuarySubTab.SANCTUARY -> tab.label
-                    SanctuarySubTab.FUSION_CODEX -> "${tab.label} ($discoveredCodexCount/14)"
+                    SanctuarySubTab.FUSION_CODEX -> "${tab.label} ($discoveredCodexCount/${PetSpeciesCatalog.TOTAL_CODEX_ENTRIES})"
                 }
                 SegmentedButton(
                     selected = activeTab == tab,
@@ -668,22 +673,44 @@ fun SanctuaryScreen(
                                     }
                                 }
 
-                                // Passive Trait Slots (Slot 1: Lv.1, Slot 2: Lv.10, Slot 3: Lv.20 Signature)
+                                // Passive Trait Slots (Slot 1: Lv.1, Slot 2: Lv.10, Slot 3: Lv.20 Signature, Slot 4: Ascended)
                                 val unlockedTraits = pet.unlockedTraits
                                 val traitKeys = PetTraitCatalog.resolvedTraitKeys(pet)
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
+                                    if (pet.isAscended) {
+                                        Surface(
+                                            color = androidx.compose.ui.graphics.Color(0xFF473712),
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = androidx.compose.foundation.BorderStroke(
+                                                1.dp,
+                                                androidx.compose.ui.graphics.Color(0xFFFFD54F),
+                                            ),
+                                        ) {
+                                            Text(
+                                                text = "👑 Ascended (+50% ${pet.speciesInfo.primaryStat.label})",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = androidx.compose.ui.graphics.Color(0xFFFFD54F),
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            )
+                                        }
+                                    }
+
                                     val slot1Trait = traitKeys.getOrNull(0)?.let { PetTraitCatalog.byKey(it) }
                                     val slot2Trait = traitKeys.getOrNull(1)?.let { PetTraitCatalog.byKey(it) }
                                     val slot3Trait = pet.speciesInfo.signatureTrait
+                                    val slot4Trait = pet.speciesInfo.ascendedTrait
 
-                                    listOf(
-                                        Triple(slot1Trait, true, "Slot 1"),
-                                        Triple(slot2Trait, unlockedTraits.size >= 2, "Lv. 10"),
-                                        Triple(slot3Trait, unlockedTraits.size >= 3, "Lv. 20"),
-                                    ).forEach { (trait, unlocked, lockLabel) ->
+                                    buildList {
+                                        add(Triple(slot1Trait, true, "Slot 1"))
+                                        add(Triple(slot2Trait, unlockedTraits.size >= 2, "Lv. 10"))
+                                        add(Triple(slot3Trait, unlockedTraits.size >= 3, "Lv. 20"))
+                                        if (pet.stage == PetStage.ADULT) {
+                                            add(Triple(slot4Trait, pet.isAscended, "Ascend"))
+                                        }
+                                    }.forEach { (trait, unlocked, lockLabel) ->
                                         Surface(
                                             color = if (unlocked) KinhearthPalette.MossGreenDark else KinhearthPalette.CardPine,
                                             shape = RoundedCornerShape(8.dp),
@@ -731,6 +758,15 @@ fun SanctuaryScreen(
                                             modifier = Modifier.weight(1f),
                                         ) {
                                             Text(if (inSanctuary) "Set Partner" else "Busy")
+                                        }
+                                    }
+
+                                    if (PetProgression.canAscend(pet)) {
+                                        TactileActionButton(
+                                            onClick = { petForAscension = pet },
+                                            enabled = !isBusy,
+                                        ) {
+                                            Text("✨ Ascend")
                                         }
                                     }
 
@@ -973,6 +1009,64 @@ fun SanctuaryScreen(
                 Spacer(Modifier.height(14.dp))
             }
         }
+    }
+
+    petForAscension?.let { pet ->
+        val costs = PetProgression.ascensionCost(pet.speciesInfo)
+        val canAfford = personalInventory.canAffordItems(costs)
+        val costText = costs.entries.joinToString(" • ") { (id, qty) ->
+            "${qty}x ${ItemDisplayResolver.resolve(id).displayName} (have ${personalInventory.quantityOf(id)})"
+        }
+        AlertDialog(
+            onDismissRequest = { petForAscension = null },
+            title = {
+                Text(
+                    text = "👑 Ascend ${pet.name}?",
+                    color = KinhearthPalette.HearthAmber,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "${pet.speciesInfo.displayName} will awaken its Crown Ascended form:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = KinhearthPalette.Parchment,
+                    )
+                    Text(
+                        text = "• +50% Primary Stat (${pet.speciesInfo.primaryStat.label})",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = KinhearthPalette.MossGreen,
+                    )
+                    Text(
+                        text = "• Unlocks 4th Trait: ${pet.speciesInfo.ascendedTrait.displayName} — ${pet.speciesInfo.ascendedTrait.description}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = KinhearthPalette.HearthAmber,
+                    )
+                    Text(
+                        text = "Cost: $costText",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (canAfford) KinhearthPalette.Parchment else KinhearthPalette.ErrorCrimson,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onAscendPet(pet.id)
+                        petForAscension = null
+                    },
+                    enabled = !isBusy && canAfford,
+                ) {
+                    Text("Ascend")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { petForAscension = null }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 
     if (showFusionSheet) {

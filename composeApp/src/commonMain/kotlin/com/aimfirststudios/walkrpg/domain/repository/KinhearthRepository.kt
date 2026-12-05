@@ -169,6 +169,20 @@ interface KinhearthRepository {
         slot: EquipmentSlot,
     )
 
+    suspend fun setEquipmentRunes(
+        playerId: String,
+        slot: EquipmentSlot,
+        socketedRuneIds: List<String>,
+        consumedRuneKey: String? = null,
+        refundedRuneKey: String? = null,
+        updatedInventory: InventoryMap,
+    )
+
+    suspend fun savePlayerSkill(
+        playerId: String,
+        updatedSkill: PlayerSkill,
+    )
+
     suspend fun startCraftingJob(
         playerId: String,
         recipeKey: String,
@@ -268,6 +282,17 @@ interface KinhearthRepository {
         resultSpecies: String,
         resultRarity: PetRarity,
         inheritedTraits: List<String>,
+    ): Pet
+
+    suspend fun ascendTribePet(
+        playerId: String,
+        tribeId: String,
+        petId: String,
+        essenceKey: String,
+        essenceCost: Int,
+        shardCost: Int,
+        updatedPet: Pet,
+        updatedBondingSkill: PlayerSkill,
     ): Pet
 
     fun observeWorldBoss(tribeId: String): Flow<TribeWorldBoss>

@@ -16,6 +16,8 @@ import com.kinhearth.domain.catalog.AchievementCatalog
 import com.kinhearth.domain.catalog.AchievementTier
 import com.kinhearth.domain.catalog.BuildingCatalog
 import com.kinhearth.domain.catalog.BuildingType
+import com.kinhearth.domain.catalog.CollectionLogBonuses
+import com.kinhearth.domain.catalog.ElementalRuneItem
 import com.kinhearth.domain.catalog.EquipmentItem
 import com.kinhearth.domain.catalog.EquipmentSlot
 import com.kinhearth.domain.catalog.HomesteadCatalog
@@ -55,6 +57,7 @@ object HeroStatCalculator {
         activePartnerPet: Pet? = null,
         activeBiome: HexBiome? = null,
         exploredHexes: List<ExploredHex> = emptyList(),
+        collectionBonuses: CollectionLogBonuses = CollectionLogBonuses.NONE,
     ): HeroStatSummary {
         val achievementBonuses = AchievementCatalog.aggregateBonuses(unlockedAchievements)
         val homesteadPerks = HomesteadCatalog.computePerkBonuses(playerHomestead)
@@ -67,9 +70,11 @@ object HeroStatCalculator {
             achievementBonuses = achievementBonuses,
             homesteadPerks = homesteadPerks,
             tierMasteryBonuses = tierMasteryBonuses,
+            collectionBonuses = collectionBonuses,
         )
 
         val equippedItems = EquipmentSlot.entries.mapNotNull { slot -> loadout.itemIn(slot) }
+        val socketedRunes = loadout.allSocketedRunes().map { it.second }
         val activePet = activePartnerPet?.takeIf { !it.isEgg }
         val petMods = PetActiveModifiers.from(activePet, activeBiome)
         val groupedAchievements = groupAchievementsByBonusType(unlockedAchievements)
@@ -79,8 +84,10 @@ object HeroStatCalculator {
             might = buildMightBreakdown(
                 skills = skills,
                 equippedItems = equippedItems,
+                socketedRunes = socketedRunes,
                 combatAchievements = groupedAchievements[PermanentStatBonusType.COMBAT_ATTACK_PCT].orEmpty(),
                 tierMasteryBonuses = tierMasteryBonuses,
+                collectionBonuses = collectionBonuses,
                 activePet = activePet,
                 petMods = petMods,
             ),
@@ -88,10 +95,12 @@ object HeroStatCalculator {
                 player = player,
                 skills = skills,
                 equippedItems = equippedItems,
+                socketedRunes = socketedRunes,
                 tribeBuildings = tribeBuildings,
                 playerHomestead = playerHomestead,
                 rareEggAchievements = groupedAchievements[PermanentStatBonusType.RARE_EGG_CHANCE_PCT].orEmpty(),
                 scoutingAchievements = groupedAchievements[PermanentStatBonusType.SCOUTING_GAIN_PCT].orEmpty(),
+                collectionBonuses = collectionBonuses,
                 activePet = activePet,
                 petMods = petMods,
             ),
@@ -99,32 +108,40 @@ object HeroStatCalculator {
                 player = player,
                 skills = skills,
                 equippedItems = equippedItems,
+                socketedRunes = socketedRunes,
                 playerHomestead = playerHomestead,
+                collectionBonuses = collectionBonuses,
                 activePet = activePet,
                 petMods = petMods,
             ),
             petBondRate = buildPetBondRateBreakdown(
                 skills = skills,
                 equippedItems = equippedItems,
+                socketedRunes = socketedRunes,
                 tribeBuildings = tribeBuildings,
                 playerHomestead = playerHomestead,
                 bondAchievements = groupedAchievements[PermanentStatBonusType.PET_BOND_XP_PCT].orEmpty(),
                 tierMasteryBonuses = tierMasteryBonuses,
+                collectionBonuses = collectionBonuses,
                 activePet = activePet,
                 petMods = petMods,
             ),
             resourceYield = buildResourceYieldBreakdown(
                 skills = skills,
                 equippedItems = equippedItems,
+                socketedRunes = socketedRunes,
                 tribeBuildings = tribeBuildings,
                 yieldAchievements = groupedAchievements[PermanentStatBonusType.RESOURCE_YIELD_PCT].orEmpty(),
+                collectionBonuses = collectionBonuses,
                 activePet = activePet,
                 petMods = petMods,
                 activeBiome = activeBiome,
             ),
             stepStride = buildStepStrideBreakdown(
                 equippedItems = equippedItems,
+                socketedRunes = socketedRunes,
                 tierMasteryBonuses = tierMasteryBonuses,
+                collectionBonuses = collectionBonuses,
                 activePet = activePet,
                 petMods = petMods,
             ),
@@ -132,6 +149,7 @@ object HeroStatCalculator {
                 playerHomestead = playerHomestead,
                 tribeBuildings = tribeBuildings,
                 tierMasteryBonuses = tierMasteryBonuses,
+                collectionBonuses = collectionBonuses,
             ),
         )
     }
@@ -139,23 +157,37 @@ object HeroStatCalculator {
     private fun buildMightBreakdown(
         skills: PlayerSkillsMap,
         equippedItems: List<EquipmentItem>,
+        socketedRunes: List<ElementalRuneItem>,
         combatAchievements: List<GroupedAchievementBonus>,
         tierMasteryBonuses: TierMasteryGlobalBonuses,
+        collectionBonuses: CollectionLogBonuses,
         activePet: Pet?,
         petMods: PetActiveModifiers,
     ): StatBreakdown {
-        val combatLv = skills.levelOf(SkillType.COMBAT)
-        val combatBonus = SkillCatalog.combatAttackBonus(combatLv)
+        val slayingLv = skills.levelOf(SkillType.SLAYING)
+        val slayingBonus = SkillCatalog.slayingAttackBonus(slayingLv)
         val equipAttack = equippedItems.sumOf { it.stats.attack }
-        val rawAttack = BASE_MIGHT + combatBonus + equipAttack
+        val runeAttack = socketedRunes.sumOf { it.stats.attack }
+        val rawAttack = BASE_MIGHT + slayingBonus + equipAttack + runeAttack
 
         val modifiers = buildList {
-            if (combatBonus != 0) {
-                add(signedModifier("Combat Skill Lv. $combatLv", combatBonus))
+            if (slayingBonus != 0) {
+                add(signedModifier("Slaying Skill Lv. $slayingLv", slayingBonus))
+            }
+            val slayingMasteryTier = SkillCatalog.masteryTier(slayingLv)
+            val slayingMasteryPct = SkillCatalog.slayingMightMasteryBonusPct(slayingLv)
+            val slayingMasteryDelta = (rawAttack.toDouble() * slayingMasteryPct).roundToInt()
+            if (slayingMasteryDelta != 0) {
+                add(signedModifier("Slaying Mastery Tier $slayingMasteryTier (+${(slayingMasteryPct * 100.0).roundToInt()}%)", slayingMasteryDelta))
             }
             for (item in equippedItems) {
                 if (item.stats.attack != 0) {
                     add(signedModifier(item.displayName, item.stats.attack))
+                }
+            }
+            for (rune in socketedRunes) {
+                if (rune.stats.attack != 0) {
+                    add(signedModifier("${rune.displayName} (Socketed)", rune.stats.attack))
                 }
             }
             for (achievement in combatAchievements) {
@@ -165,7 +197,7 @@ object HeroStatCalculator {
                     add(signedModifier("${achievement.label} (+$pct%)", delta))
                 }
             }
-            var masteryDeltaSum = 0
+            var masteryDeltaSum = slayingMasteryDelta
             for ((tier, perk) in tierMasteryBonuses.activePerks) {
                 if (perk.type == MasteryGlobalPerkType.MIGHT_PCT) {
                     val delta = (rawAttack.toDouble() * perk.value).roundToInt()
@@ -175,9 +207,19 @@ object HeroStatCalculator {
                     }
                 }
             }
+            var collectionDeltaSum = 0
+            for ((category, milestone) in collectionBonuses.activeMilestones) {
+                if (milestone.bonuses.mightBonusPct > 0.0) {
+                    val delta = (rawAttack.toDouble() * milestone.bonuses.mightBonusPct).roundToInt()
+                    if (delta != 0) {
+                        collectionDeltaSum += delta
+                        add(signedModifier("Codex: ${category.displayName} (${milestone.requiredCount}/${category.totalTarget})", delta))
+                    }
+                }
+            }
             val attackAfterAch = rawAttack + combatAchievements.sumOf {
                 (rawAttack.toDouble() * it.totalBonusValue).roundToInt()
-            } + masteryDeltaSum
+            } + masteryDeltaSum + collectionDeltaSum
             if (activePet != null && petMods.attackFlatBonus != 0) {
                 add(
                     signedModifier(
@@ -201,7 +243,7 @@ object HeroStatCalculator {
             statKey = "might",
             label = "Might",
             icon = "⚔️",
-            shortDescription = "Combat strike power boosted by Combat skill, weapons, Hunter achievements, and Partner Might.",
+            shortDescription = "Combat strike power boosted by Slaying skill & Masteries, weapons, runes, Codex perks, and Partner Might.",
             baseValue = BASE_MIGHT,
             unitSuffix = "",
             lowerIsBetter = false,
@@ -213,26 +255,28 @@ object HeroStatCalculator {
         player: Player,
         skills: PlayerSkillsMap,
         equippedItems: List<EquipmentItem>,
+        socketedRunes: List<ElementalRuneItem>,
         tribeBuildings: TribeBuildingsMap,
         playerHomestead: PlayerHomestead?,
         rareEggAchievements: List<GroupedAchievementBonus>,
         scoutingAchievements: List<GroupedAchievementBonus>,
+        collectionBonuses: CollectionLogBonuses,
         activePet: Pet?,
         petMods: PetActiveModifiers,
     ): StatBreakdown {
-        val herbalismLv = skills.levelOf(SkillType.HERBALISM)
-        val woodcuttingLv = skills.levelOf(SkillType.WOODCUTTING)
-        val miningLv = skills.levelOf(SkillType.MINING)
+        val foragingLv = skills.levelOf(SkillType.FORAGING)
         val watchtowerLv = tribeBuildings.levelOf(BuildingType.WATCHTOWER)
         val deskLv = (playerHomestead?.explorersDeskLevel ?: 1).coerceIn(1, HomesteadCatalog.MAX_FURNITURE_LEVEL)
 
         val modifiers = buildList {
-            val herbDelta = (herbalismLv - 1).coerceAtLeast(0) * 2
-            if (herbDelta > 0) add(signedModifier("Herbalism Lv. $herbalismLv", herbDelta))
-            val woodDelta = (woodcuttingLv - 1).coerceAtLeast(0)
-            if (woodDelta > 0) add(signedModifier("Woodcutting Lv. $woodcuttingLv", woodDelta))
-            val mineDelta = (miningLv - 1).coerceAtLeast(0)
-            if (mineDelta > 0) add(signedModifier("Mining Lv. $miningLv", mineDelta))
+            val foragingDelta = (foragingLv - 1).coerceAtLeast(0) * 3
+            if (foragingDelta > 0) add(signedModifier("Foraging Lv. $foragingLv", foragingDelta))
+
+            val foragingMasteryTier = SkillCatalog.masteryTier(foragingLv)
+            val foragingMasteryScore = (SkillCatalog.foragingRareDropBonusPct(foragingLv) * 100.0).roundToInt()
+            if (foragingMasteryScore > 0) {
+                add(signedModifier("Foraging Mastery Tier $foragingMasteryTier (+$foragingMasteryScore% Rare)", foragingMasteryScore))
+            }
 
             for (item in equippedItems) {
                 val itemScore = (
@@ -240,6 +284,14 @@ object HeroStatCalculator {
                     ).roundToInt()
                 if (itemScore != 0) {
                     add(signedModifier(item.displayName, itemScore))
+                }
+            }
+            for (rune in socketedRunes) {
+                val runeScore = (
+                    (rune.stats.foragingYieldBonusPct + rune.stats.critRareDropChanceBonus) * 50.0
+                    ).roundToInt()
+                if (runeScore != 0) {
+                    add(signedModifier("${rune.displayName} (Socketed)", runeScore))
                 }
             }
 
@@ -255,6 +307,13 @@ object HeroStatCalculator {
                 val delta = (achievement.totalBonusValue * 100.0).roundToInt()
                 if (delta != 0) {
                     add(signedModifier(achievement.label, delta))
+                }
+            }
+            for ((category, milestone) in collectionBonuses.activeMilestones) {
+                val delta = milestone.bonuses.foragingFlatBonus +
+                    (milestone.bonuses.critRareDropBonusPct * 100.0).roundToInt()
+                if (delta != 0) {
+                    add(signedModifier("Codex: ${category.displayName} (${milestone.requiredCount}/${category.totalTarget})", delta))
                 }
             }
             if (activePet != null) {
@@ -295,19 +354,28 @@ object HeroStatCalculator {
         player: Player,
         skills: PlayerSkillsMap,
         equippedItems: List<EquipmentItem>,
+        socketedRunes: List<ElementalRuneItem>,
         playerHomestead: PlayerHomestead?,
+        collectionBonuses: CollectionLogBonuses,
         activePet: Pet?,
         petMods: PetActiveModifiers,
     ): StatBreakdown {
-        val beastTamingLv = skills.levelOf(SkillType.BEAST_TAMING)
+        val bondingLv = skills.levelOf(SkillType.BONDING)
+        val forgingLv = skills.levelOf(SkillType.FORGING)
         val shelfLv = (playerHomestead?.alchemistShelfLevel ?: 1).coerceIn(1, HomesteadCatalog.MAX_FURNITURE_LEVEL)
 
         val modifiers = buildList {
             val heroLevelDelta = (player.level - 1).coerceAtLeast(0) * 2
             if (heroLevelDelta > 0) add(signedModifier("Hero Level ${player.level}", heroLevelDelta))
 
-            val tamingDelta = (beastTamingLv - 1).coerceAtLeast(0) * 2
-            if (tamingDelta > 0) add(signedModifier("Beast-Taming Lv. $beastTamingLv", tamingDelta))
+            val bondingDelta = (bondingLv - 1).coerceAtLeast(0) * 2
+            if (bondingDelta > 0) add(signedModifier("Bonding Lv. $bondingLv", bondingDelta))
+
+            val forgingMasterySpirit = SkillCatalog.forgingSpiritMasteryBonus(forgingLv)
+            if (foragingNonZero(forgingMasterySpirit)) {
+                val tier = SkillCatalog.masteryTier(forgingLv)
+                add(signedModifier("Forging Mastery Tier $tier", forgingMasterySpirit))
+            }
 
             for (item in equippedItems) {
                 val spiritScore = item.stats.defense +
@@ -317,10 +385,23 @@ object HeroStatCalculator {
                     add(signedModifier(item.displayName, spiritScore))
                 }
             }
+            for (rune in socketedRunes) {
+                val spiritScore = rune.stats.defense +
+                    (rune.stats.maxHpBonus / 10) +
+                    (rune.stats.petXpBonusPct * 20.0).roundToInt()
+                if (spiritScore != 0) {
+                    add(signedModifier("${rune.displayName} (Socketed)", spiritScore))
+                }
+            }
 
             val shelfDelta = (shelfLv - 1).coerceAtLeast(0) * 4
             if (shelfDelta > 0) {
                 add(signedModifier("Alchemist's Shelf Lv. $shelfLv", shelfDelta))
+            }
+            for ((category, milestone) in collectionBonuses.activeMilestones) {
+                if (milestone.bonuses.spiritFlatBonus != 0) {
+                    add(signedModifier("Codex: ${category.displayName} (${milestone.requiredCount}/${category.totalTarget})", milestone.bonuses.spiritFlatBonus))
+                }
             }
             if (activePet != null) {
                 val petSpirit = activePet.currentStats.spirit
@@ -344,7 +425,7 @@ object HeroStatCalculator {
             statKey = "spirit",
             label = "Spirit",
             icon = "✨",
-            shortDescription = "Resilience, alchemy attunement, and companion harmony.",
+            shortDescription = "Resilience, alchemy attunement, Forging Mastery, and companion harmony.",
             baseValue = BASE_SPIRIT,
             unitSuffix = "",
             lowerIsBetter = false,
@@ -352,29 +433,39 @@ object HeroStatCalculator {
         )
     }
 
+    private fun foragingNonZero(v: Int): Boolean = v > 0
+
     private fun buildPetBondRateBreakdown(
         skills: PlayerSkillsMap,
         equippedItems: List<EquipmentItem>,
+        socketedRunes: List<ElementalRuneItem>,
         tribeBuildings: TribeBuildingsMap,
         playerHomestead: PlayerHomestead?,
         bondAchievements: List<GroupedAchievementBonus>,
         tierMasteryBonuses: TierMasteryGlobalBonuses,
+        collectionBonuses: CollectionLogBonuses,
         activePet: Pet?,
         petMods: PetActiveModifiers,
     ): StatBreakdown {
-        val beastTamingLv = skills.levelOf(SkillType.BEAST_TAMING)
+        val bondingLv = skills.levelOf(SkillType.BONDING)
         val sanctuaryLv = tribeBuildings.levelOf(BuildingType.PET_SANCTUARY)
         val cushionLv = (playerHomestead?.petCushionLevel ?: 1).coerceIn(1, HomesteadCatalog.MAX_FURNITURE_LEVEL)
 
         val modifiers = buildList {
-            val tamingPct = (SkillCatalog.beastTamingBondBonusPct(beastTamingLv) * 100.0).roundToInt()
-            if (tamingPct != 0) {
-                add(signedModifier("Beast-Taming Lv. $beastTamingLv", tamingPct, "%"))
+            val bondingPct = (SkillCatalog.bondingXpBonusPct(bondingLv) * 100.0).roundToInt()
+            if (bondingPct != 0) {
+                add(signedModifier("Bonding Lv. $bondingLv", bondingPct, "%"))
             }
             for (item in equippedItems) {
                 val equipPct = (item.stats.petXpBonusPct * 100.0).roundToInt()
                 if (equipPct != 0) {
                     add(signedModifier(item.displayName, equipPct, "%"))
+                }
+            }
+            for (rune in socketedRunes) {
+                val runePct = (rune.stats.petXpBonusPct * 100.0).roundToInt()
+                if (runePct != 0) {
+                    add(signedModifier("${rune.displayName} (Socketed)", runePct, "%"))
                 }
             }
             val sanctuaryPct = (BuildingCatalog.petSanctuaryBondXpPct(sanctuaryLv) * 100.0).roundToInt()
@@ -397,6 +488,12 @@ object HeroStatCalculator {
                     if (pct != 0) {
                         add(signedModifier("Tier ${tier.tierNumber} 3★ Mastery (${perk.label})", pct, "%"))
                     }
+                }
+            }
+            for ((category, milestone) in collectionBonuses.activeMilestones) {
+                val pct = (milestone.bonuses.petBondXpBonusPct * 100.0).roundToInt()
+                if (pct != 0) {
+                    add(signedModifier("Codex: ${category.displayName} (${milestone.requiredCount}/${category.totalTarget})", pct, "%"))
                 }
             }
             if (activePet != null) {
@@ -428,41 +525,43 @@ object HeroStatCalculator {
     private fun buildResourceYieldBreakdown(
         skills: PlayerSkillsMap,
         equippedItems: List<EquipmentItem>,
+        socketedRunes: List<ElementalRuneItem>,
         tribeBuildings: TribeBuildingsMap,
         yieldAchievements: List<GroupedAchievementBonus>,
+        collectionBonuses: CollectionLogBonuses,
         activePet: Pet?,
         petMods: PetActiveModifiers,
         activeBiome: HexBiome?,
     ): StatBreakdown {
-        val primarySkill = when (activeBiome) {
-            HexBiome.MOSSY_QUARRY, HexBiome.CRYSTAL_CAVERN -> SkillType.MINING
-            HexBiome.MISTY_BOG, HexBiome.FROSTPEAK_RIDGE -> SkillType.HERBALISM
-            HexBiome.CITADEL, HexBiome.WHISPERING_WOODS, null -> SkillType.WOODCUTTING
-        }
-        val primarySkillLv = skills.levelOf(primarySkill)
-        val skillPct = when (primarySkill) {
-            SkillType.WOODCUTTING -> SkillCatalog.woodcuttingYieldBonusPct(primarySkillLv)
-            SkillType.MINING -> SkillCatalog.miningYieldBonusPct(primarySkillLv)
-            SkillType.HERBALISM -> SkillCatalog.herbalismYieldBonusPct(primarySkillLv)
-            else -> 0.0
-        }
+        val foragingLv = skills.levelOf(SkillType.FORAGING)
+        val skillPct = SkillCatalog.foragingYieldBonusPct(foragingLv)
         val storehouseLv = tribeBuildings.levelOf(BuildingType.STOREHOUSE)
 
         val modifiers = buildList {
             val skillDelta = (skillPct * 100.0).roundToInt()
             if (skillDelta != 0) {
-                add(signedModifier("${primarySkill.displayName} Lv. $primarySkillLv", skillDelta, "%"))
+                add(signedModifier("Foraging Lv. $foragingLv", skillDelta, "%"))
             }
             for (item in equippedItems) {
-                val biomeEquipBonus = when (primarySkill) {
-                    SkillType.WOODCUTTING -> item.stats.woodcuttingYieldBonusPct
-                    SkillType.MINING -> item.stats.miningYieldBonusPct
-                    SkillType.HERBALISM -> item.stats.foragingYieldBonusPct
-                    else -> 0.0
+                val biomeEquipBonus = when (activeBiome) {
+                    HexBiome.MOSSY_QUARRY, HexBiome.CRYSTAL_CAVERN, HexBiome.EMBER_CALDERA -> item.stats.miningYieldBonusPct
+                    HexBiome.MISTY_BOG, HexBiome.FROSTPEAK_RIDGE, HexBiome.ASTRAL_SANCTUM -> item.stats.foragingYieldBonusPct
+                    HexBiome.CITADEL, HexBiome.WHISPERING_WOODS, null -> item.stats.woodcuttingYieldBonusPct
                 }
                 val itemDelta = ((item.stats.lootCapacityBonusPct + biomeEquipBonus) * 100.0).roundToInt()
                 if (itemDelta != 0) {
                     add(signedModifier(item.displayName, itemDelta, "%"))
+                }
+            }
+            for (rune in socketedRunes) {
+                val biomeRuneBonus = when (activeBiome) {
+                    HexBiome.MOSSY_QUARRY, HexBiome.CRYSTAL_CAVERN, HexBiome.EMBER_CALDERA -> rune.stats.miningYieldBonusPct
+                    HexBiome.MISTY_BOG, HexBiome.FROSTPEAK_RIDGE, HexBiome.ASTRAL_SANCTUM -> rune.stats.foragingYieldBonusPct
+                    HexBiome.CITADEL, HexBiome.WHISPERING_WOODS, null -> rune.stats.woodcuttingYieldBonusPct
+                }
+                val runeDelta = ((rune.stats.lootCapacityBonusPct + biomeRuneBonus) * 100.0).roundToInt()
+                if (runeDelta != 0) {
+                    add(signedModifier("${rune.displayName} (Socketed)", runeDelta, "%"))
                 }
             }
             val storehouseDelta = (BuildingCatalog.storehouseYieldBonusPct(storehouseLv) * 100.0).roundToInt()
@@ -473,6 +572,12 @@ object HeroStatCalculator {
                 val achDelta = (achievement.totalBonusValue * 100.0).roundToInt()
                 if (achDelta != 0) {
                     add(signedModifier(achievement.label, achDelta, "%"))
+                }
+            }
+            for ((category, milestone) in collectionBonuses.activeMilestones) {
+                val pct = (milestone.bonuses.resourceYieldBonusPct * 100.0).roundToInt()
+                if (pct != 0) {
+                    add(signedModifier("Codex: ${category.displayName} (${milestone.requiredCount}/${category.totalTarget})", pct, "%"))
                 }
             }
             if (activePet != null) {
@@ -491,11 +596,10 @@ object HeroStatCalculator {
                     add(signedModifier("${activePet.name} (Element Synergy)", elementPct, "%"))
                 }
                 for (trait in activePet.unlockedTraits) {
-                    val specificTraitBonus = when (primarySkill) {
-                        SkillType.WOODCUTTING -> trait.effects.woodYieldBonusPct
-                        SkillType.MINING -> trait.effects.stoneYieldBonusPct
-                        SkillType.HERBALISM -> trait.effects.berryYieldBonusPct
-                        else -> 0.0
+                    val specificTraitBonus = when (activeBiome) {
+                        HexBiome.MOSSY_QUARRY, HexBiome.CRYSTAL_CAVERN, HexBiome.EMBER_CALDERA -> trait.effects.stoneYieldBonusPct
+                        HexBiome.MISTY_BOG, HexBiome.FROSTPEAK_RIDGE, HexBiome.ASTRAL_SANCTUM -> trait.effects.berryYieldBonusPct
+                        HexBiome.CITADEL, HexBiome.WHISPERING_WOODS, null -> trait.effects.woodYieldBonusPct
                     }
                     val traitPct = ((trait.effects.resourceYieldBonusPct + specificTraitBonus) * 100.0).roundToInt()
                     if (traitPct != 0) {
@@ -510,7 +614,7 @@ object HeroStatCalculator {
             statKey = "resource_yield",
             label = "Resource Yield",
             icon = "🧺",
-            shortDescription = "Harvest multiplier in $biomeLabel from skills, gear, Storehouse, achievements, and Partner.",
+            shortDescription = "Harvest multiplier in $biomeLabel from Foraging skill, gear, runes, Storehouse, Codex, and Partner.",
             baseValue = BASE_PERCENT,
             unitSuffix = "%",
             lowerIsBetter = false,
@@ -520,7 +624,9 @@ object HeroStatCalculator {
 
     private fun buildStepStrideBreakdown(
         equippedItems: List<EquipmentItem>,
+        socketedRunes: List<ElementalRuneItem>,
         tierMasteryBonuses: TierMasteryGlobalBonuses,
+        collectionBonuses: CollectionLogBonuses,
         activePet: Pet?,
         petMods: PetActiveModifiers,
     ): StatBreakdown {
@@ -529,6 +635,18 @@ object HeroStatCalculator {
                 val reduction = item.stats.stepsPerActionReduction
                 if (reduction != 0) {
                     add(signedModifier(item.displayName, -reduction, " steps"))
+                }
+            }
+            for (rune in socketedRunes) {
+                val reduction = rune.stats.stepsPerActionReduction
+                if (reduction != 0) {
+                    add(signedModifier("${rune.displayName} (Socketed)", -reduction, " steps"))
+                }
+            }
+            for ((category, milestone) in collectionBonuses.activeMilestones) {
+                val reduction = milestone.bonuses.stepsPerActionReduction
+                if (reduction != 0) {
+                    add(signedModifier("Codex: ${category.displayName} (${milestone.requiredCount}/${category.totalTarget})", -reduction, " steps"))
                 }
             }
             if (activePet != null && petMods.spiritStepsReduction != 0) {
@@ -584,6 +702,7 @@ object HeroStatCalculator {
         playerHomestead: PlayerHomestead?,
         tribeBuildings: TribeBuildingsMap,
         tierMasteryBonuses: TierMasteryGlobalBonuses,
+        collectionBonuses: CollectionLogBonuses,
     ): StatBreakdown {
         val bedLv = (playerHomestead?.cozyBedLevel ?: 1).coerceIn(1, HomesteadCatalog.MAX_FURNITURE_LEVEL)
         val bedBonus = (bedLv - 1) * 25
@@ -607,6 +726,12 @@ object HeroStatCalculator {
                     if (flat > 0) {
                         add(signedModifier("Tier ${tier.tierNumber} 3★ Mastery (${perk.label})", flat))
                     }
+                }
+            }
+            for ((category, milestone) in collectionBonuses.activeMilestones) {
+                val flat = milestone.bonuses.maxStaminaFlatBonus
+                if (flat > 0) {
+                    add(signedModifier("Codex: ${category.displayName} (${milestone.requiredCount}/${category.totalTarget})", flat))
                 }
             }
         }

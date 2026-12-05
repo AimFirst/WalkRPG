@@ -52,7 +52,7 @@ class Milestone2ProgressionRebalanceTest {
 
     @Test
     fun progressionTierRegistryScalesCleanlyAndPropagates3StarMasteryPerks() {
-        assertEquals(3, ProgressionTierCatalog.all.size)
+        assertEquals(5, ProgressionTierCatalog.all.size)
         val t1 = ProgressionTierCatalog.forTier(1)
         val t2 = ProgressionTierCatalog.forTier(2)
         val t3 = ProgressionTierCatalog.forTier(3)
@@ -290,7 +290,7 @@ class Milestone2ProgressionRebalanceTest {
             2_000L,
         ).updatedPet
         val hatched3 = PetProgression.applyWalkSteps(
-            backend.adoptSanctuaryEgg(initSnap.player.id, tribe.id, PetSpeciesCatalog.PebbleTortoise.speciesKey, 0L),
+            backend.adoptSanctuaryEgg(initSnap.player.id, tribe.id, PetSpeciesCatalog.ZephyrLynx.speciesKey, 0L),
             2_000L,
         ).updatedPet
         backend.updateIncubatorPets(listOf(hatched1, hatched2, hatched3))

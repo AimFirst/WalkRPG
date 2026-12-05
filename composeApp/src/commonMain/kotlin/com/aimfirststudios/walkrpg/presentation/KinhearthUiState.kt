@@ -37,6 +37,9 @@ import com.aimfirststudios.walkrpg.ui.animation.MilestoneCelebrationEvent
 import com.kinhearth.domain.adventure.AdventureEncounter
 import com.kinhearth.domain.catalog.AchievementCatalog
 import com.kinhearth.domain.catalog.AchievementStatBonuses
+import com.kinhearth.domain.catalog.CollectionLogBonuses
+import com.kinhearth.domain.catalog.CollectionLogCatalog
+import com.kinhearth.domain.catalog.CollectionLogSnapshot
 import com.kinhearth.domain.catalog.HomesteadCatalog
 import com.kinhearth.domain.catalog.HomesteadPerkBonuses
 import com.kinhearth.domain.catalog.SkillType
@@ -60,6 +63,7 @@ enum class CampSubTab(val label: String) {
 enum class HeroSubTab(val label: String) {
     GEAR_SKILLS("Gear & Skills"),
     FORGE_ALCHEMY("Forge & Alchemy"),
+    CODEX("Codex"),
 }
 
 enum class ScreenStage {
@@ -204,12 +208,25 @@ data class KinhearthUiState(
     val tierMasteryBonuses: com.kinhearth.domain.catalog.TierMasteryGlobalBonuses
         get() = com.kinhearth.domain.catalog.ProgressionTierCatalog.aggregateMasteryPerks(exploredHexes)
 
+    val collectionLog: CollectionLogSnapshot
+        get() = CollectionLogCatalog.evaluate(
+            exploredHexes = exploredHexes,
+            personalInventory = personalInventory,
+            playerLoadout = playerLoadout,
+            tribePets = tribePets,
+            fusionCodex = fusionCodex,
+        )
+
+    val collectionBonuses: CollectionLogBonuses
+        get() = collectionLog.totalBonuses
+
     val bonusMaxStamina: Int
         get() = homesteadPerks.cabinStaminaCapBonus +
             com.kinhearth.domain.catalog.BuildingCatalog.centralCampfireStaminaBonus(
                 tribeBuildings.levelOf(com.kinhearth.domain.catalog.BuildingType.CENTRAL_CAMPFIRE)
             ) +
-            tierMasteryBonuses.maxStaminaFlatBonus
+            tierMasteryBonuses.maxStaminaFlatBonus +
+            collectionBonuses.maxStaminaFlatBonus
 
     val campForagingPets: List<com.aimfirststudios.walkrpg.domain.model.TribePetWithCustody>
         get() {
@@ -253,6 +270,7 @@ data class KinhearthUiState(
                 achievementBonuses = achievementBonuses,
                 homesteadPerks = homesteadPerks,
                 tierMasteryBonuses = tierMasteryBonuses,
+                collectionBonuses = collectionBonuses,
             )
             val petMods = PetActiveModifiers.from(activePartnerPet, activeAdventureHex?.biome)
             return kotlin.math.max(

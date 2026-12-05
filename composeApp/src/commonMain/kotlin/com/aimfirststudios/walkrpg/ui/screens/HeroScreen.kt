@@ -66,6 +66,7 @@ import com.aimfirststudios.walkrpg.ui.components.SendGiftBottomSheet
 import com.aimfirststudios.walkrpg.ui.components.StatBreakdownSheet
 import com.aimfirststudios.walkrpg.ui.components.parseHexColor
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
+import com.kinhearth.domain.catalog.CollectionLogBonuses
 import com.kinhearth.domain.catalog.EquipmentSlot
 import com.kinhearth.domain.catalog.SkillCatalog
 import com.kinhearth.domain.catalog.SkillType
@@ -85,10 +86,13 @@ fun HeroScreen(
     tribeMembers: List<TribeMemberProfile> = emptyList(),
     playerHomestead: PlayerHomestead? = null,
     unlockedAchievements: List<UnlockedAchievement> = emptyList(),
+    collectionBonuses: CollectionLogBonuses = CollectionLogBonuses.NONE,
     skillLevelUpCounts: Map<SkillType, Int> = emptyMap(),
     isBusy: Boolean,
     onEquipItem: (String) -> Unit,
     onUnequipSlot: (EquipmentSlot) -> Unit,
+    onSocketRune: (EquipmentSlot, Int, String) -> Unit = { _, _, _ -> },
+    onUnsocketRune: (EquipmentSlot, Int) -> Unit = { _, _ -> },
     onUpdateCombatGambit: (CombatGambit) -> Unit = {},
     onUpdateHeroCustomization: (HeroBodyType, String) -> Unit = { _, _ -> },
     onSendGift: (String, String, Long, String) -> Unit = { _, _, _, _ -> },
@@ -111,6 +115,7 @@ fun HeroScreen(
         activePartnerPet,
         activeAdventureHex,
         exploredHexes,
+        collectionBonuses,
     ) {
         HeroStatCalculator.compute(
             player = player,
@@ -122,6 +127,7 @@ fun HeroScreen(
             activePartnerPet = activePartnerPet,
             activeBiome = activeAdventureHex?.biome,
             exploredHexes = exploredHexes,
+            collectionBonuses = collectionBonuses,
         )
     }
 
@@ -223,6 +229,10 @@ fun HeroScreen(
                 selectedSlotForSwap = null
             },
             onDismiss = { selectedSlotForSwap = null },
+            personalInventory = personalInventory,
+            socketedRuneIds = playerLoadout.socketedRunesIn(swapSlot).map { it.id },
+            onSocketRune = { socketIdx, runeId -> onSocketRune(swapSlot, socketIdx, runeId) },
+            onUnsocketRune = { socketIdx -> onUnsocketRune(swapSlot, socketIdx) },
         )
     }
 
@@ -451,13 +461,16 @@ private fun CollapsibleSkillsCard(
                         val skill = playerSkills.skillOf(playerId, skillType)
                         val progress = SkillCatalog.progressSnapshot(skill.xp)
                         val perkReadout = SkillCatalog.passivePerkReadout(skillType, skill.level)
+                        val masteryTier = SkillCatalog.masteryTier(skill.level)
+                        val nextMilestone = SkillCatalog.nextMasteryMilestoneLabel(skillType, skill.level)
                         SkillProgressRow(
                             skillType = skillType,
                             level = skill.level,
+                            masteryTier = masteryTier,
                             xpIntoLevel = progress.xpIntoCurrentLevel,
                             xpForNextLevel = progress.xpNeededForNextLevel,
                             progressFraction = progress.progressFraction,
-                            perkReadout = perkReadout,
+                            perkReadout = "$perkReadout • $nextMilestone",
                             externalLevelUpCount = skillLevelUpCounts[skillType] ?: 0,
                         )
                     }
@@ -471,6 +484,7 @@ private fun CollapsibleSkillsCard(
 private fun SkillProgressRow(
     skillType: SkillType,
     level: Int,
+    masteryTier: Int,
     xpIntoLevel: Long,
     xpForNextLevel: Long,
     progressFraction: Float,
@@ -505,7 +519,7 @@ private fun SkillProgressRow(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "${skillType.icon} ${skillType.displayName}",
+                        text = "${skillType.icon} ${skillType.displayName} • Mastery T$masteryTier",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                     )
@@ -534,6 +548,7 @@ private fun SkillProgressRow(
                         text = perkReadout,
                         style = MaterialTheme.typography.labelSmall,
                         color = KinhearthPalette.MossGreen,
+                        modifier = Modifier.weight(1f),
                     )
                     AnimatedLongCounterText(
                         targetValue = xpIntoLevel,

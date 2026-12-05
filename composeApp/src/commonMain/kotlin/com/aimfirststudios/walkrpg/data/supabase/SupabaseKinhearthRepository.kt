@@ -3,6 +3,7 @@ package com.aimfirststudios.walkrpg.data.supabase
 import com.aimfirststudios.walkrpg.data.dto.AchievementUnlockedDto
 import com.aimfirststudios.walkrpg.data.dto.AchievementUnlockedInsertDto
 import com.aimfirststudios.walkrpg.data.dto.AddHexMasteryStepsParamsDto
+import com.aimfirststudios.walkrpg.data.dto.AscendTribePetParamsDto
 import com.aimfirststudios.walkrpg.data.dto.CampForagingPetParamsDto
 import com.aimfirststudios.walkrpg.data.dto.ClaimBossRewardParamsDto
 import com.aimfirststudios.walkrpg.data.dto.ClaimTribeDailyQuestParamsDto
@@ -53,6 +54,7 @@ import com.aimfirststudios.walkrpg.data.dto.PlayerStepSyncUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.PlayerXpUpdateDto
 import com.aimfirststudios.walkrpg.data.dto.SendTribeGiftParamsDto
 import com.aimfirststudios.walkrpg.data.dto.SetActivePartnerPetParamsDto
+import com.aimfirststudios.walkrpg.data.dto.SetEquipmentRunesParamsDto
 import com.aimfirststudios.walkrpg.data.dto.SpendCampfireStaminaParamsDto
 import com.aimfirststudios.walkrpg.data.dto.TribeActivityLogDto
 import com.aimfirststudios.walkrpg.data.dto.TribeActivityLogInsertDto
@@ -1030,6 +1032,7 @@ class SupabaseKinhearthRepository(
                         traits = updatedPet.traits,
                         bondXp = updatedPet.bondXp,
                         hatchStepsRemaining = updatedPet.hatchStepsRemaining,
+                        isAscended = updatedPet.isAscended,
                     )
                 ) {
                     filter {
@@ -1112,7 +1115,7 @@ class SupabaseKinhearthRepository(
             .upsert(
                 PlayerSkillDto(
                     playerId = player.id,
-                    skillKey = SkillType.COMBAT.dbKey,
+                    skillKey = SkillType.SLAYING.dbKey,
                     level = updatedCombatSkill.level,
                     xp = updatedCombatSkill.xp,
                 )
@@ -1192,6 +1195,7 @@ class SupabaseKinhearthRepository(
                     traits = updatedPet.traits,
                     bondXp = updatedPet.bondXp,
                     hatchStepsRemaining = updatedPet.hatchStepsRemaining,
+                    isAscended = updatedPet.isAscended,
                 )
             ) {
                 filter {
@@ -1240,6 +1244,42 @@ class SupabaseKinhearthRepository(
                     eq("player_id", playerId)
                     eq("slot", slot.dbKey)
                 }
+            }
+    }
+
+    override suspend fun setEquipmentRunes(
+        playerId: String,
+        slot: EquipmentSlot,
+        socketedRuneIds: List<String>,
+        consumedRuneKey: String?,
+        refundedRuneKey: String?,
+        updatedInventory: InventoryMap,
+    ) {
+        supabase.postgrest.rpc(
+            function = "set_equipment_runes",
+            parameters = SetEquipmentRunesParamsDto(
+                slot = slot.dbKey,
+                socketedRunes = socketedRuneIds,
+                consumedRuneKey = consumedRuneKey,
+                refundedRuneKey = refundedRuneKey,
+            ),
+        )
+    }
+
+    override suspend fun savePlayerSkill(
+        playerId: String,
+        updatedSkill: PlayerSkill,
+    ) {
+        supabase.from("player_skills")
+            .upsert(
+                PlayerSkillDto(
+                    playerId = playerId,
+                    skillKey = updatedSkill.skillType.dbKey,
+                    level = updatedSkill.level,
+                    xp = updatedSkill.xp,
+                )
+            ) {
+                onConflict = "player_id,skill_key"
             }
     }
 
@@ -1485,6 +1525,7 @@ class SupabaseKinhearthRepository(
                         traits = pet.traits,
                         bondXp = pet.bondXp,
                         hatchStepsRemaining = pet.hatchStepsRemaining,
+                        isAscended = pet.isAscended,
                     )
                 ) {
                     filter {
@@ -1597,6 +1638,7 @@ class SupabaseKinhearthRepository(
                     traits = updatedPet.traits,
                     bondXp = updatedPet.bondXp,
                     hatchStepsRemaining = updatedPet.hatchStepsRemaining,
+                    isAscended = updatedPet.isAscended,
                 )
             ) {
                 filter {
@@ -1823,6 +1865,31 @@ class SupabaseKinhearthRepository(
                 essenceCost = essenceEntry?.value ?: 0L,
             ),
         ).decodeAs<PetDto>().toDomain()
+    }
+
+    override suspend fun ascendTribePet(
+        playerId: String,
+        tribeId: String,
+        petId: String,
+        essenceKey: String,
+        essenceCost: Int,
+        shardCost: Int,
+        updatedPet: Pet,
+        updatedBondingSkill: PlayerSkill,
+    ): Pet {
+        val ascended = supabase.postgrest.rpc(
+            function = "ascend_tribe_pet",
+            parameters = AscendTribePetParamsDto(
+                tribeId = tribeId,
+                petId = petId,
+                essenceKey = essenceKey,
+                essenceCost = essenceCost,
+                shardCost = shardCost,
+                newTraits = updatedPet.traits,
+            ),
+        ).decodeAs<PetDto>().toDomain()
+        savePlayerSkill(playerId, updatedBondingSkill)
+        return ascended
     }
 
     override fun observeWorldBoss(tribeId: String): Flow<TribeWorldBoss> = callbackFlow {

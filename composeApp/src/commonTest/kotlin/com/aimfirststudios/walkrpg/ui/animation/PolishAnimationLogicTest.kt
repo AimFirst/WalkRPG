@@ -19,10 +19,10 @@ class PolishAnimationLogicTest {
 
     @Test
     fun petElementMapsToExpectedElementalBurstPalettes() {
-        assertEquals(ElementalBurstPalette.GOLD_EMBER, PetElement.FLAME.toBurstPalette())
-        assertEquals(ElementalBurstPalette.GOLD_EMBER, PetElement.STONE.toBurstPalette())
+        assertEquals(ElementalBurstPalette.GOLD_EMBER, PetElement.EMBER.toBurstPalette())
+        assertEquals(ElementalBurstPalette.EMERALD_LEAF, PetElement.TERRA.toBurstPalette())
         assertEquals(ElementalBurstPalette.FROST_CYAN, PetElement.FROST.toBurstPalette())
-        assertEquals(ElementalBurstPalette.EMERALD_LEAF, PetElement.MOSS.toBurstPalette())
+        assertEquals(ElementalBurstPalette.GALE_TEAL, PetElement.GALE.toBurstPalette())
         assertEquals(ElementalBurstPalette.STARLIGHT_PURPLE, PetElement.ASTRAL.toBurstPalette())
 
         PetElement.entries.forEach { element ->

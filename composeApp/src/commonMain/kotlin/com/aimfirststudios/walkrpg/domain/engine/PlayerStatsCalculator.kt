@@ -9,6 +9,7 @@ import com.aimfirststudios.walkrpg.domain.model.TribeBuildingsMap
 import com.kinhearth.domain.catalog.AchievementStatBonuses
 import com.kinhearth.domain.catalog.BuildingCatalog
 import com.kinhearth.domain.catalog.BuildingType
+import com.kinhearth.domain.catalog.CollectionLogBonuses
 import com.kinhearth.domain.catalog.CraftingStation
 import com.kinhearth.domain.catalog.HomesteadPerkBonuses
 import com.kinhearth.domain.catalog.SkillCatalog
@@ -79,15 +80,14 @@ object PlayerStatsCalculator {
         achievementBonuses: AchievementStatBonuses = AchievementStatBonuses.NONE,
         homesteadPerks: HomesteadPerkBonuses = HomesteadPerkBonuses.NONE,
         tierMasteryBonuses: TierMasteryGlobalBonuses = TierMasteryGlobalBonuses.NONE,
+        collectionBonuses: CollectionLogBonuses = CollectionLogBonuses.NONE,
     ): EffectivePlayerStats {
         val equip = loadout.aggregatedStats()
 
-        val woodcuttingLv = skills.levelOf(SkillType.WOODCUTTING)
-        val miningLv = skills.levelOf(SkillType.MINING)
-        val herbalismLv = skills.levelOf(SkillType.HERBALISM)
-        val combatLv = skills.levelOf(SkillType.COMBAT)
-        val beastTamingLv = skills.levelOf(SkillType.BEAST_TAMING)
-        val craftingLv = skills.levelOf(SkillType.CRAFTING)
+        val foragingLv = skills.levelOf(SkillType.FORAGING)
+        val slayingLv = skills.levelOf(SkillType.SLAYING)
+        val forgingLv = skills.levelOf(SkillType.FORGING)
+        val bondingLv = skills.levelOf(SkillType.BONDING)
 
         val blacksmithLv = tribeBuildings.levelOf(BuildingType.BLACKSMITH)
         val alchemyLv = tribeBuildings.levelOf(BuildingType.ALCHEMY_LAB)
@@ -98,7 +98,7 @@ object PlayerStatsCalculator {
 
         val rawStepsPerAction = max(
             MIN_STEPS_PER_ACTION,
-            BASE_STEPS_PER_ACTION - equip.stepsPerActionReduction,
+            BASE_STEPS_PER_ACTION - equip.stepsPerActionReduction - collectionBonuses.stepsPerActionReduction,
         )
         val stepsPerAction = if (tierMasteryBonuses.strideReductionPct > 0.0) {
             max(
@@ -109,57 +109,74 @@ object PlayerStatsCalculator {
             rawStepsPerAction
         }
 
-        val rawAttack = BASE_ATTACK + SkillCatalog.combatAttackBonus(combatLv) + equip.attack
+        val rawAttack = BASE_ATTACK + SkillCatalog.slayingAttackBonus(slayingLv) + equip.attack
         val baseAttack = (
-            rawAttack.toDouble() *
-                (1.0 + achievementBonuses.combatAttackBonusPct + tierMasteryBonuses.mightBonusPct)
+            rawAttack.toDouble() * (
+                1.0 +
+                    achievementBonuses.combatAttackBonusPct +
+                    tierMasteryBonuses.mightBonusPct +
+                    SkillCatalog.slayingMightMasteryBonusPct(slayingLv) +
+                    collectionBonuses.mightBonusPct
+                )
             ).roundToInt()
-        val baseDefense = BASE_DEFENSE + SkillCatalog.combatDefenseBonus(combatLv) + equip.defense
+        val baseDefense = BASE_DEFENSE + SkillCatalog.slayingDefenseBonus(slayingLv) + equip.defense
         val effectiveMonsterDef = (baseDefense * (1.0 + equip.monsterZoneDefenseBonusPct)).roundToInt()
-        val maxHp = BASE_MAX_HP + (player.level - 1).coerceAtLeast(0) * 10 + equip.maxHpBonus
+        val maxHp = BASE_MAX_HP +
+            (player.level - 1).coerceAtLeast(0) * 10 +
+            equip.maxHpBonus +
+            SkillCatalog.slayingMaxHpMasteryBonus(slayingLv)
 
         val critRareDropChance = (
             equip.critRareDropChanceBonus +
-                BuildingCatalog.watchtowerRareDropBonusPct(watchtowerLv)
+                BuildingCatalog.watchtowerRareDropBonusPct(watchtowerLv) +
+                SkillCatalog.foragingRareDropBonusPct(foragingLv) +
+                collectionBonuses.critRareDropBonusPct
             ).coerceIn(0.0, 0.75)
 
         val storehouseBonus = BuildingCatalog.storehouseYieldBonusPct(storehouseLv)
         val achievementYieldBonus = achievementBonuses.resourceYieldBonusPct
+        val foragingSkillYield = SkillCatalog.foragingYieldBonusPct(foragingLv)
+        val collectionYield = collectionBonuses.resourceYieldBonusPct
+
         val woodYieldMultiplier = 1.0 +
-            SkillCatalog.woodcuttingYieldBonusPct(woodcuttingLv) +
+            foragingSkillYield +
             equip.woodcuttingYieldBonusPct +
             equip.lootCapacityBonusPct +
             storehouseBonus +
-            achievementYieldBonus
+            achievementYieldBonus +
+            collectionYield
 
         val stoneYieldMultiplier = 1.0 +
-            SkillCatalog.miningYieldBonusPct(miningLv) +
+            foragingSkillYield +
             equip.miningYieldBonusPct +
             equip.lootCapacityBonusPct +
             storehouseBonus +
-            achievementYieldBonus
+            achievementYieldBonus +
+            collectionYield
 
         val berryYieldMultiplier = 1.0 +
-            SkillCatalog.herbalismYieldBonusPct(herbalismLv) +
+            foragingSkillYield +
             equip.foragingYieldBonusPct +
             equip.lootCapacityBonusPct +
             storehouseBonus +
-            achievementYieldBonus
+            achievementYieldBonus +
+            collectionYield
 
         val petBondMultiplier = 1.0 +
-            SkillCatalog.beastTamingBondBonusPct(beastTamingLv) +
+            SkillCatalog.bondingXpBonusPct(bondingLv) +
             equip.petXpBonusPct +
             BuildingCatalog.petSanctuaryBondXpPct(sanctuaryLv) +
             homesteadPerks.petBondRateBonusPct +
             achievementBonuses.petBondXpBonusPct +
-            tierMasteryBonuses.petBondXpBonusPct
+            tierMasteryBonuses.petBondXpBonusPct +
+            collectionBonuses.petBondXpBonusPct
 
         val petHatchSpeedMultiplier = 1.0 +
-            SkillCatalog.beastTamingHatchSpeedPct(beastTamingLv) +
+            SkillCatalog.bondingHatchSpeedPct(bondingLv) +
             equip.petXpBonusPct +
             BuildingCatalog.petSanctuaryHatchSpeedPct(sanctuaryLv)
 
-        val craftingSkillRed = SkillCatalog.craftingSpeedReductionPct(craftingLv)
+        val craftingSkillRed = SkillCatalog.forgingSpeedReductionPct(forgingLv)
         val achievementCraftRed = achievementBonuses.craftDurationReductionPct
         val blacksmithSpeedRed = (
             craftingSkillRed +
@@ -199,7 +216,8 @@ object PlayerStatsCalculator {
             maxCampfireStamina = EffectivePlayerStats.BASE_CAMPFIRE_STAMINA +
                 homesteadPerks.maxCampfireStaminaBonus +
                 BuildingCatalog.centralCampfireStaminaBonus(campfireLv) +
-                tierMasteryBonuses.maxStaminaFlatBonus,
+                tierMasteryBonuses.maxStaminaFlatBonus +
+                collectionBonuses.maxStaminaFlatBonus,
             campfireRestRegenBonusPct = homesteadPerks.campfireRestRegenBonusPct,
         )
     }

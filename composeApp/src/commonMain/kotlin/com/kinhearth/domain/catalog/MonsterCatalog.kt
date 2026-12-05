@@ -25,7 +25,7 @@ object MonsterCatalog {
         monsterKey = "thorn_slime",
         displayName = "Thorn Slime",
         biome = HexBiome.WHISPERING_WOODS,
-        element = PetElement.MOSS,
+        element = PetElement.TERRA,
         basePower = 12,
         description = "Bouncy briar-spined ooze lurking along sunlit forest trails.",
     )
@@ -34,7 +34,7 @@ object MonsterCatalog {
         monsterKey = "timber_wolf",
         displayName = "Timber Wolf",
         biome = HexBiome.WHISPERING_WOODS,
-        element = PetElement.MOSS,
+        element = PetElement.TERRA,
         basePower = 14,
         description = "Swift woodland pack-hunter prowling sunlit oak clearings.",
     )
@@ -43,7 +43,7 @@ object MonsterCatalog {
         monsterKey = "bramble_sprite",
         displayName = "Bramble Sprite",
         biome = HexBiome.WHISPERING_WOODS,
-        element = PetElement.MOSS,
+        element = PetElement.TERRA,
         basePower = 12,
         description = "Thorny forest spirit guarding dense Sunberry thickets.",
     )
@@ -52,7 +52,7 @@ object MonsterCatalog {
         monsterKey = "stone_golem",
         displayName = "Stone Golem",
         biome = HexBiome.MOSSY_QUARRY,
-        element = PetElement.STONE,
+        element = PetElement.TERRA,
         basePower = 18,
         description = "Rune-bound granite guardian stomping along mossy quarry terraces.",
     )
@@ -61,7 +61,7 @@ object MonsterCatalog {
         monsterKey = "pebble_golem",
         displayName = "Pebble Golem",
         biome = HexBiome.MOSSY_QUARRY,
-        element = PetElement.STONE,
+        element = PetElement.TERRA,
         basePower = 18,
         description = "Animated river-stone construct lumbering across quarry ledges.",
     )
@@ -70,18 +70,18 @@ object MonsterCatalog {
         monsterKey = "bog_wisp",
         displayName = "Bog Wisp",
         biome = HexBiome.MISTY_BOG,
-        element = PetElement.FLAME,
+        element = PetElement.GALE,
         basePower = 21,
-        description = "Lantern-hearted marsh phantom drifting above steaming reed beds.",
+        description = "Gale-borne marsh phantom drifting above steaming reed beds.",
     )
 
     val BogfangHound = MonsterDefinition(
         monsterKey = "bogfang_hound",
         displayName = "Bogfang Hound",
         biome = HexBiome.MISTY_BOG,
-        element = PetElement.FLAME,
+        element = PetElement.GALE,
         basePower = 22,
-        description = "Mist-prowling marsh stalker weak to hearth-flame companions.",
+        description = "Mist-prowling marsh stalker weak to frost companions.",
     )
 
     val PrismGolem = MonsterDefinition(
@@ -102,6 +102,24 @@ object MonsterCatalog {
         description = "Glacial ridge predator clad in jagged rime-ice.",
     )
 
+    val MagmaHound = MonsterDefinition(
+        monsterKey = "magma_hound",
+        displayName = "Caldera Hellhound",
+        biome = HexBiome.EMBER_CALDERA,
+        element = PetElement.EMBER,
+        basePower = 38,
+        description = "Volcanic cinder-beast prowling molten basalt vents in the Ember Caldera.",
+    )
+
+    val AstralWraith = MonsterDefinition(
+        monsterKey = "astral_wraith",
+        displayName = "Astral Wraith",
+        biome = HexBiome.ASTRAL_SANCTUM,
+        element = PetElement.ASTRAL,
+        basePower = 45,
+        description = "Star-woven phantom patrolling the high shrines of the Astral Sanctum.",
+    )
+
     val all: List<MonsterDefinition> = listOf(
         ThornSlime,
         TimberWolf,
@@ -112,6 +130,8 @@ object MonsterCatalog {
         BogfangHound,
         PrismGolem,
         FrostfangStalker,
+        MagmaHound,
+        AstralWraith,
     )
 
     fun byBiome(biome: HexBiome): List<MonsterDefinition> =

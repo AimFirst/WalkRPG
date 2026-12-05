@@ -111,14 +111,19 @@ data class ApexWardenDefinition(
         val renownQty = (tier.toLong() * 4L) + (safeLv * 2L)
         val matScale = tier.toLong() + (safeLv - 1L)
         val trophy = ArenaRewardCatalog.trophyForTier(tier)
-        return linkedMapOf(
+        val essence = ProgressionMaterialCatalog.essenceForTier(tier)
+        return linkedMapOf<String, Long>(
             ArenaRewardItem.StarlightShard.id to shardQty,
             trophy.id to 2L + (safeLv / 2L),
             ArenaRewardItem.HunterRenown.id to renownQty,
             ItemKey.OAK_WOOD.dbKey to 12L * matScale,
             ItemKey.RIVER_STONE.dbKey to 12L * matScale,
             ItemKey.SUNBERRY.dbKey to 8L * matScale,
-        )
+        ).apply {
+            if (essence != null) {
+                put(essence.id, 2L + safeLv)
+            }
+        }
     }
 
     fun wardenDefeatXp(level: Int): Long {
@@ -172,6 +177,32 @@ object ArenaCatalog {
             attackPerLevel = 6,
             baseDefense = 10,
             defensePerLevel = 3,
+        ),
+        BountyContractDefinition(
+            contractId = "bounty_ember_caldera",
+            slotIndex = 4,
+            title = "Caldera Cinder Pack",
+            tier = 4,
+            monster = MonsterCatalog.MagmaHound,
+            baseHp = 250,
+            hpPerLevel = 90,
+            baseAttack = 28,
+            attackPerLevel = 7,
+            baseDefense = 13,
+            defensePerLevel = 4,
+        ),
+        BountyContractDefinition(
+            contractId = "bounty_astral_sanctum",
+            slotIndex = 5,
+            title = "Sanctum Star-Phantom",
+            tier = 5,
+            monster = MonsterCatalog.AstralWraith,
+            baseHp = 330,
+            hpPerLevel = 115,
+            baseAttack = 35,
+            attackPerLevel = 8,
+            baseDefense = 16,
+            defensePerLevel = 5,
         ),
     )
 

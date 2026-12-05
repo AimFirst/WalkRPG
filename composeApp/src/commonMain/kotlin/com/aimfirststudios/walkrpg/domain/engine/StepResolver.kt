@@ -23,6 +23,7 @@ import com.aimfirststudios.walkrpg.domain.model.ZoneBiome
 import com.kinhearth.domain.adventure.AdventureEncounter
 import com.kinhearth.domain.adventure.EncounterKind
 import com.kinhearth.domain.catalog.AchievementStatBonuses
+import com.kinhearth.domain.catalog.CollectionLogBonuses
 import com.kinhearth.domain.catalog.HomesteadPerkBonuses
 import com.kinhearth.domain.catalog.ProgressionTierCatalog
 import com.kinhearth.domain.catalog.ResourceNodeCatalog
@@ -55,6 +56,7 @@ class StepResolver(
         achievementBonuses: AchievementStatBonuses = AchievementStatBonuses.NONE,
         homesteadPerks: HomesteadPerkBonuses = HomesteadPerkBonuses.NONE,
         tierMasteryBonuses: TierMasteryGlobalBonuses = TierMasteryGlobalBonuses.NONE,
+        collectionBonuses: CollectionLogBonuses = CollectionLogBonuses.NONE,
         encounterBatchId: String = "starter_${zone.name.lowercase()}",
         carryoverSteps: Int = 0,
     ): StepResolutionResult {
@@ -82,6 +84,7 @@ class StepResolver(
             achievementBonuses = achievementBonuses,
             homesteadPerks = homesteadPerks,
             tierMasteryBonuses = tierMasteryBonuses,
+            collectionBonuses = collectionBonuses,
             encounterBatchId = encounterBatchId,
             carryoverSteps = carryoverSteps,
         )
@@ -100,6 +103,7 @@ class StepResolver(
         achievementBonuses: AchievementStatBonuses = AchievementStatBonuses.NONE,
         homesteadPerks: HomesteadPerkBonuses = HomesteadPerkBonuses.NONE,
         tierMasteryBonuses: TierMasteryGlobalBonuses = TierMasteryGlobalBonuses.NONE,
+        collectionBonuses: CollectionLogBonuses = CollectionLogBonuses.NONE,
         encounterBatchId: String = "${hex.coordinate.q}_${hex.coordinate.r}",
         carryoverSteps: Int = 0,
     ): StepResolutionResult {
@@ -117,6 +121,7 @@ class StepResolver(
             achievementBonuses = achievementBonuses,
             homesteadPerks = homesteadPerks,
             tierMasteryBonuses = tierMasteryBonuses,
+            collectionBonuses = collectionBonuses,
         )
         val petMods = PetActiveModifiers.from(activePartnerPet, hex.biome)
         val stepsPerAction = max(
@@ -273,27 +278,16 @@ class StepResolver(
                 }
             }
 
-            // Usage-based gathering skill XP scaled by hex tier & Overdrive
-            val gatherSkill = when (rolledItem) {
-                ItemKey.OAK_WOOD -> {
-                    val zoneBonus = if (biome.zoneBiome == ZoneBiome.FOREST) 4L else 0L
-                    addSkillXp(SkillType.WOODCUTTING, BASE_GATHER_SKILL_XP + zoneBonus, xpMult)
-                    SkillType.WOODCUTTING
-                }
-
-                ItemKey.RIVER_STONE, ItemKey.IRON_ORE -> {
-                    val zoneBonus = if (biome.zoneBiome == ZoneBiome.QUARRY_CAVERN) 4L else 0L
-                    addSkillXp(SkillType.MINING, BASE_GATHER_SKILL_XP + zoneBonus, xpMult)
-                    SkillType.MINING
-                }
-
-                ItemKey.SUNBERRY -> {
-                    val zoneBonus = if (biome.zoneBiome == ZoneBiome.SWAMP) 4L else 0L
-                    addSkillXp(SkillType.HERBALISM, BASE_GATHER_SKILL_XP + zoneBonus, xpMult)
-                    SkillType.HERBALISM
-                }
-
-                ItemKey.SCOUTING_POINTS -> SkillType.WOODCUTTING
+            // Usage-based Foraging skill XP scaled by hex tier & Overdrive
+            val gatherSkill = SkillType.FORAGING
+            val zoneBonus = when (rolledItem) {
+                ItemKey.OAK_WOOD -> if (biome.zoneBiome == ZoneBiome.FOREST) 4L else 0L
+                ItemKey.RIVER_STONE, ItemKey.IRON_ORE -> if (biome.zoneBiome == ZoneBiome.QUARRY_CAVERN) 4L else 0L
+                ItemKey.SUNBERRY -> if (biome.zoneBiome == ZoneBiome.SWAMP) 4L else 0L
+                ItemKey.SCOUTING_POINTS -> 0L
+            }
+            if (rolledItem != ItemKey.SCOUTING_POINTS) {
+                addSkillXp(SkillType.FORAGING, BASE_GATHER_SKILL_XP + zoneBonus, xpMult)
             }
 
             val resourceNode = ResourceNodeCatalog.forItem(rolledItem, biome)
@@ -317,8 +311,8 @@ class StepResolver(
         val petUpdate = activePartnerPet?.let { pet ->
             val rawBeastXp = max(1L, safeSteps / STEPS_PER_BEAST_TAMING_XP)
             val beastOverdriveMult = 1.0 + (overdriveStepsUsed.toDouble() / safeSteps.toDouble())
-            skillXpEarned[SkillType.BEAST_TAMING] =
-                (skillXpEarned[SkillType.BEAST_TAMING] ?: 0L) +
+            skillXpEarned[SkillType.BONDING] =
+                (skillXpEarned[SkillType.BONDING] ?: 0L) +
                 (rawBeastXp.toDouble() * tierXpMult * beastOverdriveMult).roundToLong().coerceAtLeast(1L)
             val effectiveBondMultiplier = stats.petBondMultiplier *
                 (1.0 + petMods.elementBondBonusPct + petMods.traitEffects.bondXpBonusPct)

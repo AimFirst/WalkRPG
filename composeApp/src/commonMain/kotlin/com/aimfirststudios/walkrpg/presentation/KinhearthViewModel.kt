@@ -68,6 +68,7 @@ import com.kinhearth.domain.adventure.AdventureEncounter
 import com.kinhearth.domain.adventure.AdventureEncounterQueue
 import com.kinhearth.domain.catalog.ArenaCatalog
 import com.kinhearth.domain.catalog.ArenaProgressRules
+import com.kinhearth.domain.catalog.ArenaRewardItem
 import com.kinhearth.domain.catalog.BuildingCatalog
 import com.kinhearth.domain.catalog.BuildingType
 import com.kinhearth.domain.catalog.ConsumableCatalog
@@ -81,10 +82,12 @@ import com.kinhearth.domain.catalog.HomesteadFurnitureType
 import com.kinhearth.domain.catalog.OnboardingTargetTab
 import com.kinhearth.domain.catalog.PetFusionCatalog
 import com.kinhearth.domain.catalog.PetFusionValidation
+import com.kinhearth.domain.catalog.PetRarity
 import com.kinhearth.domain.catalog.PetSpeciesCatalog
 import com.kinhearth.domain.catalog.PetTreatItem
 import com.kinhearth.domain.catalog.ProgressionMaterialItem
 import com.kinhearth.domain.catalog.RecipeCatalog
+import com.kinhearth.domain.catalog.RuneCatalog
 import com.kinhearth.domain.catalog.SharedTribeQuestCatalog
 import com.kinhearth.domain.catalog.SkillType
 import com.kinhearth.domain.catalog.WorldBossCatalog
@@ -692,6 +695,7 @@ class KinhearthViewModel(
                 unlockedAchievements = state.unlockedAchievements,
                 activePartnerPet = state.activePartnerPet,
                 exploredHexes = state.exploredHexes,
+                collectionBonuses = state.collectionBonuses,
                 seed = nowMillis xor skirmishSeedSequence,
             )
             persistAndSurfaceSkirmish(
@@ -746,6 +750,7 @@ class KinhearthViewModel(
                 unlockedAchievements = state.unlockedAchievements,
                 activePartnerPet = state.activePartnerPet,
                 exploredHexes = state.exploredHexes,
+                collectionBonuses = state.collectionBonuses,
                 seed = nowMillis xor skirmishSeedSequence,
             )
             persistAndSurfaceSkirmish(
@@ -872,9 +877,9 @@ class KinhearthViewModel(
     ) {
         val player = state.player ?: return
         val updatedCombatSkill = state.playerSkills
-            .withAddedXp(player.id, SkillType.COMBAT, resolution.combatSkillXpGained)
-            .skillOf(player.id, SkillType.COMBAT)
-        val combatLeveledUp = updatedCombatSkill.level > state.playerSkills.levelOf(SkillType.COMBAT)
+            .withAddedXp(player.id, SkillType.SLAYING, resolution.combatSkillXpGained)
+            .skillOf(player.id, SkillType.SLAYING)
+        val combatLeveledUp = updatedCombatSkill.level > state.playerSkills.levelOf(SkillType.SLAYING)
         val newHeroLevel = LevelProgression.levelForTotalXp(player.xp + resolution.xpGained)
         if (newHeroLevel > player.level) {
             pendingSkirmishHeroLevelUps[resolution.skirmishId] = buildHeroLevelUpEvent(player, newHeroLevel)
@@ -916,7 +921,7 @@ class KinhearthViewModel(
         )
         refreshSnapshot(preferredTribeId = tribeId)
         if (combatLeveledUp) {
-            bumpSkillLevelUpCounts(listOf(SkillType.COMBAT))
+            bumpSkillLevelUpCounts(listOf(SkillType.SLAYING))
         }
 
         val headline = when {
@@ -1005,6 +1010,7 @@ class KinhearthViewModel(
                     achievementBonuses = state.achievementBonuses,
                     homesteadPerks = state.homesteadPerks,
                     tierMasteryBonuses = tierMasteryBonuses,
+                    collectionBonuses = state.collectionBonuses,
                 )
                 val stepDelta = physicalSteps
 
@@ -1043,6 +1049,7 @@ class KinhearthViewModel(
                     achievementBonuses = state.achievementBonuses,
                     homesteadPerks = state.homesteadPerks,
                     tierMasteryBonuses = tierMasteryBonuses,
+                    collectionBonuses = state.collectionBonuses,
                     encounterBatchId = "sync-${nowMillis}-${encounterBatchSequence}",
                     carryoverSteps = state.strideRemainderSteps,
                 )
@@ -1550,6 +1557,16 @@ class KinhearthViewModel(
                         resultRarity = targetSpecies.rarity,
                         inheritedTraits = inheritedTraits,
                     )
+                    val player = state.player
+                    if (player != null) {
+                        val bondingXp = if (targetSpecies.rarity == PetRarity.MYTHIC) 250L else 120L
+                        val updatedSkills = state.playerSkills.withAddedXp(player.id, SkillType.BONDING, bondingXp)
+                        val updatedBondingSkill = updatedSkills.skillOf(player.id, SkillType.BONDING)
+                        activeGameRepository.savePlayerSkill(player.id, updatedBondingSkill)
+                        if (updatedBondingSkill.level > state.playerSkills.levelOf(SkillType.BONDING)) {
+                            bumpSkillLevelUpCounts(listOf(SkillType.BONDING))
+                        }
+                    }
                     refreshSnapshot(preferredTribeId = tribe.id)
                     val progressionNotice = recordGameEvents(
                         listOf(
@@ -1640,10 +1657,10 @@ class KinhearthViewModel(
         )
         val updatedSkills = state.playerSkills.withAddedXp(
             playerId = player.id,
-            skill = SkillType.BEAST_TAMING,
+            skill = SkillType.BONDING,
             xpDelta = feedResult.beastTamingXpGained,
         )
-        val updatedBeastSkill = updatedSkills.skillOf(player.id, SkillType.BEAST_TAMING)
+        val updatedBeastSkill = updatedSkills.skillOf(player.id, SkillType.BONDING)
 
         runGuarded {
             activeGameRepository.feedPetTreat(
@@ -1657,8 +1674,8 @@ class KinhearthViewModel(
             if (feedResult.didEvolve) {
                 enqueueCelebration(buildPetMilestoneEvent(pet, feedResult.updatedPet))
             }
-            if (updatedBeastSkill.level > state.playerSkills.levelOf(SkillType.BEAST_TAMING)) {
-                bumpSkillLevelUpCounts(listOf(SkillType.BEAST_TAMING))
+            if (updatedBeastSkill.level > state.playerSkills.levelOf(SkillType.BONDING)) {
+                bumpSkillLevelUpCounts(listOf(SkillType.BONDING))
             }
             val progressionNotice = recordGameEvents(
                 listOf(
@@ -1836,10 +1853,10 @@ class KinhearthViewModel(
         )
         val updatedSkills = state.playerSkills.withAddedXp(
             playerId = player.id,
-            skill = SkillType.BEAST_TAMING,
+            skill = SkillType.BONDING,
             xpDelta = reward.beastTamingXpGained,
         )
-        val updatedBeastSkill = updatedSkills.skillOf(player.id, SkillType.BEAST_TAMING)
+        val updatedBeastSkill = updatedSkills.skillOf(player.id, SkillType.BONDING)
 
         runGuarded {
             activeGameRepository.claimPetExpedition(
@@ -1863,8 +1880,8 @@ class KinhearthViewModel(
             if (reward.updatedPet.stage != petEntry.pet.stage) {
                 enqueueCelebration(buildPetMilestoneEvent(petEntry.pet, reward.updatedPet))
             }
-            if (updatedBeastSkill.level > state.playerSkills.levelOf(SkillType.BEAST_TAMING)) {
-                bumpSkillLevelUpCounts(listOf(SkillType.BEAST_TAMING))
+            if (updatedBeastSkill.level > state.playerSkills.levelOf(SkillType.BONDING)) {
+                bumpSkillLevelUpCounts(listOf(SkillType.BONDING))
             }
             val lootSummary = reward.resourceDrops.entries.joinToString(", ") { (k, v) -> "+$v ${k.displayName}" }
             val matchTag = if (reward.elementMatched) " (+30% Element Bonus!)" else ""
@@ -1934,6 +1951,21 @@ class KinhearthViewModel(
         }
 
         runGuarded {
+            val previousEntry = state.playerLoadout.equippedEntry(item.slot)
+            if (previousEntry != null && previousEntry.itemKey != item.id && previousEntry.socketedRuneIds.isNotEmpty()) {
+                var runningInventory = state.personalInventory
+                for (runeKey in previousEntry.socketedRuneIds) {
+                    runningInventory = runningInventory.withDelta(runeKey, 1L)
+                    activeGameRepository.setEquipmentRunes(
+                        playerId = player.id,
+                        slot = item.slot,
+                        socketedRuneIds = emptyList(),
+                        consumedRuneKey = null,
+                        refundedRuneKey = runeKey,
+                        updatedInventory = runningInventory,
+                    )
+                }
+            }
             activeGameRepository.equipItem(
                 playerId = player.id,
                 slot = item.slot,
@@ -1949,13 +1981,164 @@ class KinhearthViewModel(
     fun unequipGearSlot(slot: EquipmentSlot) {
         val state = _uiState.value
         val player = state.player ?: return
-        if (state.playerLoadout.equippedEntry(slot) == null) return
+        val previousEntry = state.playerLoadout.equippedEntry(slot) ?: return
 
         runGuarded {
+            if (previousEntry.socketedRuneIds.isNotEmpty()) {
+                var runningInventory = state.personalInventory
+                for (runeKey in previousEntry.socketedRuneIds) {
+                    runningInventory = runningInventory.withDelta(runeKey, 1L)
+                    activeGameRepository.setEquipmentRunes(
+                        playerId = player.id,
+                        slot = slot,
+                        socketedRuneIds = emptyList(),
+                        consumedRuneKey = null,
+                        refundedRuneKey = runeKey,
+                        updatedInventory = runningInventory,
+                    )
+                }
+            }
             activeGameRepository.unequipSlot(playerId = player.id, slot = slot)
             refreshSnapshot(preferredTribeId = state.activeTribe?.id)
             _uiState.update {
                 it.copy(statusMessage = "Unequipped ${slot.displayName} slot.")
+            }
+        }
+    }
+
+    fun ascendPet(petId: String) {
+        val state = _uiState.value
+        val player = state.player ?: return
+        val tribe = state.activeTribe ?: return
+        val petEntry = state.tribePets.firstOrNull { it.pet.id == petId } ?: return
+        val pet = petEntry.pet
+
+        if (!PetProgression.canAscend(pet)) {
+            _uiState.update {
+                it.copy(
+                    errorMessage = "${pet.name} must reach Adult stage & Max Bond (Lv. ${PetProgression.MAX_PET_LEVEL}) before Ascending.",
+                )
+            }
+            return
+        }
+        val costs = PetProgression.ascensionCost(pet.speciesInfo)
+        if (!state.personalInventory.canAffordItems(costs)) {
+            val summary = costs.entries.joinToString(", ") { (k, q) ->
+                "${q}x ${ItemDisplayResolver.resolve(k).displayName}"
+            }
+            _uiState.update {
+                it.copy(errorMessage = "Ascension requires $summary in your pack.")
+            }
+            return
+        }
+
+        val shardCost = (costs[ArenaRewardItem.StarlightShard.id] ?: 0L).toInt()
+        val essenceEntry = costs.entries.firstOrNull { it.key != ArenaRewardItem.StarlightShard.id }
+        val essenceKey = essenceEntry?.key ?: ProgressionMaterialItem.Tier3Essence.id
+        val essenceCost = (essenceEntry?.value ?: 0L).toInt()
+        val ascendedPet = PetProgression.ascend(pet)
+        val updatedSkills = state.playerSkills.withAddedXp(player.id, SkillType.BONDING, 250L)
+        val updatedBondingSkill = updatedSkills.skillOf(player.id, SkillType.BONDING)
+
+        runGuarded {
+            activeGameRepository.ascendTribePet(
+                playerId = player.id,
+                tribeId = tribe.id,
+                petId = pet.id,
+                essenceKey = essenceKey,
+                essenceCost = essenceCost,
+                shardCost = shardCost,
+                updatedPet = ascendedPet,
+                updatedBondingSkill = updatedBondingSkill,
+            )
+            refreshSnapshot(preferredTribeId = tribe.id)
+            if (updatedBondingSkill.level > state.playerSkills.levelOf(SkillType.BONDING)) {
+                bumpSkillLevelUpCounts(listOf(SkillType.BONDING))
+            }
+            enqueueCelebration(buildPetMilestoneEvent(pet, ascendedPet))
+            _uiState.update {
+                it.copy(
+                    statusMessage = "✨ ${pet.name} Ascended! Unlocked +50% ${pet.speciesInfo.primaryStat.label} and ${pet.speciesInfo.ascendedTrait.displayName}!",
+                )
+            }
+        }
+    }
+
+    fun socketRune(slot: EquipmentSlot, socketIndex: Int, runeId: String) {
+        val state = _uiState.value
+        val player = state.player ?: return
+        val equipped = state.playerLoadout.equippedEntry(slot) ?: return
+        val equipmentItem = EquipmentCatalog.byId(equipped.itemKey) ?: return
+        val rune = RuneCatalog.byId(runeId) ?: return
+        if (socketIndex !in 0 until equipmentItem.runeSocketCount) {
+            _uiState.update {
+                it.copy(errorMessage = "${equipmentItem.displayName} does not have Rune Socket #${socketIndex + 1}.")
+            }
+            return
+        }
+        if (state.personalInventory.quantityOf(rune.id) < 1L) {
+            _uiState.update {
+                it.copy(errorMessage = "Craft ${rune.displayName} in the Forge first.")
+            }
+            return
+        }
+        val replacedRuneId = equipped.socketedRuneIds.getOrNull(socketIndex)
+        if (replacedRuneId == rune.id) return
+
+        val nextList = equipped.socketedRuneIds.toMutableList()
+        if (socketIndex < nextList.size) {
+            nextList[socketIndex] = rune.id
+        } else {
+            nextList.add(rune.id)
+        }
+        var updatedInv = state.personalInventory.withDelta(rune.id, -1L)
+        if (replacedRuneId != null) {
+            updatedInv = updatedInv.withDelta(replacedRuneId, 1L)
+        }
+        val updatedSkills = state.playerSkills.withAddedXp(player.id, SkillType.FORGING, 35L)
+        val updatedForging = updatedSkills.skillOf(player.id, SkillType.FORGING)
+
+        runGuarded {
+            activeGameRepository.setEquipmentRunes(
+                playerId = player.id,
+                slot = slot,
+                socketedRuneIds = nextList,
+                consumedRuneKey = rune.id,
+                refundedRuneKey = replacedRuneId,
+                updatedInventory = updatedInv,
+            )
+            activeGameRepository.savePlayerSkill(player.id, updatedForging)
+            refreshSnapshot(preferredTribeId = state.activeTribe?.id)
+            if (updatedForging.level > state.playerSkills.levelOf(SkillType.FORGING)) {
+                bumpSkillLevelUpCounts(listOf(SkillType.FORGING))
+            }
+            _uiState.update {
+                it.copy(statusMessage = "Socketed ${rune.displayName} into ${equipmentItem.displayName}!")
+            }
+        }
+    }
+
+    fun unsocketRune(slot: EquipmentSlot, socketIndex: Int) {
+        val state = _uiState.value
+        val player = state.player ?: return
+        val equipped = state.playerLoadout.equippedEntry(slot) ?: return
+        val removedRuneId = equipped.socketedRuneIds.getOrNull(socketIndex) ?: return
+        val rune = RuneCatalog.byId(removedRuneId)
+        val nextList = equipped.socketedRuneIds.toMutableList().apply { removeAt(socketIndex) }
+        val updatedInv = state.personalInventory.withDelta(removedRuneId, 1L)
+
+        runGuarded {
+            activeGameRepository.setEquipmentRunes(
+                playerId = player.id,
+                slot = slot,
+                socketedRuneIds = nextList,
+                consumedRuneKey = null,
+                refundedRuneKey = removedRuneId,
+                updatedInventory = updatedInv,
+            )
+            refreshSnapshot(preferredTribeId = state.activeTribe?.id)
+            _uiState.update {
+                it.copy(statusMessage = "Removed ${rune?.displayName ?: removedRuneId} and returned it to your pack.")
             }
         }
     }
@@ -1987,7 +2170,7 @@ class KinhearthViewModel(
         val updatedInventory = state.personalInventory.withSpentItems(itemCosts)
         val effectiveSeconds = CraftingCalculator.effectiveDurationSeconds(
             recipe = recipe,
-            craftingSkillLevel = state.playerSkills.levelOf(SkillType.CRAFTING),
+            craftingSkillLevel = state.playerSkills.levelOf(SkillType.FORGING),
             stationBuildingLevel = buildingLevel,
             achievementCraftReductionPct = state.achievementBonuses.craftDurationReductionPct,
             homesteadAlchemyReductionPct = state.homesteadPerks.alchemyCraftSpeedReductionPct,
@@ -2031,10 +2214,10 @@ class KinhearthViewModel(
         val updatedOutputQty = state.personalInventory.quantityOf(recipe.outputItemId) + recipe.outputQuantity
         val updatedSkills = state.playerSkills.withAddedXp(
             playerId = player.id,
-            skill = SkillType.CRAFTING,
+            skill = SkillType.FORGING,
             xpDelta = recipe.craftingXpReward,
         )
-        val updatedCraftingSkill = updatedSkills.skillOf(player.id, SkillType.CRAFTING)
+        val updatedCraftingSkill = updatedSkills.skillOf(player.id, SkillType.FORGING)
 
         runGuarded {
             activeGameRepository.claimCraftingJob(
@@ -2045,8 +2228,8 @@ class KinhearthViewModel(
                 updatedCraftingSkill = updatedCraftingSkill,
             )
             refreshSnapshot(preferredTribeId = state.activeTribe?.id)
-            if (updatedCraftingSkill.level > state.playerSkills.levelOf(SkillType.CRAFTING)) {
-                bumpSkillLevelUpCounts(listOf(SkillType.CRAFTING))
+            if (updatedCraftingSkill.level > state.playerSkills.levelOf(SkillType.FORGING)) {
+                bumpSkillLevelUpCounts(listOf(SkillType.FORGING))
             }
             val progressionNotice = recordGameEvents(
                 listOf(

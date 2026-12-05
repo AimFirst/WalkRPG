@@ -18,6 +18,7 @@ import com.kinhearth.domain.catalog.ApexWardenDefinition
 import com.kinhearth.domain.catalog.ArenaCatalog
 import com.kinhearth.domain.catalog.ArenaRewardItem
 import com.kinhearth.domain.catalog.BountyContractDefinition
+import com.kinhearth.domain.catalog.CollectionLogBonuses
 import com.kinhearth.domain.catalog.PetElement
 import com.kinhearth.domain.stats.HeroStatCalculator
 import com.kinhearth.ui.sprites.AdventureSprites
@@ -125,6 +126,7 @@ object ArenaCombatResolver {
         activePartnerPet: Pet?,
         enemyElement: PetElement,
         exploredHexes: List<ExploredHex> = emptyList(),
+        collectionBonuses: CollectionLogBonuses = CollectionLogBonuses.NONE,
     ): ArenaCombatantSnapshot {
         val statSummary = HeroStatCalculator.compute(
             player = player,
@@ -135,6 +137,7 @@ object ArenaCombatResolver {
             activePartnerPet = activePartnerPet,
             activeBiome = null,
             exploredHexes = exploredHexes,
+            collectionBonuses = collectionBonuses,
         )
         val eff = statSummary.effectiveStats
         val might = statSummary.might.totalValue
@@ -170,6 +173,7 @@ object ArenaCombatResolver {
         unlockedAchievements: List<UnlockedAchievement> = emptyList(),
         activePartnerPet: Pet? = null,
         exploredHexes: List<ExploredHex> = emptyList(),
+        collectionBonuses: CollectionLogBonuses = CollectionLogBonuses.NONE,
         seed: Long = 42L,
     ): ArenaSkirmishResolution {
         val maxUnlocked = player.arenaProgress.maxUnlockedLevelFor(contract.contractId)
@@ -187,6 +191,7 @@ object ArenaCombatResolver {
             activePartnerPet = activePartnerPet,
             enemyElement = contract.element,
             exploredHexes = exploredHexes,
+            collectionBonuses = collectionBonuses,
         )
 
         val sim = simulateTurns(
@@ -264,6 +269,7 @@ object ArenaCombatResolver {
         unlockedAchievements: List<UnlockedAchievement> = emptyList(),
         activePartnerPet: Pet? = null,
         exploredHexes: List<ExploredHex> = emptyList(),
+        collectionBonuses: CollectionLogBonuses = CollectionLogBonuses.NONE,
         seed: Long = 42L,
     ): ArenaSkirmishResolution {
         val currentWardenState = player.arenaProgress.stateForWarden(warden)
@@ -282,6 +288,7 @@ object ArenaCombatResolver {
             activePartnerPet = activePartnerPet,
             enemyElement = warden.element,
             exploredHexes = exploredHexes,
+            collectionBonuses = collectionBonuses,
         )
 
         val sim = simulateTurns(

@@ -59,10 +59,12 @@ object WorldMapGenerator {
         HexCoordinate.STARTER_QUARRY -> HexBiome.MOSSY_QUARRY
         else -> {
             val tier = tierFor(coord)
-            val pool = if (tier <= 1) tierOnePool else outerRingPool
+            val tierBiomes = ProgressionTierCatalog.forTier(tier).hexBiomes
+                .sortedBy { it.ordinal }
+                .ifEmpty { tierOnePool }
             val rawSeed = seedFor(tribeId, coord)
-            val positiveIndex = ((rawSeed ushr 1) % pool.size.toLong()).toInt()
-            pool[positiveIndex]
+            val positiveIndex = ((rawSeed ushr 1) % tierBiomes.size.toLong()).toInt()
+            tierBiomes[positiveIndex]
         }
     }
 

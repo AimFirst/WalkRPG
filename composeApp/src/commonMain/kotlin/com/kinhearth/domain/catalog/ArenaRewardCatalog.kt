@@ -42,6 +42,22 @@ sealed class ArenaRewardItem(
         icon = "🏆",
     )
 
+    data object Tier4MonsterTrophy : ArenaRewardItem(
+        id = "monster_trophy_t4",
+        displayName = "Tier 4 Monster Trophy",
+        description = "Obsidian-rimmed trophy claimed from Tier 4 Ember Caldera Bounties.",
+        categoryLabel = "Arena Trophy",
+        icon = "🏆",
+    )
+
+    data object Tier5MonsterTrophy : ArenaRewardItem(
+        id = "monster_trophy_t5",
+        displayName = "Tier 5 Monster Trophy",
+        description = "Starlight-crowned trophy claimed from Tier 5 Astral Sanctum Bounties.",
+        categoryLabel = "Arena Trophy",
+        icon = "🏆",
+    )
+
     data object HunterRenown : ArenaRewardItem(
         id = "hunter_renown",
         displayName = "Hunter Renown",
@@ -64,6 +80,8 @@ object ArenaRewardCatalog {
         ArenaRewardItem.Tier1MonsterTrophy,
         ArenaRewardItem.Tier2MonsterTrophy,
         ArenaRewardItem.Tier3MonsterTrophy,
+        ArenaRewardItem.Tier4MonsterTrophy,
+        ArenaRewardItem.Tier5MonsterTrophy,
         ArenaRewardItem.HunterRenown,
         ArenaRewardItem.StarlightShard,
     )
@@ -75,6 +93,8 @@ object ArenaRewardCatalog {
     fun trophyForTier(tier: Int): ArenaRewardItem = when {
         tier <= 1 -> ArenaRewardItem.Tier1MonsterTrophy
         tier == 2 -> ArenaRewardItem.Tier2MonsterTrophy
-        else -> ArenaRewardItem.Tier3MonsterTrophy
+        tier == 3 -> ArenaRewardItem.Tier3MonsterTrophy
+        tier == 4 -> ArenaRewardItem.Tier4MonsterTrophy
+        else -> ArenaRewardItem.Tier5MonsterTrophy
     }
 }

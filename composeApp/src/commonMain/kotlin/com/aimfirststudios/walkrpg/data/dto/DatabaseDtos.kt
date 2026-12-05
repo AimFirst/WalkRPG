@@ -209,6 +209,7 @@ data class PlayerEquipmentDto(
     val slot: String,
     @SerialName("item_key") val itemKey: String,
     @SerialName("enhance_level") val enhanceLevel: Int = 1,
+    @SerialName("socketed_runes") val socketedRunes: List<String> = emptyList(),
     @SerialName("equipped_at") val equippedAt: String? = null,
 ) {
     fun toDomain(): EquippedItem? {
@@ -218,6 +219,7 @@ data class PlayerEquipmentDto(
             slot = parsedSlot,
             itemKey = itemKey,
             enhanceLevel = enhanceLevel,
+            socketedRuneIds = socketedRunes,
         )
     }
 }
@@ -228,6 +230,7 @@ data class PlayerEquipmentUpsertDto(
     val slot: String,
     @SerialName("item_key") val itemKey: String,
     @SerialName("enhance_level") val enhanceLevel: Int = 1,
+    @SerialName("socketed_runes") val socketedRunes: List<String> = emptyList(),
 )
 
 @Serializable
@@ -366,6 +369,7 @@ data class PetDto(
     val traits: List<String> = emptyList(),
     @SerialName("bond_xp") val bondXp: Long = 0L,
     @SerialName("hatch_steps_remaining") val hatchStepsRemaining: Int = 2000,
+    @SerialName("is_ascended") val isAscended: Boolean = false,
     @SerialName("created_at") val createdAt: String? = null,
 ) {
     fun toDomain(): Pet {
@@ -381,6 +385,7 @@ data class PetDto(
             level = level.coerceAtLeast(1),
             rarity = resolvedSpecies.rarity,
             traits = traits,
+            isAscended = isAscended,
         )
     }
 }
@@ -406,6 +411,7 @@ data class PetProgressUpdateDto(
     val traits: List<String>,
     @SerialName("bond_xp") val bondXp: Long,
     @SerialName("hatch_steps_remaining") val hatchStepsRemaining: Int,
+    @SerialName("is_ascended") val isAscended: Boolean = false,
 )
 
 @Serializable
@@ -689,6 +695,7 @@ data class TribeFusionCodexDto(
     @SerialName("parent_b_species") val parentBSpecies: String,
     @SerialName("discovered_by_player_id") val discoveredByPlayerId: String? = null,
     @SerialName("discovered_at") val discoveredAt: String? = null,
+    @SerialName("ascended_discovered") val ascendedDiscovered: Boolean = false,
 ) {
     @OptIn(ExperimentalTime::class)
     fun toDomain(): TribeFusionCodexEntry {
@@ -702,9 +709,28 @@ data class TribeFusionCodexDto(
             parentBSpecies = parentBSpecies,
             discoveredByPlayerId = discoveredByPlayerId,
             discoveredAtEpochMillis = millis,
+            ascendedDiscovered = ascendedDiscovered,
         )
     }
 }
+
+@Serializable
+data class AscendTribePetParamsDto(
+    @SerialName("p_tribe_id") val tribeId: String,
+    @SerialName("p_pet_id") val petId: String,
+    @SerialName("p_essence_key") val essenceKey: String,
+    @SerialName("p_essence_cost") val essenceCost: Int,
+    @SerialName("p_shard_cost") val shardCost: Int,
+    @SerialName("p_new_traits") val newTraits: List<String>,
+)
+
+@Serializable
+data class SetEquipmentRunesParamsDto(
+    @SerialName("p_slot") val slot: String,
+    @SerialName("p_socketed_runes") val socketedRunes: List<String>,
+    @SerialName("p_consumed_rune_key") val consumedRuneKey: String? = null,
+    @SerialName("p_refunded_rune_key") val refundedRuneKey: String? = null,
+)
 
 @Serializable
 data class PlayerHomesteadDto(
@@ -980,15 +1006,21 @@ fun List<TribeInventoryRowDto>.toTribeInventoryMap(): InventoryMap {
 }
 
 fun List<PlayerSkillDto>.toPlayerSkillsMap(playerId: String): PlayerSkillsMap {
-    val mapped = mutableMapOf<SkillType, PlayerSkill>()
+    val xpSums = mutableMapOf<SkillType, Long>()
     for (row in this) {
         val domain = row.toDomain() ?: continue
-        mapped[domain.skillType] = domain
+        xpSums[domain.skillType] = (xpSums[domain.skillType] ?: 0L) + domain.xp.coerceAtLeast(0L)
     }
+    val mapped = mutableMapOf<SkillType, PlayerSkill>()
     for (skillType in SkillType.entries) {
-        if (!mapped.containsKey(skillType)) {
-            mapped[skillType] = PlayerSkill(playerId = playerId, skillType = skillType, level = 1, xp = 0L)
-        }
+        val totalXp = xpSums[skillType] ?: 0L
+        val level = com.kinhearth.domain.catalog.SkillCatalog.levelForTotalXp(totalXp)
+        mapped[skillType] = PlayerSkill(
+            playerId = playerId,
+            skillType = skillType,
+            level = level,
+            xp = totalXp,
+        )
     }
     return PlayerSkillsMap(mapped)
 }

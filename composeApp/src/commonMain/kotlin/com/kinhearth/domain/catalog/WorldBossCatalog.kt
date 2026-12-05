@@ -37,7 +37,7 @@ object WorldBossCatalog {
         bossKey = "blightbark_treant",
         bossName = "Blightbark Treant",
         title = "Ancient Thorn-Heart",
-        element = PetElement.MOSS,
+        element = PetElement.TERRA,
         icon = "🌳",
         baseHp = 12_000L,
         lore = "A towering elderwood colossus corrupted by deep-forest mist.",
@@ -48,7 +48,7 @@ object WorldBossCatalog {
         bossKey = "magma_wyrm",
         bossName = "Magma Wyrm",
         title = "Caldera Tyrant",
-        element = PetElement.FLAME,
+        element = PetElement.EMBER,
         icon = "🐉",
         baseHp = 14_000L,
         lore = "An ember-scaled serpent surfacing beneath smoldering quarry vents.",
@@ -70,11 +70,11 @@ object WorldBossCatalog {
         bossKey = "obsidian_colossus",
         bossName = "Obsidian Colossus",
         title = "Shatterstone Sentinel",
-        element = PetElement.STONE,
+        element = PetElement.EMBER,
         icon = "🗿",
         baseHp = 13_500L,
-        lore = "A rune-carved monolith awakening in the Tribe's outer stone rings.",
-        chestEggSpeciesKey = PetSpeciesCatalog.PebbleTortoise.speciesKey,
+        lore = "A volcanic monolith awakening beneath the Ember Caldera's outer basalt rings.",
+        chestEggSpeciesKey = PetSpeciesCatalog.ZephyrLynx.speciesKey,
     )
 
     val AstralEclipseOwl = WorldBossTemplate(

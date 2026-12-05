@@ -75,7 +75,7 @@ import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.delay
 
 private enum class ArenaTab(val label: String) {
-    BOUNTIES("Bounty Board (3)"),
+    BOUNTIES("Bounty Board (${ArenaCatalog.bountyContracts.size})"),
     WARDENS("Apex Wardens"),
 }
 

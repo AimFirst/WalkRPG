@@ -1,9 +1,11 @@
 package com.aimfirststudios.walkrpg.domain.model
 
+import com.kinhearth.domain.catalog.ElementalRuneItem
 import com.kinhearth.domain.catalog.EquipmentCatalog
 import com.kinhearth.domain.catalog.EquipmentItem
 import com.kinhearth.domain.catalog.EquipmentSlot
 import com.kinhearth.domain.catalog.EquipmentStats
+import com.kinhearth.domain.catalog.RuneCatalog
 import com.kinhearth.domain.catalog.SkillCatalog
 import com.kinhearth.domain.catalog.SkillType
 import kotlinx.serialization.SerialName
@@ -122,6 +124,7 @@ data class EquippedItem(
     val slot: EquipmentSlot,
     val itemKey: String,
     val enhanceLevel: Int = 1,
+    val socketedRuneIds: List<String> = emptyList(),
 )
 
 data class PlayerLoadout(
@@ -132,23 +135,66 @@ data class PlayerLoadout(
     fun itemIn(slot: EquipmentSlot): EquipmentItem? =
         equipped[slot]?.let { EquipmentCatalog.byId(it.itemKey) }
 
-    fun aggregatedStats(): EquipmentStats =
-        EquipmentSlot.entries.fold(EquipmentStats()) { acc, slot ->
-            val item = itemIn(slot)
-            if (item != null) acc + item.stats else acc
+    fun socketedRunesIn(slot: EquipmentSlot): List<ElementalRuneItem> {
+        val entry = equipped[slot] ?: return emptyList()
+        val item = EquipmentCatalog.byId(entry.itemKey) ?: return emptyList()
+        val maxSockets = item.runeSocketCount
+        if (maxSockets <= 0) return emptyList()
+        return entry.socketedRuneIds
+            .take(maxSockets)
+            .mapNotNull { RuneCatalog.byId(it) }
+    }
+
+    fun allSocketedRunes(): List<Pair<EquipmentSlot, ElementalRuneItem>> =
+        EquipmentSlot.entries.flatMap { slot ->
+            socketedRunesIn(slot).map { rune -> slot to rune }
         }
 
-    fun withEquipped(playerId: String, item: EquipmentItem): PlayerLoadout =
-        copy(
+    fun aggregatedStats(): EquipmentStats =
+        EquipmentSlot.entries.fold(EquipmentStats()) { acc, slot ->
+            val item = itemIn(slot) ?: return@fold acc
+            val runeStats = socketedRunesIn(slot).fold(EquipmentStats()) { rAcc, rune -> rAcc + rune.stats }
+            acc + item.stats + runeStats
+        }
+
+    fun withEquipped(playerId: String, item: EquipmentItem): PlayerLoadout {
+        val existingRunes = equipped[item.slot]?.socketedRuneIds.orEmpty().take(item.runeSocketCount)
+        return copy(
             equipped = equipped + (
                 item.slot to EquippedItem(
                     playerId = playerId,
                     slot = item.slot,
                     itemKey = item.id,
                     enhanceLevel = 1,
+                    socketedRuneIds = existingRunes,
                 )
             )
         )
+    }
+
+    fun withSocketedRune(slot: EquipmentSlot, socketIndex: Int, runeId: String): PlayerLoadout {
+        val entry = equipped[slot] ?: return this
+        val item = EquipmentCatalog.byId(entry.itemKey) ?: return this
+        val maxSockets = item.runeSocketCount
+        if (socketIndex !in 0 until maxSockets) return this
+        val nextList = entry.socketedRuneIds.toMutableList()
+        while (nextList.size <= socketIndex) {
+            nextList.add("")
+        }
+        nextList[socketIndex] = runeId
+        return copy(
+            equipped = equipped + (slot to entry.copy(socketedRuneIds = nextList.filter { it.isNotBlank() }.take(maxSockets)))
+        )
+    }
+
+    fun withoutSocketedRune(slot: EquipmentSlot, socketIndex: Int): PlayerLoadout {
+        val entry = equipped[slot] ?: return this
+        if (socketIndex !in entry.socketedRuneIds.indices) return this
+        val nextList = entry.socketedRuneIds.toMutableList().apply { removeAt(socketIndex) }
+        return copy(
+            equipped = equipped + (slot to entry.copy(socketedRuneIds = nextList))
+        )
+    }
 
     fun withoutSlot(slot: EquipmentSlot): PlayerLoadout =
         copy(equipped = equipped - slot)

@@ -3,11 +3,14 @@ package com.aimfirststudios.walkrpg.domain.engine
 import com.aimfirststudios.walkrpg.domain.model.HexBiome
 import com.aimfirststudios.walkrpg.domain.model.Pet
 import com.aimfirststudios.walkrpg.domain.model.PetStage
+import com.kinhearth.domain.catalog.ArenaRewardItem
 import com.kinhearth.domain.catalog.PetRarity
 import com.kinhearth.domain.catalog.PetSpeciesCatalog
+import com.kinhearth.domain.catalog.PetSpeciesInfo
 import com.kinhearth.domain.catalog.PetTraitCatalog
 import com.kinhearth.domain.catalog.PetTraitEffects
 import com.kinhearth.domain.catalog.PetTreatItem
+import com.kinhearth.domain.catalog.ProgressionMaterialItem
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -193,6 +196,32 @@ object PetProgression {
 
     fun feedSunberry(pet: Pet, bondXpMultiplier: Double = 1.0): PetFeedResult =
         feedTreat(pet = pet, treat = PetTreatItem.RawSunberry, bondXpMultiplier = bondXpMultiplier)
+
+    fun canAscend(pet: Pet): Boolean =
+        !pet.isAscended && pet.stage == PetStage.ADULT && pet.level >= MAX_PET_LEVEL
+
+    fun ascensionCost(species: PetSpeciesInfo): Map<String, Long> = when (species.rarity) {
+        PetRarity.COMMON -> mapOf(
+            ArenaRewardItem.StarlightShard.id to 3L,
+            ProgressionMaterialItem.Tier3Essence.id to 6L,
+        )
+        PetRarity.RARE -> mapOf(
+            ArenaRewardItem.StarlightShard.id to 5L,
+            ProgressionMaterialItem.Tier4Essence.id to 8L,
+        )
+        PetRarity.MYTHIC -> mapOf(
+            ArenaRewardItem.StarlightShard.id to 8L,
+            ProgressionMaterialItem.Tier5Essence.id to 10L,
+        )
+    }
+
+    fun ascend(pet: Pet): Pet {
+        require(!pet.isAscended) { "${pet.name} has already Ascended!" }
+        require(pet.stage == PetStage.ADULT && pet.level >= MAX_PET_LEVEL) {
+            "${pet.name} must reach Adult stage and Max Bond (Lv. $MAX_PET_LEVEL) before Ascending."
+        }
+        return pet.copy(isAscended = true)
+    }
 
     private fun defaultHatchedNameForSpecies(species: String): String =
         PetSpeciesCatalog.infoFor(species).defaultHatchedName

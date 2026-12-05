@@ -56,12 +56,19 @@ enum class ElementalBurstPalette(
         highlight = Color(0xFFFFE57F),
         glow = Color(0xFF8E63D9),
     ),
+    GALE_TEAL(
+        primary = Color(0xFF2DD4BF),
+        secondary = Color(0xFF99F6E4),
+        highlight = Color(0xFFE6FFFA),
+        glow = Color(0xFF14B8A6),
+    ),
 }
 
 fun PetElement.toBurstPalette(): ElementalBurstPalette = when (this) {
-    PetElement.FLAME, PetElement.STONE -> ElementalBurstPalette.GOLD_EMBER
+    PetElement.EMBER -> ElementalBurstPalette.GOLD_EMBER
     PetElement.FROST -> ElementalBurstPalette.FROST_CYAN
-    PetElement.MOSS -> ElementalBurstPalette.EMERALD_LEAF
+    PetElement.TERRA -> ElementalBurstPalette.EMERALD_LEAF
+    PetElement.GALE -> ElementalBurstPalette.GALE_TEAL
     PetElement.ASTRAL -> ElementalBurstPalette.STARLIGHT_PURPLE
 }
 

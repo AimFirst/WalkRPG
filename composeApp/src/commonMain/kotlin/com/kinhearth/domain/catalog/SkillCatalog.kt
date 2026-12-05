@@ -11,56 +11,46 @@ enum class SkillType(
     val icon: String,
     val description: String,
 ) {
-    @SerialName("woodcutting")
-    WOODCUTTING(
-        dbKey = "woodcutting",
-        displayName = "Woodcutting",
-        icon = "🪓",
-        description = "Leveled by felling timber in forest zones. Increases Oak Wood harvest yield.",
-    ),
-
-    @SerialName("mining")
-    MINING(
-        dbKey = "mining",
-        displayName = "Mining",
-        icon = "⛏️",
-        description = "Leveled by quarrying stone in caverns. Increases River Stone harvest yield.",
-    ),
-
-    @SerialName("herbalism")
-    HERBALISM(
-        dbKey = "herbalism",
-        displayName = "Herbalism",
+    @SerialName("foraging")
+    FORAGING(
+        dbKey = "foraging",
+        displayName = "Foraging",
         icon = "🌿",
-        description = "Leveled by foraging Sunberries and swamp flora. Increases foraging yield.",
+        description = "Leveled by harvesting timber, stone, ore, and herbs on walks. Boosts gather yields & rare finds.",
     ),
 
-    @SerialName("combat")
-    COMBAT(
-        dbKey = "combat",
-        displayName = "Combat",
+    @SerialName("slaying")
+    SLAYING(
+        dbKey = "slaying",
+        displayName = "Slaying",
         icon = "⚔️",
-        description = "Leveled by battling wild creatures. Permanently boosts Attack and Defense.",
+        description = "Leveled by battling Arena Bounties, Apex Wardens, and World Bosses. Boosts Might, Defense, and Max HP.",
     ),
 
-    @SerialName("beast_taming")
-    BEAST_TAMING(
-        dbKey = "beast_taming",
-        displayName = "Beast-Taming",
-        icon = "🐾",
-        description = "Leveled by walking with partner pets and feeding treats. Speeds up hatching and Bond XP.",
-    ),
-
-    @SerialName("crafting")
-    CRAFTING(
-        dbKey = "crafting",
-        displayName = "Crafting",
+    @SerialName("forging")
+    FORGING(
+        dbKey = "forging",
+        displayName = "Forging",
         icon = "🔨",
-        description = "Leveled by completing Forge and Alchemy jobs. Reduces crafting timer durations.",
+        description = "Leveled by crafting gear, runes, and alchemy treats. Speeds up crafting and deepens Spirit.",
+    ),
+
+    @SerialName("bonding")
+    BONDING(
+        dbKey = "bonding",
+        displayName = "Bonding",
+        icon = "🐾",
+        description = "Leveled by walking with companions, feeding treats, expeditions, and Ascension. Boosts Bond XP & hatch speed.",
     );
 
     companion object {
-        fun fromDbKey(raw: String): SkillType? = entries.firstOrNull { it.dbKey == raw }
+        fun fromDbKey(raw: String): SkillType? = when (raw.trim().lowercase()) {
+            "foraging", "woodcutting", "mining", "herbalism" -> FORAGING
+            "slaying", "combat" -> SLAYING
+            "forging", "crafting" -> FORGING
+            "bonding", "beast_taming" -> BONDING
+            else -> entries.firstOrNull { it.dbKey.equals(raw.trim(), ignoreCase = true) }
+        }
     }
 }
 
@@ -69,47 +59,50 @@ sealed class SkillPerkDefinition(
 ) {
     abstract fun passiveReadout(level: Int): String
 
-    data object WoodcuttingPerk : SkillPerkDefinition(SkillType.WOODCUTTING) {
+    data object ForagingPerk : SkillPerkDefinition(SkillType.FORAGING) {
         override fun passiveReadout(level: Int): String {
-            val pct = (SkillCatalog.woodcuttingYieldBonusPct(level) * 100.0).roundToInt()
-            return "+$pct% Oak Wood yield"
+            val yieldPct = (SkillCatalog.foragingYieldBonusPct(level) * 100.0).roundToInt()
+            val rarePct = (SkillCatalog.foragingRareDropBonusPct(level) * 100.0).roundToInt()
+            val mastery = SkillCatalog.masteryTier(level)
+            return if (mastery > 0) {
+                "+$yieldPct% Gather Yield • +$rarePct% Rare Drop (Mastery $mastery)"
+            } else {
+                "+$yieldPct% Gather Yield • Lv.5: +3% Yield & +2% Rare"
+            }
         }
     }
 
-    data object MiningPerk : SkillPerkDefinition(SkillType.MINING) {
+    data object SlayingPerk : SkillPerkDefinition(SkillType.SLAYING) {
         override fun passiveReadout(level: Int): String {
-            val pct = (SkillCatalog.miningYieldBonusPct(level) * 100.0).roundToInt()
-            return "+$pct% River Stone yield"
+            val atk = SkillCatalog.slayingAttackBonus(level)
+            val def = SkillCatalog.slayingDefenseBonus(level)
+            val mightPct = (SkillCatalog.slayingMightMasteryBonusPct(level) * 100.0).roundToInt()
+            val hp = SkillCatalog.slayingMaxHpMasteryBonus(level)
+            return if (mightPct > 0) {
+                "+$atk ATK / +$def DEF • +$mightPct% Might & +$hp HP"
+            } else {
+                "+$atk ATK / +$def DEF • Lv.5: +3% Might & +5 HP"
+            }
         }
     }
 
-    data object HerbalismPerk : SkillPerkDefinition(SkillType.HERBALISM) {
+    data object ForgingPerk : SkillPerkDefinition(SkillType.FORGING) {
         override fun passiveReadout(level: Int): String {
-            val pct = (SkillCatalog.herbalismYieldBonusPct(level) * 100.0).roundToInt()
-            return "+$pct% Sunberry yield"
+            val pct = (SkillCatalog.foragingCraftDisplayPct(level) * 100.0).roundToInt()
+            val spirit = SkillCatalog.forgingSpiritMasteryBonus(level)
+            return if (spirit > 0) {
+                "-$pct% Craft Time • +$spirit Spirit"
+            } else {
+                "-$pct% Craft Time • Lv.5: -4% Time & +2 Spirit"
+            }
         }
     }
 
-    data object CombatPerk : SkillPerkDefinition(SkillType.COMBAT) {
+    data object BondingPerk : SkillPerkDefinition(SkillType.BONDING) {
         override fun passiveReadout(level: Int): String {
-            val atk = SkillCatalog.combatAttackBonus(level)
-            val def = SkillCatalog.combatDefenseBonus(level)
-            return "+$atk ATK / +$def DEF"
-        }
-    }
-
-    data object BeastTamingPerk : SkillPerkDefinition(SkillType.BEAST_TAMING) {
-        override fun passiveReadout(level: Int): String {
-            val bondPct = (SkillCatalog.beastTamingBondBonusPct(level) * 100.0).roundToInt()
-            val hatchPct = (SkillCatalog.beastTamingHatchSpeedPct(level) * 100.0).roundToInt()
-            return "+$bondPct% Bond XP / +$hatchPct% Hatch speed"
-        }
-    }
-
-    data object CraftingPerk : SkillPerkDefinition(SkillType.CRAFTING) {
-        override fun passiveReadout(level: Int): String {
-            val pct = (SkillCatalog.craftingSpeedReductionPct(level) * 100.0).roundToInt()
-            return "-$pct% Craft duration"
+            val bondPct = (SkillCatalog.bondingXpBonusPct(level) * 100.0).roundToInt()
+            val hatchPct = (SkillCatalog.bondingHatchSpeedPct(level) * 100.0).roundToInt()
+            return "+$bondPct% Bond XP / +$hatchPct% Hatch Speed"
         }
     }
 }
@@ -129,14 +122,13 @@ data class SkillProgressSnapshot(
 
 object SkillCatalog {
     private const val BASE_XP_PER_LEVEL: Long = 100L
+    const val LEVELS_PER_MASTERY_TIER: Int = 5
 
     val perks: List<SkillPerkDefinition> = listOf(
-        SkillPerkDefinition.WoodcuttingPerk,
-        SkillPerkDefinition.MiningPerk,
-        SkillPerkDefinition.HerbalismPerk,
-        SkillPerkDefinition.CombatPerk,
-        SkillPerkDefinition.BeastTamingPerk,
-        SkillPerkDefinition.CraftingPerk,
+        SkillPerkDefinition.ForagingPerk,
+        SkillPerkDefinition.SlayingPerk,
+        SkillPerkDefinition.ForgingPerk,
+        SkillPerkDefinition.BondingPerk,
     )
 
     private val perksBySkill: Map<SkillType, SkillPerkDefinition> = perks.associateBy { it.skill }
@@ -170,29 +162,65 @@ object SkillCatalog {
         )
     }
 
-    fun woodcuttingYieldBonusPct(level: Int): Double =
-        (level - 1).coerceAtLeast(0) * 0.05
+    fun masteryTier(level: Int): Int =
+        level.coerceAtLeast(1) / LEVELS_PER_MASTERY_TIER
 
-    fun miningYieldBonusPct(level: Int): Double =
-        (level - 1).coerceAtLeast(0) * 0.05
+    fun nextMasteryLevel(level: Int): Int =
+        ((masteryTier(level) + 1) * LEVELS_PER_MASTERY_TIER)
 
-    fun herbalismYieldBonusPct(level: Int): Double =
-        (level - 1).coerceAtLeast(0) * 0.06
+    // 1. Foraging (Base +3%/lv + every 5 levels: +3% yield, +2% rare drop)
+    fun foragingYieldBonusPct(level: Int): Double =
+        (level - 1).coerceAtLeast(0) * 0.04 + masteryTier(level) * 0.03
 
-    fun combatAttackBonus(level: Int): Int =
+    fun foragingRareDropBonusPct(level: Int): Double =
+        masteryTier(level) * 0.02
+
+    // 2. Slaying (Base +2 ATK/DEF/lv + every 5 levels: +3% Might, +5 Max HP)
+    fun slayingAttackBonus(level: Int): Int =
         (level - 1).coerceAtLeast(0) * 2
 
-    fun combatDefenseBonus(level: Int): Int =
+    fun slayingDefenseBonus(level: Int): Int =
         (level - 1).coerceAtLeast(0) * 2
 
-    fun beastTamingBondBonusPct(level: Int): Double =
-        (level - 1).coerceAtLeast(0) * 0.05
+    fun slayingMightMasteryBonusPct(level: Int): Double =
+        masteryTier(level) * 0.03
 
-    fun beastTamingHatchSpeedPct(level: Int): Double =
-        ((level - 1).coerceAtLeast(0) * 0.05).coerceAtMost(1.0)
+    fun slayingMaxHpMasteryBonus(level: Int): Int =
+        masteryTier(level) * 5
 
-    fun craftingSpeedReductionPct(level: Int): Double =
-        ((level - 1).coerceAtLeast(0) * 0.04).coerceAtMost(0.50)
+    // 3. Forging (Base -3% craft time/lv + every 5 levels: -4% craft time, +2 Spirit)
+    fun forgingSpeedReductionPct(level: Int): Double =
+        ((level - 1).coerceAtLeast(0) * 0.03 + masteryTier(level) * 0.04).coerceAtMost(0.55)
+
+    fun foragingCraftDisplayPct(level: Int): Double =
+        forgingSpeedReductionPct(level)
+
+    fun forgingSpiritMasteryBonus(level: Int): Int =
+        masteryTier(level) * 2
+
+    // 4. Bonding (Base +4% Bond XP & Hatch Speed/lv + every 5 levels: +5% Bond XP, +4% Hatch Speed)
+    fun bondingXpBonusPct(level: Int): Double =
+        (level - 1).coerceAtLeast(0) * 0.04 + masteryTier(level) * 0.05
+
+    fun bondingHatchSpeedPct(level: Int): Double =
+        ((level - 1).coerceAtLeast(0) * 0.04 + masteryTier(level) * 0.04).coerceAtMost(1.0)
+
+    // Compatibility wrappers for legacy helper call sites
+    fun craftingSpeedReductionPct(level: Int): Double = forgingSpeedReductionPct(level)
+    fun combatAttackBonus(level: Int): Int = slayingAttackBonus(level)
+    fun combatDefenseBonus(level: Int): Int = slayingDefenseBonus(level)
+    fun beastTamingBondBonusPct(level: Int): Double = bondingXpBonusPct(level)
+    fun beastTamingHatchSpeedPct(level: Int): Double = bondingHatchSpeedPct(level)
+
+    fun nextMasteryMilestoneLabel(skill: SkillType, level: Int): String {
+        val nextLv = nextMasteryLevel(level)
+        return when (skill) {
+            SkillType.FORAGING -> "Next Mastery (Lv.$nextLv): +3% Gather Yield, +2% Rare Drop"
+            SkillType.SLAYING -> "Next Mastery (Lv.$nextLv): +3% Might, +5 Max HP"
+            SkillType.FORGING -> "Next Mastery (Lv.$nextLv): -4% Craft Time, +2 Spirit"
+            SkillType.BONDING -> "Next Mastery (Lv.$nextLv): +5% Bond XP, +4% Hatch Speed"
+        }
+    }
 
     fun passivePerkReadout(skill: SkillType, level: Int): String =
         perksBySkill[skill]?.passiveReadout(level).orEmpty()

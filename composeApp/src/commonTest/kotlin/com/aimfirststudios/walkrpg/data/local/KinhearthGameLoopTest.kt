@@ -80,8 +80,8 @@ class KinhearthGameLoopTest {
         val hatchedPartner = assertNotNull(postWalk.activePartnerPet)
         assertEquals(PetStage.ADULT, hatchedPartner.stage)
         assertEquals(stepsToAdult, postWalk.tribeInventory.quantityOf(ItemKey.SCOUTING_POINTS))
-        assertTrue(postWalk.playerSkills.xpOf(SkillType.WOODCUTTING) > 0L)
-        assertTrue(postWalk.playerSkills.xpOf(SkillType.BEAST_TAMING) > 0L)
+        assertTrue(postWalk.playerSkills.xpOf(SkillType.FORAGING) > 0L)
+        assertTrue(postWalk.playerSkills.xpOf(SkillType.BONDING) > 0L)
 
         // Start a real-time craft for Swiftleaf Boots, then claim it
         val recipe = CraftRecipe.CraftSwiftleafBoots
@@ -99,9 +99,9 @@ class KinhearthGameLoopTest {
 
         val updatedCraftingSkill = postWalk.playerSkills.withAddedXp(
             playerId = postWalk.player.id,
-            skill = SkillType.CRAFTING,
+            skill = SkillType.FORGING,
             xpDelta = recipe.craftingXpReward,
-        ).skillOf(postWalk.player.id, SkillType.CRAFTING)
+        ).skillOf(postWalk.player.id, SkillType.FORGING)
 
         backend.claimCraftingJob(
             playerId = postWalk.player.id,
@@ -114,7 +114,7 @@ class KinhearthGameLoopTest {
         val postClaim = backend.loadSnapshot("sandbox-rowan@kinhearth.dev", "Rowan")
         assertTrue(postClaim.activeCraftingJobs.isEmpty())
         assertEquals(1L, postClaim.personalInventory.quantityOf(EquipmentItem.SwiftleafBoots.id))
-        assertEquals(recipe.craftingXpReward, postClaim.playerSkills.xpOf(SkillType.CRAFTING))
+        assertEquals(recipe.craftingXpReward, postClaim.playerSkills.xpOf(SkillType.FORGING))
 
         // Equip Swiftleaf Boots into player_equipment
         backend.equipItem(postClaim.player.id, EquipmentSlot.BOOTS, EquipmentItem.SwiftleafBoots.id)
@@ -141,7 +141,7 @@ class KinhearthGameLoopTest {
         )
 
         val postQuarry = backend.loadSnapshot("sandbox-rowan@kinhearth.dev", "Rowan")
-        assertTrue(postQuarry.playerSkills.xpOf(SkillType.MINING) > 0L)
+        assertTrue(postQuarry.playerSkills.xpOf(SkillType.FORAGING) > postWalk.playerSkills.xpOf(SkillType.FORAGING))
 
         // Donate gathered resources to Tribe and upgrade Watchtower
         val cost = BuildingCatalog.upgradeCost(BuildingType.WATCHTOWER, currentLevel = 1)
@@ -264,8 +264,8 @@ class KinhearthGameLoopTest {
         )
         assertTrue(reward.elementMatched)
         val updatedSkill = snap4.playerSkills
-            .withAddedXp(snap4.player.id, SkillType.BEAST_TAMING, reward.beastTamingXpGained)
-            .skillOf(snap4.player.id, SkillType.BEAST_TAMING)
+            .withAddedXp(snap4.player.id, SkillType.BONDING, reward.beastTamingXpGained)
+            .skillOf(snap4.player.id, SkillType.BONDING)
 
         backend.claimPetExpedition(
             playerId = snap4.player.id,
@@ -413,9 +413,9 @@ class KinhearthGameLoopTest {
         val initSnap = backend.loadSnapshot("sandbox-mira@kinhearth.dev", "Mira")
         val tribe = backend.createTribeWithStarterEgg(initSnap.player, "Emberglen")
 
-        // Adopt two extra eggs: Ember Newt (Flame) and Pebble Tortoise (Stone)
+        // Adopt two extra eggs: Bramble Pup (Terra) and Ember Newt (Ember)
+        val brambleEgg = backend.adoptSanctuaryEgg(initSnap.player.id, tribe.id, "bramble_pup", 0L)
         val emberEgg = backend.adoptSanctuaryEgg(initSnap.player.id, tribe.id, "ember_newt", 0L)
-        val pebbleEgg = backend.adoptSanctuaryEgg(initSnap.player.id, tribe.id, "pebble_tortoise", 0L)
 
         // Walk enough steps to hatch and raise both Sanctuary eggs to Adult stage (Lv. 20+)
         val snapBeforeWalk = backend.loadSnapshot("sandbox-mira@kinhearth.dev", "Mira")
@@ -432,7 +432,7 @@ class KinhearthGameLoopTest {
             stepDelta = stepsToAdult,
         ).updatedPet
         val raisedPebble = com.aimfirststudios.walkrpg.domain.engine.PetProgression.applyWalkSteps(
-            pet = pebbleEgg,
+            pet = brambleEgg,
             stepDelta = stepsToAdult,
         ).updatedPet
         assertEquals(PetStage.ADULT, raisedEmber.stage)
@@ -449,11 +449,11 @@ class KinhearthGameLoopTest {
         backend.updateIncubatorPets(listOf(raisedEmber, raisedPebble))
 
         val preFusion = backend.loadSnapshot("sandbox-mira@kinhearth.dev", "Mira")
+        val brambleEntry = preFusion.tribePets.first { it.pet.id == brambleEgg.id }
         val emberEntry = preFusion.tribePets.first { it.pet.id == emberEgg.id }
-        val pebbleEntry = preFusion.tribePets.first { it.pet.id == pebbleEgg.id }
-        val recipe = assertNotNull(PetFusionCatalog.resolveRecipe(emberEntry.pet, pebbleEntry.pet))
+        val recipe = assertNotNull(PetFusionCatalog.resolveRecipe(brambleEntry.pet, emberEntry.pet))
         assertEquals(PetSpeciesCatalog.MagmaDrake, recipe.resultSpecies)
-        val inheritedTraits = PetFusionCatalog.inheritTraits(emberEntry.pet, pebbleEntry.pet)
+        val inheritedTraits = PetFusionCatalog.inheritTraits(brambleEntry.pet, emberEntry.pet)
         backend.grantPersonalRewards(
             playerId = preFusion.player.id,
             tribeId = tribe.id,
@@ -465,8 +465,8 @@ class KinhearthGameLoopTest {
 
         val hybridEgg = backend.fuseTribePets(
             tribeId = tribe.id,
-            petAId = emberEntry.pet.id,
-            petBId = pebbleEntry.pet.id,
+            petAId = brambleEntry.pet.id,
+            petBId = emberEntry.pet.id,
             newName = "Pyroclast",
             resultSpecies = recipe.resultSpecies.speciesKey,
             resultRarity = recipe.resultSpecies.rarity,
@@ -478,7 +478,7 @@ class KinhearthGameLoopTest {
         assertEquals(inheritedTraits, hybridEgg.traits)
 
         val postFusion = backend.loadSnapshot("sandbox-mira@kinhearth.dev", "Mira")
-        assertTrue(postFusion.tribePets.none { it.pet.id == emberEgg.id || it.pet.id == pebbleEgg.id })
+        assertTrue(postFusion.tribePets.none { it.pet.id == brambleEgg.id || it.pet.id == emberEgg.id })
         val fusedEntry = postFusion.tribePets.first { it.pet.id == hybridEgg.id }
         assertEquals(PetCustodyRole.SANCTUARY, fusedEntry.custody.role)
         assertTrue(postFusion.tribeActivityFeed.any { it.eventType == "pet_fused" })

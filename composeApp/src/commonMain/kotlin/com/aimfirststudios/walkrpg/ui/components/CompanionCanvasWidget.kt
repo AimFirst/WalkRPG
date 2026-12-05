@@ -47,9 +47,9 @@ import com.aimfirststudios.walkrpg.domain.model.PetStage
 import com.aimfirststudios.walkrpg.presentation.CompanionReaction
 import com.aimfirststudios.walkrpg.ui.theme.KinhearthPalette
 import com.kinhearth.domain.catalog.PetElement
+import com.kinhearth.ui.sprites.AscendedPetSpriteAnimator
 import com.kinhearth.ui.sprites.SpriteRegistry
 import com.kinhearth.ui.sprites.SpriteSpec
-import com.kinhearth.ui.sprites.SpriteStripAnimator
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -67,17 +67,17 @@ private data class ElementPalette(
 
 private fun PetElement.toPalette(secondary: PetElement? = null): ElementPalette {
     val base = when (this) {
-        PetElement.MOSS -> ElementPalette(
+        PetElement.TERRA -> ElementPalette(
             light = Color(0xFF7CE09D),
             mid = Color(0xFF49AD6F),
             dark = Color(0xFF2E7C4D),
             ear = Color(0xFF43A469),
-            tail = Color(0xFF3E9B63),
+            tail = Color(0xFF8C7A5B),
             belly = Color(0xFFE7F7E8),
             accent = KinhearthPalette.HearthAmber,
         )
 
-        PetElement.FLAME -> ElementPalette(
+        PetElement.EMBER -> ElementPalette(
             light = Color(0xFFFFB27A),
             mid = Color(0xFFE86A42),
             dark = Color(0xFFA2361C),
@@ -87,14 +87,14 @@ private fun PetElement.toPalette(secondary: PetElement? = null): ElementPalette 
             accent = Color(0xFFFFD166),
         )
 
-        PetElement.STONE -> ElementPalette(
-            light = Color(0xFFB8C7D1),
-            mid = Color(0xFF7C92A1),
-            dark = Color(0xFF4C5E6B),
-            ear = Color(0xFF6B808F),
-            tail = Color(0xFF8C7A5B),
-            belly = Color(0xFFE8EEF2),
-            accent = Color(0xFFD8A852),
+        PetElement.GALE -> ElementPalette(
+            light = Color(0xFF99F6E4),
+            mid = Color(0xFF2DD4BF),
+            dark = Color(0xFF115E59),
+            ear = Color(0xFF14B8A6),
+            tail = Color(0xFF5EEAD4),
+            belly = Color(0xFFF0FDFA),
+            accent = Color(0xFFA7F3D0),
         )
 
         PetElement.FROST -> ElementPalette(
@@ -174,7 +174,7 @@ fun CompanionCanvasWidget(
 
     val interactionSource = remember { MutableInteractionSource() }
     val palette = pet?.let { it.element.toPalette(it.speciesInfo.secondaryElement) }
-        ?: PetElement.MOSS.toPalette()
+        ?: PetElement.TERRA.toPalette()
     val secondaryPalette = pet?.speciesInfo?.secondaryElement?.toPalette()
 
     val bounceVal = springBounce.value
@@ -254,8 +254,10 @@ fun CompanionCanvasWidget(
                 0f
             }
 
-            SpriteStripAnimator(
-                spec = pet.resolvedDisplaySprite(),
+            AscendedPetSpriteAnimator(
+                species = pet.speciesInfo,
+                isAscended = pet.isAscended,
+                stage = pet.stage,
                 fallbackTint = palette.mid,
                 fallbackBadgeText = pet.speciesInfo.displayName.take(3).uppercase(),
                 contentDescription = "${pet.name} (${pet.speciesInfo.displayName})",
@@ -359,8 +361,10 @@ fun PetAvatarCanvas(
             },
         contentAlignment = Alignment.Center,
     ) {
-        SpriteStripAnimator(
-            spec = pet.resolvedDisplaySprite(),
+        AscendedPetSpriteAnimator(
+            species = pet.speciesInfo,
+            isAscended = pet.isAscended,
+            stage = pet.stage,
             fallbackTint = palette.mid,
             fallbackBadgeText = pet.speciesInfo.displayName.take(2).uppercase(),
             contentDescription = "${pet.name} (${pet.speciesInfo.displayName})",
@@ -374,16 +378,6 @@ fun PetAvatarCanvas(
                 },
         )
     }
-}
-
-private fun Pet.resolvedDisplaySprite(): SpriteSpec {
-    if (SpriteRegistry.hasAsset(sprite.resourceKey)) return sprite
-    if ((stage == PetStage.TEEN || stage == PetStage.ADULT) &&
-        SpriteRegistry.hasAsset(speciesInfo.sprite.resourceKey)
-    ) {
-        return speciesInfo.sprite
-    }
-    return sprite
 }
 
 private fun eggCrackIntensity(pet: Pet): Float {

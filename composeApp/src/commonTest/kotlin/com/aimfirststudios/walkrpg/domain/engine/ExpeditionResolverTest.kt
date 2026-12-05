@@ -32,24 +32,26 @@ class ExpeditionResolverTest {
 
     @Test
     fun elementalAffinitiesMatchExpectedBiomesAndGrantThirtyPercentBonusLoot() {
-        val mossPet = hatchedPet("bramble_pup")
-        val flamePet = hatchedPet("ember_newt")
-        val stonePet = hatchedPet("pebble_tortoise")
+        val terraPet = hatchedPet("bramble_pup")
+        val emberPet = hatchedPet("ember_newt")
+        val galePet = hatchedPet("zephyr_lynx")
         val frostPet = hatchedPet("rime_fox")
         val astralPet = hatchedPet("wisp_owl")
 
-        assertEquals(PetElement.MOSS, mossPet.element)
-        assertEquals(PetElement.FLAME, flamePet.element)
-        assertEquals(PetElement.STONE, stonePet.element)
+        assertEquals(PetElement.TERRA, terraPet.element)
+        assertEquals(PetElement.EMBER, emberPet.element)
+        assertEquals(PetElement.GALE, galePet.element)
         assertEquals(PetElement.FROST, frostPet.element)
         assertEquals(PetElement.ASTRAL, astralPet.element)
 
-        assertTrue(ExpeditionResolver.isElementMatched(mossPet.element, HexBiome.WHISPERING_WOODS))
-        assertTrue(ExpeditionResolver.isElementMatched(stonePet.element, HexBiome.MOSSY_QUARRY))
-        assertTrue(ExpeditionResolver.isElementMatched(flamePet.element, HexBiome.MISTY_BOG))
+        assertTrue(ExpeditionResolver.isElementMatched(terraPet.element, HexBiome.WHISPERING_WOODS))
+        assertTrue(ExpeditionResolver.isElementMatched(terraPet.element, HexBiome.MOSSY_QUARRY))
+        assertTrue(ExpeditionResolver.isElementMatched(galePet.element, HexBiome.MISTY_BOG))
         assertTrue(ExpeditionResolver.isElementMatched(astralPet.element, HexBiome.CRYSTAL_CAVERN))
         assertTrue(ExpeditionResolver.isElementMatched(frostPet.element, HexBiome.FROSTPEAK_RIDGE))
-        assertFalse(ExpeditionResolver.isElementMatched(flamePet.element, HexBiome.WHISPERING_WOODS))
+        assertTrue(ExpeditionResolver.isElementMatched(emberPet.element, HexBiome.EMBER_CALDERA))
+        assertTrue(ExpeditionResolver.isElementMatched(astralPet.element, HexBiome.ASTRAL_SANCTUM))
+        assertFalse(ExpeditionResolver.isElementMatched(emberPet.element, HexBiome.WHISPERING_WOODS))
 
         val woodsHex = ExploredHex(
             tribeId = "tribe-1",
@@ -60,19 +62,19 @@ class ExpeditionResolverTest {
         val quarryHex = ExploredHex(
             tribeId = "tribe-1",
             coordinate = HexCoordinate(0, 2),
-            biome = HexBiome.MOSSY_QUARRY,
+            biome = HexBiome.FROSTPEAK_RIDGE,
             tier = 2,
         )
 
         val matchedReward = ExpeditionResolver.resolveReward(
-            pet = mossPet,
+            pet = terraPet,
             targetHex = woodsHex,
             durationHours = 4,
             sanctuaryLevel = 1,
             random = Random(123),
         )
         val mismatchedReward = ExpeditionResolver.resolveReward(
-            pet = mossPet,
+            pet = terraPet,
             targetHex = quarryHex,
             durationHours = 4,
             sanctuaryLevel = 1,
@@ -89,7 +91,7 @@ class ExpeditionResolverTest {
 
     @Test
     fun longerDurationAndHigherTierYieldMoreRewards() {
-        val pet = hatchedPet("pebble_tortoise", stage = PetStage.TEEN, bondXp = 1_800L)
+        val pet = hatchedPet("zephyr_lynx", stage = PetStage.TEEN, bondXp = 1_800L)
         val tierOneQuarry = ExploredHex("t1", HexCoordinate(0, 1), HexBiome.MOSSY_QUARRY, tier = 1)
         val tierThreeQuarry = ExploredHex("t1", HexCoordinate(2, 1), HexBiome.MOSSY_QUARRY, tier = 3)
 

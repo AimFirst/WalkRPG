@@ -125,7 +125,7 @@ class SpriteEngineTest {
 
     @Test
     fun allDomainCatalogsImplementHasSpriteWithValidSpecs() {
-        assertEquals(14, PetSpeciesCatalog.allSpecies.size)
+        assertEquals(30, PetSpeciesCatalog.allSpecies.size)
         PetSpeciesCatalog.allSpecies.forEach { species ->
             assertTrue(species.sprite.resourceKey.startsWith("pet_"))
             assertEquals(128, species.sprite.stripWidthPx)
@@ -243,7 +243,7 @@ class SpriteEngineTest {
                 assertEquals(128, spec.stripWidthPx)
             }
         }
-        assertEquals(6, ResourceNodeCatalog.all.size)
+        assertEquals(8, ResourceNodeCatalog.all.size)
         assertEquals(
             setOf(
                 "node_oak_tree",
@@ -252,6 +252,8 @@ class SpriteEngineTest {
                 "node_sunberry_bush",
                 "node_crystal_vein",
                 "node_frost_herb",
+                "node_magma_vent",
+                "node_astral_obelisk",
             ),
             ResourceNodeCatalog.all.map { it.sprite.resourceKey }.toSet(),
         )

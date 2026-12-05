@@ -1,11 +1,13 @@
 package com.aimfirststudios.walkrpg.domain.model
 
 import com.kinhearth.domain.catalog.ConsumableCatalog
+import com.kinhearth.domain.catalog.ElementalRuneItem
 import com.kinhearth.domain.catalog.EquipmentCatalog
 import com.kinhearth.domain.catalog.EquipmentItem
 import com.kinhearth.domain.catalog.EquipmentSlot
 import com.kinhearth.domain.catalog.ItemDefinition
 import com.kinhearth.domain.catalog.PetTreatItem
+import com.kinhearth.domain.catalog.RuneCatalog
 import com.kinhearth.ui.sprites.SpriteSpec
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -108,6 +110,12 @@ data class InventoryMap(
 
     fun ownedTreats(): List<PetTreatItem> =
         ConsumableCatalog.allTreats.filter { quantityOf(it.id) > 0L }
+
+    fun ownedRunes(): List<Pair<ElementalRuneItem, Long>> =
+        RuneCatalog.all.mapNotNull { rune ->
+            val qty = quantityOf(rune.id)
+            if (qty > 0L) rune to qty else null
+        }
 
     // Direct player-to-player item trading is disabled to preserve progression pacing.
     fun giftableItems(): List<Pair<String, Long>> = emptyList()

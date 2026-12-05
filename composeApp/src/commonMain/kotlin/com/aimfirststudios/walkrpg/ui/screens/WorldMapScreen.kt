@@ -466,6 +466,8 @@ private fun HexBiome.mapColors(): Triple<Color, Color, Color> = when (this) {
     HexBiome.MISTY_BOG -> Triple(Color(0xFF344C3D), Color(0xFF1F2F28), Color(0xFF7FD19E))
     HexBiome.CRYSTAL_CAVERN -> Triple(Color(0xFF453068), Color(0xFF281A40), Color(0xFFC59BFF))
     HexBiome.FROSTPEAK_RIDGE -> Triple(Color(0xFF2A4F6B), Color(0xFF183145), Color(0xFF8BE0FF))
+    HexBiome.EMBER_CALDERA -> Triple(Color(0xFF5E241B), Color(0xFF34110C), Color(0xFFFF7B3A))
+    HexBiome.ASTRAL_SANCTUM -> Triple(Color(0xFF3B2466), Color(0xFF1E1138), Color(0xFFD2A3FF))
 }
 
 private fun HexBiome.glyph(): String = when (this) {
@@ -475,6 +477,8 @@ private fun HexBiome.glyph(): String = when (this) {
     HexBiome.MISTY_BOG -> "🌿"
     HexBiome.CRYSTAL_CAVERN -> "💎"
     HexBiome.FROSTPEAK_RIDGE -> "❄️"
+    HexBiome.EMBER_CALDERA -> "🌋"
+    HexBiome.ASTRAL_SANCTUM -> "✨"
 }
 
 private fun formatShortScoutingCost(cost: Long): String =

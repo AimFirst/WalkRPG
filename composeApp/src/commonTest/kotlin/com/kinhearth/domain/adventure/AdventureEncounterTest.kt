@@ -146,10 +146,11 @@ class AdventureEncounterTest {
                 assertTrue(encounter.lootQuantity > 0)
                 assertEquals(0, encounter.damageDealt)
                 val expectedSkill = when (node.primaryItem) {
-                    ItemKey.OAK_WOOD -> SkillType.WOODCUTTING.dbKey
-                    ItemKey.RIVER_STONE, ItemKey.IRON_ORE -> SkillType.MINING.dbKey
-                    ItemKey.SUNBERRY -> SkillType.HERBALISM.dbKey
-                    ItemKey.SCOUTING_POINTS -> SkillType.WOODCUTTING.dbKey
+                    ItemKey.OAK_WOOD,
+                    ItemKey.RIVER_STONE,
+                    ItemKey.IRON_ORE,
+                    ItemKey.SUNBERRY,
+                    ItemKey.SCOUTING_POINTS, -> SkillType.FORAGING.dbKey
                 }
                 assertEquals(expectedSkill, encounter.skillKey)
             }
@@ -164,7 +165,7 @@ class AdventureEncounterTest {
             targetSpriteKey = ResourceNodeCatalog.OakTree.sprite.resourceKey,
             targetDisplayName = ResourceNodeCatalog.OakTree.displayName,
             xpGained = 15,
-            skillKey = SkillType.WOODCUTTING.dbKey,
+            skillKey = SkillType.FORAGING.dbKey,
             lootItemKey = ItemKey.OAK_WOOD.dbKey,
             lootQuantity = 1,
         )

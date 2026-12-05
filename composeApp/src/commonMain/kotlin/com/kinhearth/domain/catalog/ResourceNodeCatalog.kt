@@ -90,6 +90,26 @@ object ResourceNodeCatalog {
         description = "Metallic ore seam rich in forgeable iron.",
     )
 
+    val MagmaVent = ResourceNodeDefinition(
+        nodeKey = "node_magma_vent",
+        displayName = "Magma Slag Vent",
+        shortBadge = "EMBER",
+        biome = HexBiome.EMBER_CALDERA,
+        primaryItem = ItemKey.IRON_ORE,
+        dropLabel = "Iron Ore",
+        description = "Smoldering volcanic fissure crusted with tempered caldera iron and obsidian.",
+    )
+
+    val AstralObelisk = ResourceNodeDefinition(
+        nodeKey = "node_astral_obelisk",
+        displayName = "Astral Obelisk",
+        shortBadge = "ASTRAL",
+        biome = HexBiome.ASTRAL_SANCTUM,
+        primaryItem = ItemKey.SUNBERRY,
+        dropLabel = "Sunberry",
+        description = "Starlit monolith radiating celestial dew and rare astral blossoms.",
+    )
+
     val all: List<ResourceNodeDefinition> = listOf(
         OakTree,
         RiverBoulder,
@@ -97,6 +117,8 @@ object ResourceNodeCatalog {
         CrystalVein,
         FrostHerb,
         IronVein,
+        MagmaVent,
+        AstralObelisk,
     )
 
     fun byBiome(biome: HexBiome): ResourceNodeDefinition? =

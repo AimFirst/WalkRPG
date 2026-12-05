@@ -67,9 +67,9 @@ class PetExpansionAndCodexTest {
     @Test
     fun catalogDefinesFourteenSpeciesWithRarityScaledStatsAndFavoriteTreats() {
         assertEquals(5, PetSpeciesCatalog.commonSpecies.size)
-        assertEquals(7, PetSpeciesCatalog.rareSpecies.size)
-        assertEquals(2, PetSpeciesCatalog.mythicSpecies.size)
-        assertEquals(14, PetSpeciesCatalog.allSpecies.size)
+        assertEquals(20, PetSpeciesCatalog.rareSpecies.size)
+        assertEquals(5, PetSpeciesCatalog.mythicSpecies.size)
+        assertEquals(30, PetSpeciesCatalog.allSpecies.size)
 
         PetSpeciesCatalog.allSpecies.forEach { species ->
             assertEquals(species.rarity.totalStatGrowthPerLevel, species.statGrowthPerLevel.total)
@@ -135,12 +135,12 @@ class PetExpansionAndCodexTest {
     @Test
     fun fusionCatalogResolvesAllSevenRareAndTwoMythicPairsAndInheritsTraits() {
         val expectedRarePairs = listOf(
-            Triple("ember_newt", "pebble_tortoise", PetSpeciesCatalog.MagmaDrake),
+            Triple("bramble_pup", "ember_newt", PetSpeciesCatalog.MagmaDrake),
             Triple("ember_newt", "bramble_pup", PetSpeciesCatalog.CinderStag),
-            Triple("ember_newt", "rime_fox", PetSpeciesCatalog.SteamOtter),
+            Triple("ember_newt", "rime_fox", PetSpeciesCatalog.GeyserSalamander),
             Triple("ember_newt", "wisp_owl", PetSpeciesCatalog.StarfirePhoenix),
-            Triple("rime_fox", "pebble_tortoise", PetSpeciesCatalog.GlacierBear),
-            Triple("bramble_pup", "pebble_tortoise", PetSpeciesCatalog.ElderwoodTreant),
+            Triple("bramble_pup", "rime_fox", PetSpeciesCatalog.GlacierBear),
+            Triple("bramble_pup", "zephyr_lynx", PetSpeciesCatalog.ElderwoodTreant),
             Triple("bramble_pup", "wisp_owl", PetSpeciesCatalog.MoonlightMoth),
         )
         expectedRarePairs.forEach { (a, b, expected) ->
@@ -153,11 +153,11 @@ class PetExpansionAndCodexTest {
             assertEquals(listOf(PetTraitCatalog.Lucky.key, PetTraitCatalog.Prospector.key), inherited)
         }
 
-        // 2 Mythic Crown Hybrids
+        // Mythic Crown Hybrids
         val prismValidation = assertIs<PetFusionValidation.Valid>(
             PetFusionCatalog.validateFusion(
                 adultSanctuaryPet("rare-1", PetSpeciesCatalog.SteamOtter.speciesKey),
-                adultSanctuaryPet("rare-2", PetSpeciesCatalog.MoonlightMoth.speciesKey),
+                adultSanctuaryPet("rare-2", PetSpeciesCatalog.AuroraFox.speciesKey),
             )
         )
         assertEquals(PetSpeciesCatalog.PrismLeviathan, prismValidation.recipe.resultSpecies)
@@ -184,7 +184,7 @@ class PetExpansionAndCodexTest {
     fun stepResolverAppliesHexElementPreferenceYieldAndBondBonusesAndPetStats() {
         val player = basePlayer()
         val woodsHex = ExploredHex("tribe-1", HexCoordinate(1, 0), HexBiome.WHISPERING_WOODS, tier = 1)
-        assertEquals(PetElement.MOSS, woodsHex.biome.preferredElement)
+        assertEquals(PetElement.TERRA, woodsHex.biome.preferredElement)
 
         val mismatchedPet = Pet(
             id = "p-flame",
@@ -292,10 +292,10 @@ class PetExpansionAndCodexTest {
         val tribe = backend.createTribeWithStarterEgg(initSnap.player, "Codexia")
 
         val emberEgg = backend.adoptSanctuaryEgg(initSnap.player.id, tribe.id, PetSpeciesCatalog.EmberNewt.speciesKey, 0L)
-        val pebbleEgg = backend.adoptSanctuaryEgg(initSnap.player.id, tribe.id, PetSpeciesCatalog.PebbleTortoise.speciesKey, 0L)
+        val brambleEgg2 = backend.adoptSanctuaryEgg(initSnap.player.id, tribe.id, PetSpeciesCatalog.BramblePup.speciesKey, 0L)
         val stepsToAdult = 2_000L + PetProgression.totalBondXpForLevel(20)
         val adultA = PetProgression.applyWalkSteps(emberEgg, stepsToAdult).updatedPet
-        val adultB = PetProgression.applyWalkSteps(pebbleEgg, stepsToAdult).updatedPet
+        val adultB = PetProgression.applyWalkSteps(brambleEgg2, stepsToAdult).updatedPet
         backend.updateIncubatorPets(listOf(adultA, adultB))
         val rareFusionCosts = PetFusionCatalog.fusionCost(PetRarity.RARE)
         backend.grantPersonalRewards(
@@ -312,26 +312,26 @@ class PetExpansionAndCodexTest {
             petAId = adultA.id,
             petBId = adultB.id,
             newName = "Mystery Egg",
-            resultSpecies = PetSpeciesCatalog.MagmaDrake.speciesKey,
+            resultSpecies = PetSpeciesCatalog.CinderStag.speciesKey,
             resultRarity = PetRarity.RARE,
             inheritedTraits = PetFusionCatalog.inheritTraits(adultA, adultB),
         )
         val snapAfterFirst = backend.loadSnapshot("sandbox-codex@kinhearth.dev", "Codex")
         assertEquals(1, snapAfterFirst.fusionCodex.size)
-        assertEquals(PetSpeciesCatalog.MagmaDrake.speciesKey, snapAfterFirst.fusionCodex.single().resultSpecies)
+        assertEquals(PetSpeciesCatalog.CinderStag.speciesKey, snapAfterFirst.fusionCodex.single().resultSpecies)
 
         // Second fusion of same species should not duplicate codex row
         val ember2 = backend.adoptSanctuaryEgg(initSnap.player.id, tribe.id, PetSpeciesCatalog.EmberNewt.speciesKey, 0L)
-        val pebble2 = backend.adoptSanctuaryEgg(initSnap.player.id, tribe.id, PetSpeciesCatalog.PebbleTortoise.speciesKey, 0L)
+        val bramble2 = backend.adoptSanctuaryEgg(initSnap.player.id, tribe.id, PetSpeciesCatalog.BramblePup.speciesKey, 0L)
         val adultA2 = PetProgression.applyWalkSteps(ember2, stepsToAdult).updatedPet
-        val adultB2 = PetProgression.applyWalkSteps(pebble2, stepsToAdult).updatedPet
+        val adultB2 = PetProgression.applyWalkSteps(bramble2, stepsToAdult).updatedPet
         backend.updateIncubatorPets(listOf(adultA2, adultB2))
         backend.fuseTribePets(
             tribeId = tribe.id,
             petAId = adultA2.id,
             petBId = adultB2.id,
             newName = "Pyroclast II",
-            resultSpecies = PetSpeciesCatalog.MagmaDrake.speciesKey,
+            resultSpecies = PetSpeciesCatalog.CinderStag.speciesKey,
             resultRarity = PetRarity.RARE,
             inheritedTraits = PetFusionCatalog.inheritTraits(adultA2, adultB2),
         )

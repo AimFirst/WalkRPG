@@ -139,36 +139,36 @@ class WorldBossAndFusionTest {
     }
 
     @Test
-    fun petFusionCatalogMapsSymmetricPairsAndMythicCrownRecipes() {
-        val magmaA = PetFusionCatalog.resolveRecipe(PetElement.FLAME, PetElement.STONE)
-        val magmaB = PetFusionCatalog.resolveRecipe(PetElement.STONE, PetElement.FLAME)
-        assertEquals(PetSpeciesCatalog.MagmaDrake, magmaA?.resultSpecies)
-        assertEquals(magmaA?.resultSpecies, magmaB?.resultSpecies)
+    fun petFusionCatalogMapsOrderedPairsAndMythicCrownRecipes() {
+        val cinderStag = PetFusionCatalog.resolveRecipe(PetElement.EMBER, PetElement.TERRA)
+        val magmaDrake = PetFusionCatalog.resolveRecipe(PetElement.TERRA, PetElement.EMBER)
+        assertEquals(PetSpeciesCatalog.CinderStag, cinderStag?.resultSpecies)
+        assertEquals(PetSpeciesCatalog.MagmaDrake, magmaDrake?.resultSpecies)
 
-        val glacier = PetFusionCatalog.resolveRecipe(PetElement.FROST, PetElement.STONE)
-        assertEquals(PetSpeciesCatalog.GlacierBear, glacier?.resultSpecies)
+        val permafrost = PetFusionCatalog.resolveRecipe(PetElement.FROST, PetElement.TERRA)
+        assertEquals(PetSpeciesCatalog.PermafrostStag, permafrost?.resultSpecies)
 
-        val sameFlame = PetFusionCatalog.resolveRecipe(PetElement.FLAME, PetElement.FLAME)
-        assertEquals(null, sameFlame)
+        val sameEmber = PetFusionCatalog.resolveRecipe(PetElement.EMBER, PetElement.EMBER)
+        assertEquals(null, sameEmber)
 
-        assertEquals(9, PetFusionCatalog.allRecipes.size)
+        assertEquals(25, PetFusionCatalog.allRecipes.size)
         PetFusionCatalog.allRecipes.forEach { recipe ->
             assertTrue(recipe.resultSpecies.isHybrid)
-            assertEquals(2, recipe.resultSpecies.elements.size)
+            assertTrue(recipe.resultSpecies.elements.size >= 2)
         }
     }
 
     @Test
     fun validateFusionRequiresTwoDistinctSanctuaryAdults() {
         val emberAdult = sanctuaryPet("p1", "ember_newt", PetStage.ADULT)
-        val pebbleAdult = sanctuaryPet("p2", "pebble_tortoise", PetStage.ADULT)
-        val teen = sanctuaryPet("p3", "bramble_pup", PetStage.TEEN)
+        val brambleAdult = sanctuaryPet("p2", "bramble_pup", PetStage.ADULT)
+        val teen = sanctuaryPet("p3", "zephyr_lynx", PetStage.TEEN)
         val equipped = sanctuaryPet("p4", "rime_fox", PetStage.ADULT, PetCustodyRole.ACTIVE_PARTNER, "player-1")
         val onExp = sanctuaryPet("p5", "wisp_owl", PetStage.ADULT, PetCustodyRole.EXPEDITION, null)
 
-        val valid = PetFusionCatalog.validateFusion(emberAdult, pebbleAdult)
+        val valid = PetFusionCatalog.validateFusion(emberAdult, brambleAdult)
         val validResult = assertIs<PetFusionValidation.Valid>(valid)
-        assertEquals(PetSpeciesCatalog.MagmaDrake, validResult.recipe.resultSpecies)
+        assertEquals(PetSpeciesCatalog.CinderStag, validResult.recipe.resultSpecies)
 
         assertIs<PetFusionValidation.Invalid>(PetFusionCatalog.validateFusion(emberAdult, emberAdult))
         assertIs<PetFusionValidation.Invalid>(PetFusionCatalog.validateFusion(emberAdult, teen))
@@ -188,7 +188,7 @@ class WorldBossAndFusionTest {
             hatchStepsRemaining = PetProgression.RARE_EGG_HATCH_STEPS,
         )
         assertEquals(3_500, PetProgression.eggHatchTargetSteps(magmaEgg))
-        assertTrue(ExpeditionResolver.isElementMatched(magmaEgg, HexBiome.MISTY_BOG))
+        assertTrue(ExpeditionResolver.isElementMatched(magmaEgg, HexBiome.EMBER_CALDERA))
         assertTrue(ExpeditionResolver.isElementMatched(magmaEgg, HexBiome.MOSSY_QUARRY))
         assertFalse(ExpeditionResolver.isElementMatched(magmaEgg, HexBiome.FROSTPEAK_RIDGE))
 

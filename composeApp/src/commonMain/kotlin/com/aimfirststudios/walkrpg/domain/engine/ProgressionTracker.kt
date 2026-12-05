@@ -243,7 +243,7 @@ object ProgressionTracker {
         val hatchedPetsInTribe = tribePets.count { it.pet.stage != PetStage.EGG }.toLong()
         val nonStarterHexes = exploredHexes.count { !it.isCitadel }.toLong()
         val codexCount = fusionCodex.size.toLong()
-        val estimatedCombatMonsters = (playerSkills.xpOf(com.kinhearth.domain.catalog.SkillType.COMBAT) / 18L)
+        val estimatedCombatMonsters = (playerSkills.xpOf(com.kinhearth.domain.catalog.SkillType.SLAYING) / 18L)
 
         return ProgressionCounters(
             totalStepsWalked = max(totalMembershipSteps, existingCounters?.totalStepsWalked ?: 0L),

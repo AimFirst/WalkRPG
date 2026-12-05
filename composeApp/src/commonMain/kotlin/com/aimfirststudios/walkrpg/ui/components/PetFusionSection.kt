@@ -28,6 +28,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -120,7 +121,7 @@ fun PetFusionAltarCard(
             }
 
             Text(
-                text = "Fusion Codex: $discoveredHybrids / ${PetSpeciesCatalog.hybridSpecies.size} Hybrids Discovered",
+                text = "Fusion Codex: $discoveredHybrids / ${PetFusionCatalog.allRecipes.size} Fusions (${PetSpeciesCatalog.TOTAL_CODEX_ENTRIES} Total Entries)",
                 style = MaterialTheme.typography.labelSmall,
                 color = KinhearthPalette.Parchment,
             )
@@ -211,13 +212,13 @@ fun PetFusionBottomSheet(
                 color = KinhearthPalette.HearthAmber,
             )
             Text(
-                text = "Choose two resting Sanctuary Adults (Lv. 20+) to merge into a Hybrid Egg with inherited passive traits.",
+                text = "Choose two resting Sanctuary Adults (Lv. 20+) to merge. Slot 1 (Primary) + Slot 2 (Secondary) order determines Dual-Element hybrids!",
                 style = MaterialTheme.typography.bodySmall,
                 color = KinhearthPalette.MutedSage,
             )
 
             Text(
-                text = "First Adult",
+                text = "1. Primary Parent (Slot 1 Element)",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 color = KinhearthPalette.MossGreen,
@@ -231,12 +232,30 @@ fun PetFusionBottomSheet(
                 )
             }
 
-            Text(
-                text = "Second Adult",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = KinhearthPalette.MossGreen,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "2. Secondary Parent (Slot 2 Element)",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = KinhearthPalette.MossGreen,
+                )
+                if (selectedAId != null && selectedBId != null) {
+                    TextButton(
+                        onClick = {
+                            val prevA = selectedAId
+                            selectedAId = selectedBId
+                            selectedBId = prevA
+                        },
+                        enabled = !isBusy,
+                    ) {
+                        Text("⇄ Swap Order")
+                    }
+                }
+            }
             eligibleAdults.forEach { entry ->
                 FusionCandidateRow(
                     entry = entry,

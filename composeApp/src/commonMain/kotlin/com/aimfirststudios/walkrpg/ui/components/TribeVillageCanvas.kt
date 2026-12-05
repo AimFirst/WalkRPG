@@ -219,6 +219,8 @@ private fun HexBiome.shortVillageTag(): String = when (this) {
     HexBiome.MISTY_BOG -> "Bog"
     HexBiome.CRYSTAL_CAVERN -> "Cavern"
     HexBiome.FROSTPEAK_RIDGE -> "Ridge"
+    HexBiome.EMBER_CALDERA -> "Caldera"
+    HexBiome.ASTRAL_SANCTUM -> "Astral"
 }
 
 private fun HexBiome.markerColor(): Color = when (this) {
@@ -228,6 +230,8 @@ private fun HexBiome.markerColor(): Color = when (this) {
     HexBiome.MISTY_BOG -> Color(0xFF7FD19E)
     HexBiome.CRYSTAL_CAVERN -> Color(0xFFC59BFF)
     HexBiome.FROSTPEAK_RIDGE -> Color(0xFF8BE0FF)
+    HexBiome.EMBER_CALDERA -> Color(0xFFFF7B3A)
+    HexBiome.ASTRAL_SANCTUM -> Color(0xFFD2A3FF)
 }
 
 data class VillageSceneLayout(

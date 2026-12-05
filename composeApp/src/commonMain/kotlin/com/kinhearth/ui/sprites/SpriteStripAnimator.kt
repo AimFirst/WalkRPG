@@ -17,11 +17,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.semantics.contentDescription as semanticsContentDescription
 import androidx.compose.ui.semantics.semantics
@@ -31,8 +33,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
+import com.aimfirststudios.walkrpg.domain.model.PetStage
+import com.kinhearth.domain.catalog.PetSpeciesInfo
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import org.jetbrains.compose.resources.imageResource
 
 /**
@@ -326,4 +333,143 @@ fun SpriteStripAnimator(
         colorFilter = colorFilter,
         contentDescription = contentDescription,
     )
+}
+
+/**
+ * Renders a pet species sprite with an optional Ascended aura, luminous crown crest, and
+ * prism sparkles derived from [SpriteRegistry.ascendedVisualForSpecies].
+ */
+@Composable
+fun AscendedPetSpriteAnimator(
+    species: PetSpeciesInfo,
+    isAscended: Boolean,
+    stage: PetStage = PetStage.ADULT,
+    modifier: Modifier = Modifier,
+    flipHorizontal: Boolean = false,
+    alpha: Float = 1f,
+    fallbackTint: Color = Color(0xFF49AD6F),
+    fallbackBadgeText: String? = null,
+    colorFilter: ColorFilter? = null,
+    contentDescription: String? = null,
+) {
+    val baseSpec = species.spriteForStage(stage)
+    if (!isAscended) {
+        SpriteStripAnimator(
+            spec = baseSpec,
+            modifier = modifier,
+            flipHorizontal = flipHorizontal,
+            alpha = alpha,
+            fallbackTint = fallbackTint,
+            fallbackBadgeText = fallbackBadgeText,
+            colorFilter = colorFilter,
+            contentDescription = contentDescription,
+        )
+        return
+    }
+
+    val visual = SpriteRegistry.ascendedVisualForSpecies(species)
+    val auraColor = Color(visual.auraColorHex)
+    val crownColor = Color(visual.crownColorHex)
+    val hiColor = Color(visual.highlightColorHex)
+    val transition = rememberInfiniteTransition(label = "ascended_${species.speciesKey}")
+    val pulsePhase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "ascendedPulse_${species.speciesKey}",
+    )
+
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        if (colorFilter == null) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val cx = size.width * 0.5f
+                val cy = size.height * 0.54f
+                val pulse = 1f + sin(pulsePhase) * 0.06f
+                val ringRadius = size.minDimension * 0.44f * pulse
+
+                // Radiant aura halo
+                drawCircle(
+                    color = auraColor.copy(alpha = 0.22f * alpha),
+                    radius = ringRadius,
+                    center = Offset(cx, cy),
+                )
+                drawCircle(
+                    color = crownColor.copy(alpha = 0.65f * alpha),
+                    radius = ringRadius,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = (size.minDimension * 0.045f).coerceAtLeast(1.5f)),
+                )
+            }
+        }
+
+        SpriteStripAnimator(
+            spec = if (stage == PetStage.ADULT) visual.baseSprite else baseSpec,
+            modifier = Modifier.fillMaxSize(),
+            flipHorizontal = flipHorizontal,
+            alpha = alpha,
+            fallbackTint = auraColor,
+            fallbackBadgeText = fallbackBadgeText,
+            colorFilter = colorFilter ?: ColorFilter.tint(hiColor.copy(alpha = 0.14f), BlendMode.SrcAtop),
+            contentDescription = contentDescription,
+        )
+
+        if (colorFilter == null) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val cx = size.width * 0.5f
+                val crownY = size.height * 0.13f + sin(pulsePhase) * (size.height * 0.02f)
+                val pip = (size.minDimension * 0.08f).coerceIn(2f, 5f)
+                // Pixel-styled Ascended Crown Crest
+                when (visual.crownStyle) {
+                    AscendedCrownStyle.TERRA_LAUREL -> {
+                        drawRect(crownColor.copy(alpha = alpha), Offset(cx - pip * 2f, crownY), Size(pip * 4f, pip * 0.8f))
+                        drawRect(hiColor.copy(alpha = alpha), Offset(cx - pip * 0.6f, crownY - pip), Size(pip * 1.2f, pip))
+                    }
+                    AscendedCrownStyle.FROST_DIADEM -> {
+                        drawRect(crownColor.copy(alpha = alpha), Offset(cx - pip * 1.8f, crownY), Size(pip * 3.6f, pip * 0.8f))
+                        drawRect(hiColor.copy(alpha = alpha), Offset(cx - pip * 1.5f, crownY - pip), Size(pip * 0.8f, pip))
+                        drawRect(hiColor.copy(alpha = alpha), Offset(cx - pip * 0.4f, crownY - pip * 1.3f), Size(pip * 0.8f, pip * 1.3f))
+                        drawRect(hiColor.copy(alpha = alpha), Offset(cx + pip * 0.7f, crownY - pip), Size(pip * 0.8f, pip))
+                    }
+                    AscendedCrownStyle.EMBER_HALO -> {
+                        drawCircle(
+                            color = crownColor.copy(alpha = 0.9f * alpha),
+                            radius = pip * 1.8f,
+                            center = Offset(cx, crownY),
+                            style = Stroke(width = (pip * 0.55f).coerceAtLeast(1.5f)),
+                        )
+                    }
+                    AscendedCrownStyle.GALE_CREST -> {
+                        drawRect(crownColor.copy(alpha = alpha), Offset(cx - pip * 2.2f, crownY), Size(pip * 1.6f, pip * 0.7f))
+                        drawRect(crownColor.copy(alpha = alpha), Offset(cx + pip * 0.6f, crownY), Size(pip * 1.6f, pip * 0.7f))
+                        drawRect(hiColor.copy(alpha = alpha), Offset(cx - pip * 0.5f, crownY - pip * 0.8f), Size(pip, pip))
+                    }
+                    AscendedCrownStyle.ASTRAL_CIRCLET -> {
+                        drawCircle(
+                            color = crownColor.copy(alpha = 0.85f * alpha),
+                            radius = pip * 1.9f,
+                            center = Offset(cx, crownY),
+                            style = Stroke(width = (pip * 0.45f).coerceAtLeast(1.2f)),
+                        )
+                        drawRect(hiColor.copy(alpha = alpha), Offset(cx - pip * 0.45f, crownY - pip * 0.45f), Size(pip * 0.9f, pip * 0.9f))
+                    }
+                }
+
+                // Orbiting prism sparks
+                val orbitR = size.minDimension * 0.38f
+                for (i in 0 until 2) {
+                    val angle = pulsePhase + i * PI.toFloat()
+                    val sx = cx + cos(angle) * orbitR
+                    val sy = size.height * 0.50f + sin(angle) * (orbitR * 0.55f)
+                    drawRect(
+                        color = hiColor.copy(alpha = 0.85f * alpha),
+                        topLeft = Offset(sx - pip * 0.4f, sy - pip * 0.4f),
+                        size = Size(pip * 0.8f, pip * 0.8f),
+                    )
+                }
+            }
+        }
+    }
 }

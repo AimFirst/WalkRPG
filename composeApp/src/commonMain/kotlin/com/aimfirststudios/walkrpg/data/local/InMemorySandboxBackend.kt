@@ -623,7 +623,7 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         )
 
         val skillMap = playerSkillsByPlayerId.getOrPut(player.id) { mutableMapOf() }
-        skillMap[SkillType.COMBAT] = updatedCombatSkill
+        skillMap[SkillType.SLAYING] = updatedCombatSkill
 
         val personalMap = playerInventories.getOrPut(player.id) { mutableMapOf() }
         resolution.rawItemDrops.forEach { (itemKey, qty) ->
@@ -707,6 +707,34 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
         slot: EquipmentSlot,
     ) {
         playerEquipmentByPlayerId[playerId]?.remove(slot)
+    }
+
+    override suspend fun setEquipmentRunes(
+        playerId: String,
+        slot: EquipmentSlot,
+        socketedRuneIds: List<String>,
+        consumedRuneKey: String?,
+        refundedRuneKey: String?,
+        updatedInventory: InventoryMap,
+    ) {
+        val personalMap = playerInventories.getOrPut(playerId) { mutableMapOf() }
+        if (consumedRuneKey != null) {
+            personalMap[consumedRuneKey] = updatedInventory.quantityOf(consumedRuneKey).coerceAtLeast(0L)
+        }
+        if (refundedRuneKey != null) {
+            personalMap[refundedRuneKey] = updatedInventory.quantityOf(refundedRuneKey).coerceAtLeast(0L)
+        }
+        val eqMap = playerEquipmentByPlayerId[playerId] ?: return
+        val existing = eqMap[slot] ?: return
+        eqMap[slot] = existing.copy(socketedRuneIds = socketedRuneIds)
+    }
+
+    override suspend fun savePlayerSkill(
+        playerId: String,
+        updatedSkill: PlayerSkill,
+    ) {
+        val skillMap = playerSkillsByPlayerId.getOrPut(playerId) { mutableMapOf() }
+        skillMap[updatedSkill.skillType] = updatedSkill
     }
 
     override suspend fun startCraftingJob(
@@ -1244,6 +1272,59 @@ class InMemorySandboxBackend : AuthRepository, KinhearthRepository {
             summary = summary,
         )
         return hybridEgg
+    }
+
+    @OptIn(ExperimentalTime::class)
+    override suspend fun ascendTribePet(
+        playerId: String,
+        tribeId: String,
+        petId: String,
+        essenceKey: String,
+        essenceCost: Int,
+        shardCost: Int,
+        updatedPet: Pet,
+        updatedBondingSkill: PlayerSkill,
+    ): Pet {
+        val existing = petsById[petId] ?: error("Companion not found.")
+        require(existing.originTribeId == tribeId) { "Companion does not belong to your tribe." }
+        require(!existing.isAscended && existing.stage == PetStage.ADULT && existing.level >= PetProgression.MAX_PET_LEVEL) {
+            "Only un-ascended Adult Lv.50 companions can Ascend."
+        }
+        val personalMap = playerInventories.getOrPut(playerId) { mutableMapOf() }
+        val shards = personalMap[ArenaRewardItem.StarlightShard.id] ?: 0L
+        val essences = personalMap[essenceKey] ?: 0L
+        require(shards >= shardCost && essences >= essenceCost) {
+            "Insufficient Starlight Shards or Elemental Essence for Ascension."
+        }
+        personalMap[ArenaRewardItem.StarlightShard.id] = shards - shardCost
+        personalMap[essenceKey] = essences - essenceCost
+
+        petsById[petId] = updatedPet
+        val skillMap = playerSkillsByPlayerId.getOrPut(playerId) { mutableMapOf() }
+        skillMap[updatedBondingSkill.skillType] = updatedBondingSkill
+
+        val speciesKey = updatedPet.speciesInfo.speciesKey
+        val codexMap = fusionCodexByTribe.getOrPut(tribeId) { mutableMapOf() }
+        val prevCodex = codexMap[speciesKey]
+        codexMap[speciesKey] = prevCodex?.copy(ascendedDiscovered = true)
+            ?: TribeFusionCodexEntry(
+                tribeId = tribeId,
+                resultSpecies = speciesKey,
+                parentASpecies = speciesKey,
+                parentBSpecies = speciesKey,
+                discoveredByPlayerId = playerId,
+                discoveredAtEpochMillis = Clock.System.now().toEpochMilliseconds(),
+                ascendedDiscovered = true,
+            )
+
+        val playerName = playersByUserId.values.firstOrNull { it.id == playerId }?.displayName ?: "A Tamer"
+        logTribeActivity(
+            tribeId = tribeId,
+            actorPlayerId = playerId,
+            eventType = "pet_ascended",
+            summary = "$playerName Ascended ${updatedPet.name} (${updatedPet.speciesInfo.displayName})!",
+        )
+        return updatedPet
     }
 
     override fun observeWorldBoss(tribeId: String): Flow<TribeWorldBoss> =

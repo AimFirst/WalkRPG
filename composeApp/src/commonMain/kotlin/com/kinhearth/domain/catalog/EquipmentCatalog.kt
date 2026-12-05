@@ -67,6 +67,13 @@ sealed class EquipmentItem(
     val tradeoffSummary: String,
     val stats: EquipmentStats,
 ) : ItemDefinition {
+    val runeSocketCount: Int
+        get() = when {
+            tier >= 5 -> 2
+            tier >= 3 -> 1
+            else -> 0
+        }
+
     override val sprite: SpriteSpec
         get() = SpriteSpec(
             resourceKey = "item_$id",
@@ -130,6 +137,34 @@ sealed class EquipmentItem(
         ),
     )
 
+    data object CalderaGreatsword : EquipmentItem(
+        id = "caldera_greatsword",
+        displayName = "Caldera Greatsword",
+        slot = EquipmentSlot.WEAPON,
+        tier = 4,
+        description = "Volcanic obsidian-steel greatsword forged with Tier 4 Essence (1 Rune Socket).",
+        tradeoffSummary = "T4 ATK (+34), +15% Crit/Rare, +30% Beast Dmg • 1 Socket",
+        stats = EquipmentStats(
+            attack = 34,
+            critRareDropChanceBonus = 0.15,
+            beastDamageBonusPct = 0.30,
+        ),
+    )
+
+    data object AstralSovereignBlade : EquipmentItem(
+        id = "astral_sovereign_blade",
+        displayName = "Astral Sovereign Blade",
+        slot = EquipmentSlot.WEAPON,
+        tier = 5,
+        description = "Celestial starforged edge tempered with Tier 5 Essence (2 Rune Sockets).",
+        tradeoffSummary = "T5 Apex ATK (+46), +20% Crit/Rare, +35% Beast Dmg • 2 Sockets",
+        stats = EquipmentStats(
+            attack = 46,
+            critRareDropChanceBonus = 0.20,
+            beastDamageBonusPct = 0.35,
+        ),
+    )
+
     // Boots
     data object SwiftleafBoots : EquipmentItem(
         id = "swiftleaf_boots",
@@ -169,6 +204,36 @@ sealed class EquipmentItem(
             stepsPerActionReduction = 8,
             foragingYieldBonusPct = 0.15,
             critRareDropChanceBonus = 0.05,
+        ),
+    )
+
+    data object CinderstepSabatons : EquipmentItem(
+        id = "cinderstep_sabatons",
+        displayName = "Cinderstep Sabatons",
+        slot = EquipmentSlot.BOOTS,
+        tier = 4,
+        description = "Volcanic ash-forged greaves balancing swift stride with heavy protection (1 Rune Socket).",
+        tradeoffSummary = "-10 steps/action +12 DEF +18% Foraging • 1 Socket",
+        stats = EquipmentStats(
+            defense = 12,
+            stepsPerActionReduction = 10,
+            foragingYieldBonusPct = 0.18,
+            miningYieldBonusPct = 0.15,
+        ),
+    )
+
+    data object CelestialStrideGreaves : EquipmentItem(
+        id = "celestial_stride_greaves",
+        displayName = "Celestial Stride Greaves",
+        slot = EquipmentSlot.BOOTS,
+        tier = 5,
+        description = "Star-woven expedition sabatons gliding across Astral Sanctum trails (2 Rune Sockets).",
+        tradeoffSummary = "-13 steps/action +16 DEF +25% Foraging +10% Crit • 2 Sockets",
+        stats = EquipmentStats(
+            defense = 16,
+            stepsPerActionReduction = 13,
+            foragingYieldBonusPct = 0.25,
+            critRareDropChanceBonus = 0.10,
         ),
     )
 
@@ -227,6 +292,36 @@ sealed class EquipmentItem(
         ),
     )
 
+    data object ObsidianAegisPlate : EquipmentItem(
+        id = "obsidian_aegis_plate",
+        displayName = "Obsidian Aegis Plate",
+        slot = EquipmentSlot.ARMOR,
+        tier = 4,
+        description = "Tempered caldera-basalt plate forged to withstand Tier 4 Wardens (1 Rune Socket).",
+        tradeoffSummary = "T4 Armor (+36 DEF, +160 Max HP, +25% Monster DEF) • 1 Socket",
+        stats = EquipmentStats(
+            defense = 36,
+            maxHpBonus = 160,
+            monsterZoneDefenseBonusPct = 0.25,
+            lootCapacityBonusPct = 0.15,
+        ),
+    )
+
+    data object StarweaverRegalia : EquipmentItem(
+        id = "starweaver_regalia",
+        displayName = "Starweaver Regalia",
+        slot = EquipmentSlot.ARMOR,
+        tier = 5,
+        description = "Radiant astral-plated war-mantle crowned with twin rune sockets (2 Rune Sockets).",
+        tradeoffSummary = "T5 Apex Armor (+48 DEF, +220 Max HP, +30% Monster DEF) • 2 Sockets",
+        stats = EquipmentStats(
+            defense = 48,
+            maxHpBonus = 220,
+            monsterZoneDefenseBonusPct = 0.30,
+            lootCapacityBonusPct = 0.25,
+        ),
+    )
+
     // Relics
     data object BeastcallerBell : EquipmentItem(
         id = "beastcaller_bell",
@@ -281,6 +376,38 @@ sealed class EquipmentItem(
             critRareDropChanceBonus = 0.15,
         ),
     )
+
+    data object CalderaEmberSigil : EquipmentItem(
+        id = "caldera_ember_sigil",
+        displayName = "Caldera Ember Sigil",
+        slot = EquipmentSlot.RELIC,
+        tier = 4,
+        description = "Molten volcanic talisman empowering strikes and companion Spirit (1 Rune Socket).",
+        tradeoffSummary = "+12 ATK, +12 DEF, +80 Max HP, +30% Pet XP • 1 Socket",
+        stats = EquipmentStats(
+            attack = 12,
+            defense = 12,
+            maxHpBonus = 80,
+            petXpBonusPct = 0.30,
+            critRareDropChanceBonus = 0.18,
+        ),
+    )
+
+    data object AstralCrownRelic : EquipmentItem(
+        id = "astral_crown_relic",
+        displayName = "Astral Crown Relic",
+        slot = EquipmentSlot.RELIC,
+        tier = 5,
+        description = "Sanctum-forged starlight diadem uniting hero might and companion mastery (2 Rune Sockets).",
+        tradeoffSummary = "+18 ATK, +16 DEF, +120 Max HP, +40% Pet XP, +22% Crit • 2 Sockets",
+        stats = EquipmentStats(
+            attack = 18,
+            defense = 16,
+            maxHpBonus = 120,
+            petXpBonusPct = 0.40,
+            critRareDropChanceBonus = 0.22,
+        ),
+    )
 }
 
 object EquipmentCatalog {
@@ -289,17 +416,25 @@ object EquipmentCatalog {
         EquipmentItem.FlintDagger,
         EquipmentItem.SunfireBlade,
         EquipmentItem.StarfrostBlade,
+        EquipmentItem.CalderaGreatsword,
+        EquipmentItem.AstralSovereignBlade,
         EquipmentItem.SwiftleafBoots,
         EquipmentItem.IronshodGreaves,
         EquipmentItem.WindstriderSandals,
+        EquipmentItem.CinderstepSabatons,
+        EquipmentItem.CelestialStrideGreaves,
         EquipmentItem.BarkskinVest,
         EquipmentItem.PackweaverCloak,
         EquipmentItem.StoneguardPlate,
         EquipmentItem.GlacierforgedMail,
+        EquipmentItem.ObsidianAegisPlate,
+        EquipmentItem.StarweaverRegalia,
         EquipmentItem.BeastcallerBell,
         EquipmentItem.WayfinderLantern,
         EquipmentItem.HearthstoneCharm,
         EquipmentItem.StarlightAegisRune,
+        EquipmentItem.CalderaEmberSigil,
+        EquipmentItem.AstralCrownRelic,
     )
 
     private val byIdMap: Map<String, EquipmentItem> = all.associateBy { it.id }

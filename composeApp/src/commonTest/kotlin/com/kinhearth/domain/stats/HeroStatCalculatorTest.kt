@@ -92,12 +92,10 @@ class HeroStatCalculatorTest {
         )
         val skills = PlayerSkillsMap(
             skills = mapOf(
-                SkillType.COMBAT to PlayerSkill("p-1", SkillType.COMBAT, level = 4, xp = 600L),
-                SkillType.WOODCUTTING to PlayerSkill("p-1", SkillType.WOODCUTTING, level = 3, xp = 300L),
-                SkillType.MINING to PlayerSkill("p-1", SkillType.MINING, level = 2, xp = 100L),
-                SkillType.HERBALISM to PlayerSkill("p-1", SkillType.HERBALISM, level = 3, xp = 300L),
-                SkillType.BEAST_TAMING to PlayerSkill("p-1", SkillType.BEAST_TAMING, level = 4, xp = 600L),
-                SkillType.CRAFTING to PlayerSkill("p-1", SkillType.CRAFTING, level = 2, xp = 100L),
+                SkillType.SLAYING to PlayerSkill("p-1", SkillType.SLAYING, level = 4, xp = 600L),
+                SkillType.FORAGING to PlayerSkill("p-1", SkillType.FORAGING, level = 3, xp = 300L),
+                SkillType.BONDING to PlayerSkill("p-1", SkillType.BONDING, level = 4, xp = 600L),
+                SkillType.FORGING to PlayerSkill("p-1", SkillType.FORGING, level = 2, xp = 100L),
             )
         )
         val loadout = PlayerLoadout.empty()

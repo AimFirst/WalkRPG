@@ -15,9 +15,11 @@ import com.kinhearth.domain.catalog.EquipmentCatalog
 import com.kinhearth.domain.catalog.HomesteadCatalog
 import com.kinhearth.domain.catalog.MonsterCatalog
 import com.kinhearth.domain.catalog.OnboardingCatalog
+import com.kinhearth.domain.catalog.PetFusionCatalog
 import com.kinhearth.domain.catalog.PetSpeciesCatalog
 import com.kinhearth.domain.catalog.ProgressionMaterialCatalog
 import com.kinhearth.domain.catalog.ResourceNodeCatalog
+import com.kinhearth.domain.catalog.RuneCatalog
 import com.kinhearth.domain.catalog.SharedTribeQuestCatalog
 import com.kinhearth.domain.catalog.WorldBossCatalog
 import kotlin.test.Test
@@ -49,6 +51,10 @@ class SpriteRegistryVerificationTest {
         "pet_frostling_hatchling",
         "pet_mosskit_egg",
         "pet_mosskit_hatchling",
+        "pet_pebble_tortoise_egg",
+        "pet_pebble_tortoise_adolescent",
+        "pet_pebble_tortoise_teen",
+        "pet_pebble_tortoise_adult",
         "pet_starwisp_egg",
         "pet_starwisp_hatchling",
     )
@@ -111,6 +117,9 @@ class SpriteRegistryVerificationTest {
         }
         EquipmentCatalog.all.forEach { gear ->
             add(CatalogSpriteEntry("EquipmentCatalog", gear.id, gear.sprite))
+        }
+        RuneCatalog.all.forEach { rune ->
+            add(CatalogSpriteEntry("RuneCatalog", rune.id, rune.sprite))
         }
 
         // 5. Resource Nodes
@@ -220,6 +229,7 @@ class SpriteRegistryVerificationTest {
             "ConsumableCatalog.stamina" to ConsumableCatalog.allStaminaConsumables.map { it.sprite.resourceKey },
             "ArenaRewardCatalog" to ArenaRewardCatalog.all.map { it.sprite.resourceKey },
             "ProgressionMaterialCatalog" to ProgressionMaterialCatalog.all.map { it.sprite.resourceKey },
+            "RuneCatalog" to RuneCatalog.all.map { it.sprite.resourceKey },
             "EquipmentCatalog" to EquipmentCatalog.all.map { it.sprite.resourceKey },
             "ResourceNodeCatalog" to ResourceNodeCatalog.all.map { it.sprite.resourceKey },
             "MonsterCatalog" to MonsterCatalog.all.map { it.sprite.resourceKey },
@@ -247,6 +257,28 @@ class SpriteRegistryVerificationTest {
             orphanedRegisteredKeys.isEmpty(),
             "Orphaned keys in SpriteRegistry not referenced by any catalog or legacy starter set: $orphanedRegisteredKeys",
         )
+
+        // Verify full 60-entry Pet Matrix (30 standard species + 30 Ascended variants) and all 25 Fusion recipes
+        assertEquals(30, PetSpeciesCatalog.allSpecies.size)
+        assertEquals(60, PetSpeciesCatalog.TOTAL_CODEX_ENTRIES)
+        assertEquals(25, PetFusionCatalog.allRecipes.size)
+        PetSpeciesCatalog.allSpecies.forEach { species ->
+            assertTrue(
+                species.ascendedVariantKey in SpriteRegistry.registeredAscendedKeys,
+                "Missing Ascended variant registration for ${species.ascendedVariantKey}",
+            )
+            val ascendedVisual = SpriteRegistry.ascendedVisualForSpecies(species)
+            assertTrue(
+                SpriteRegistry.hasAsset(ascendedVisual.baseSprite.resourceKey),
+                "Ascended visual references missing base adult sprite ${ascendedVisual.baseSprite.resourceKey}",
+            )
+        }
+        PetFusionCatalog.allRecipes.forEach { recipe ->
+            assertTrue(SpriteRegistry.hasAsset(recipe.parentA.spriteForStage(PetStage.ADULT).resourceKey))
+            assertTrue(SpriteRegistry.hasAsset(recipe.parentB.spriteForStage(PetStage.ADULT).resourceKey))
+            assertTrue(SpriteRegistry.hasAsset(recipe.resultSpecies.spriteForStage(PetStage.EGG).resourceKey))
+            assertTrue(SpriteRegistry.hasAsset(recipe.resultSpecies.spriteForStage(PetStage.ADULT).resourceKey))
+        }
     }
 
     @Test
@@ -277,6 +309,7 @@ class SpriteRegistryVerificationTest {
             ConsumableCatalog.allStaminaConsumables.forEach { add(it.id) }
             ArenaRewardCatalog.all.forEach { add(it.id) }
             ProgressionMaterialCatalog.all.forEach { add(it.id) }
+            RuneCatalog.all.forEach { add(it.id) }
         }
         allItemIds.forEach { itemId ->
             val resolvedSprite = ItemDisplayResolver.resolve(itemId).sprite

@@ -44,7 +44,7 @@ class AdventureSummaryAggregationTest {
         // Woodcutting at 95 XP (5 XP away from Lv.2 since Lv.1 requires 100 XP)
         val skills = PlayerSkillsMap(
             skills = mapOf(
-                SkillType.WOODCUTTING to PlayerSkill(player.id, SkillType.WOODCUTTING, level = 1, xp = 95L),
+                SkillType.FORAGING to PlayerSkill(player.id, SkillType.FORAGING, level = 1, xp = 95L),
             )
         )
         val hex = ExploredHex(
@@ -81,13 +81,13 @@ class AdventureSummaryAggregationTest {
         assertTrue(result.skillProgressDeltas.isNotEmpty())
         assertTrue(result.skillProgressDeltas.all { it.xpGained > 0 })
         val woodcuttingDelta = assertNotNull(
-            result.skillProgressDeltas.firstOrNull { it.skillKey == SkillType.WOODCUTTING.dbKey }
+            result.skillProgressDeltas.firstOrNull { it.skillKey == SkillType.FORAGING.dbKey }
         )
         assertEquals(1, woodcuttingDelta.levelBefore)
         assertTrue(woodcuttingDelta.levelAfter >= 2)
         assertTrue(woodcuttingDelta.leveledUp)
         assertEquals(0.95f, woodcuttingDelta.progressFractionBefore, 0.001f)
-        val expectedAfterSnap = SkillCatalog.progressSnapshot(result.updatedSkills.xpOf(SkillType.WOODCUTTING))
+        val expectedAfterSnap = SkillCatalog.progressSnapshot(result.updatedSkills.xpOf(SkillType.FORAGING))
         assertEquals(expectedAfterSnap.level, woodcuttingDelta.levelAfter)
         assertEquals(expectedAfterSnap.progressFraction, woodcuttingDelta.progressFractionAfter, 0.001f)
     }

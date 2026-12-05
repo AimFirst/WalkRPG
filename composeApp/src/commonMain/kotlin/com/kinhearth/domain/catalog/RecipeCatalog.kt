@@ -18,6 +18,7 @@ enum class RecipeCategory(val label: String) {
     ARMOR("Armor"),
     BOOTS("Boots"),
     RELIC("Relics"),
+    RUNE("Runes"),
     TREAT("Treats"),
     MEAL("Meals"),
 }
@@ -118,6 +119,29 @@ sealed class CraftRecipe(
         category = RecipeCategory.MEAL,
         station = CraftingStation.ALCHEMY_LAB,
         tier = tier,
+        requiredBuildingLevel = requiredBuildingLevel,
+        materialCosts = materialCosts,
+        catalystCosts = catalystCosts,
+        baseDurationSeconds = baseDurationSeconds,
+        craftingXpReward = craftingXpReward,
+    )
+
+    sealed class RuneRecipe(
+        val rune: ElementalRuneItem,
+        materialCosts: Map<ItemKey, Long>,
+        catalystCosts: Map<String, Long>,
+        baseDurationSeconds: Long,
+        craftingXpReward: Long,
+        requiredBuildingLevel: Int = ProgressionTierCatalog.forTier(rune.tier).requiredAlchemyLabLevel,
+    ) : CraftRecipe(
+        id = rune.id,
+        outputItemId = rune.id,
+        outputQuantity = 1L,
+        displayName = rune.displayName,
+        description = rune.description,
+        category = RecipeCategory.RUNE,
+        station = CraftingStation.ALCHEMY_LAB,
+        tier = rune.tier,
         requiredBuildingLevel = requiredBuildingLevel,
         materialCosts = materialCosts,
         catalystCosts = catalystCosts,
@@ -233,6 +257,74 @@ sealed class CraftRecipe(
         craftingXpReward = 230L,
     )
 
+    // Tier 4 Blacksmith Equipment (Blacksmith Lv. 4)
+    data object CraftCalderaGreatsword : EquipmentRecipe(
+        equipment = EquipmentItem.CalderaGreatsword,
+        materialCosts = mapOf(ItemKey.OAK_WOOD to 140L, ItemKey.RIVER_STONE to 170L, ItemKey.IRON_ORE to 210L),
+        catalystCosts = mapOf(
+            ProgressionMaterialItem.Tier4Essence.id to 26L,
+            ArenaRewardItem.Tier4MonsterTrophy.id to 14L,
+        ),
+        baseDurationSeconds = 260L,
+        craftingXpReward = 290L,
+    )
+
+    data object CraftObsidianAegisPlate : EquipmentRecipe(
+        equipment = EquipmentItem.ObsidianAegisPlate,
+        materialCosts = mapOf(ItemKey.OAK_WOOD to 130L, ItemKey.RIVER_STONE to 210L, ItemKey.IRON_ORE to 200L),
+        catalystCosts = mapOf(
+            ProgressionMaterialItem.Tier4Essence.id to 26L,
+            ArenaRewardItem.Tier4MonsterTrophy.id to 14L,
+        ),
+        baseDurationSeconds = 270L,
+        craftingXpReward = 300L,
+    )
+
+    data object CraftCinderstepSabatons : EquipmentRecipe(
+        equipment = EquipmentItem.CinderstepSabatons,
+        materialCosts = mapOf(ItemKey.OAK_WOOD to 150L, ItemKey.RIVER_STONE to 145L, ItemKey.IRON_ORE to 165L),
+        catalystCosts = mapOf(
+            ProgressionMaterialItem.Tier4Essence.id to 22L,
+            ArenaRewardItem.Tier4MonsterTrophy.id to 12L,
+        ),
+        baseDurationSeconds = 240L,
+        craftingXpReward = 270L,
+    )
+
+    // Tier 5 Blacksmith Equipment (Blacksmith Lv. 5)
+    data object CraftAstralSovereignBlade : EquipmentRecipe(
+        equipment = EquipmentItem.AstralSovereignBlade,
+        materialCosts = mapOf(ItemKey.OAK_WOOD to 180L, ItemKey.RIVER_STONE to 220L, ItemKey.IRON_ORE to 280L),
+        catalystCosts = mapOf(
+            ProgressionMaterialItem.Tier5Essence.id to 30L,
+            ArenaRewardItem.Tier5MonsterTrophy.id to 16L,
+        ),
+        baseDurationSeconds = 320L,
+        craftingXpReward = 380L,
+    )
+
+    data object CraftStarweaverRegalia : EquipmentRecipe(
+        equipment = EquipmentItem.StarweaverRegalia,
+        materialCosts = mapOf(ItemKey.OAK_WOOD to 170L, ItemKey.RIVER_STONE to 260L, ItemKey.IRON_ORE to 260L),
+        catalystCosts = mapOf(
+            ProgressionMaterialItem.Tier5Essence.id to 30L,
+            ArenaRewardItem.Tier5MonsterTrophy.id to 16L,
+        ),
+        baseDurationSeconds = 330L,
+        craftingXpReward = 390L,
+    )
+
+    data object CraftCelestialStrideGreaves : EquipmentRecipe(
+        equipment = EquipmentItem.CelestialStrideGreaves,
+        materialCosts = mapOf(ItemKey.OAK_WOOD to 200L, ItemKey.RIVER_STONE to 180L, ItemKey.IRON_ORE to 210L),
+        catalystCosts = mapOf(
+            ProgressionMaterialItem.Tier5Essence.id to 26L,
+            ArenaRewardItem.Tier5MonsterTrophy.id to 14L,
+        ),
+        baseDurationSeconds = 300L,
+        craftingXpReward = 360L,
+    )
+
     // Relics / Runes (Starlight Shards + Essence)
     data object CraftBeastcallerBell : EquipmentRecipe(
         equipment = EquipmentItem.BeastcallerBell,
@@ -270,6 +362,84 @@ sealed class CraftRecipe(
         ),
         baseDurationSeconds = 190L,
         craftingXpReward = 210L,
+    )
+
+    data object CraftCalderaEmberSigil : EquipmentRecipe(
+        equipment = EquipmentItem.CalderaEmberSigil,
+        materialCosts = mapOf(ItemKey.OAK_WOOD to 70L, ItemKey.RIVER_STONE to 90L, ItemKey.IRON_ORE to 110L),
+        catalystCosts = mapOf(
+            ProgressionMaterialItem.Tier4Essence.id to 20L,
+            ArenaRewardItem.StarlightShard.id to 14L,
+        ),
+        baseDurationSeconds = 250L,
+        craftingXpReward = 285L,
+    )
+
+    data object CraftAstralCrownRelic : EquipmentRecipe(
+        equipment = EquipmentItem.AstralCrownRelic,
+        materialCosts = mapOf(ItemKey.OAK_WOOD to 110L, ItemKey.RIVER_STONE to 130L, ItemKey.IRON_ORE to 150L),
+        catalystCosts = mapOf(
+            ProgressionMaterialItem.Tier5Essence.id to 24L,
+            ArenaRewardItem.StarlightShard.id to 18L,
+        ),
+        baseDurationSeconds = 310L,
+        craftingXpReward = 370L,
+    )
+
+    // Socketable Elemental Runes (Starlight Shards + Essence)
+    data object CraftTerraBastionRune : RuneRecipe(
+        rune = ElementalRuneItem.TerraBastionRune,
+        materialCosts = mapOf(ItemKey.RIVER_STONE to 40L, ItemKey.IRON_ORE to 30L),
+        catalystCosts = mapOf(
+            ArenaRewardItem.StarlightShard.id to 4L,
+            ProgressionMaterialItem.Tier3Essence.id to 8L,
+        ),
+        baseDurationSeconds = 120L,
+        craftingXpReward = 140L,
+    )
+
+    data object CraftFroststrideRune : RuneRecipe(
+        rune = ElementalRuneItem.FroststrideRune,
+        materialCosts = mapOf(ItemKey.OAK_WOOD to 35L, ItemKey.SUNBERRY to 30L),
+        catalystCosts = mapOf(
+            ArenaRewardItem.StarlightShard.id to 4L,
+            ProgressionMaterialItem.Tier3Essence.id to 8L,
+        ),
+        baseDurationSeconds = 120L,
+        craftingXpReward = 140L,
+    )
+
+    data object CraftEmberfuryRune : RuneRecipe(
+        rune = ElementalRuneItem.EmberfuryRune,
+        materialCosts = mapOf(ItemKey.IRON_ORE to 65L, ItemKey.RIVER_STONE to 50L),
+        catalystCosts = mapOf(
+            ArenaRewardItem.StarlightShard.id to 6L,
+            ProgressionMaterialItem.Tier4Essence.id to 10L,
+        ),
+        baseDurationSeconds = 160L,
+        craftingXpReward = 190L,
+    )
+
+    data object CraftGaleflowRune : RuneRecipe(
+        rune = ElementalRuneItem.GaleflowRune,
+        materialCosts = mapOf(ItemKey.OAK_WOOD to 60L, ItemKey.SUNBERRY to 45L),
+        catalystCosts = mapOf(
+            ArenaRewardItem.StarlightShard.id to 6L,
+            ProgressionMaterialItem.Tier4Essence.id to 10L,
+        ),
+        baseDurationSeconds = 160L,
+        craftingXpReward = 190L,
+    )
+
+    data object CraftAstralSovereignRune : RuneRecipe(
+        rune = ElementalRuneItem.AstralSovereignRune,
+        materialCosts = mapOf(ItemKey.IRON_ORE to 90L, ItemKey.RIVER_STONE to 80L, ItemKey.SUNBERRY to 60L),
+        catalystCosts = mapOf(
+            ArenaRewardItem.StarlightShard.id to 10L,
+            ProgressionMaterialItem.Tier5Essence.id to 14L,
+        ),
+        baseDurationSeconds = 210L,
+        craftingXpReward = 260L,
     )
 
     // Alchemy Lab Pet Treats (Herbs + Essence for T2+)
@@ -320,6 +490,26 @@ sealed class CraftRecipe(
         craftingXpReward = 75L,
     )
 
+    data object CraftCalderaCinderCake : TreatRecipe(
+        treat = PetTreatItem.CalderaCinderCake,
+        outputQuantity = 2L,
+        tier = 4,
+        materialCosts = mapOf(ItemKey.SUNBERRY to 24L, ItemKey.IRON_ORE to 10L),
+        catalystCosts = mapOf(ProgressionMaterialItem.Tier4Essence.id to 5L),
+        baseDurationSeconds = 95L,
+        craftingXpReward = 120L,
+    )
+
+    data object CraftAstralAmbrosia : TreatRecipe(
+        treat = PetTreatItem.AstralAmbrosia,
+        outputQuantity = 2L,
+        tier = 5,
+        materialCosts = mapOf(ItemKey.SUNBERRY to 36L, ItemKey.OAK_WOOD to 14L),
+        catalystCosts = mapOf(ProgressionMaterialItem.Tier5Essence.id to 6L),
+        baseDurationSeconds = 130L,
+        craftingXpReward = 175L,
+    )
+
     // Alchemy Lab Campfire Meals
     data object CraftTrailblazersStew : StaminaRecipe(
         consumable = StaminaConsumableItem.TrailblazersStew,
@@ -337,22 +527,37 @@ object RecipeCatalog {
         CraftRecipe.CraftFlintDagger,
         CraftRecipe.CraftSunfireBlade,
         CraftRecipe.CraftStarfrostBlade,
+        CraftRecipe.CraftCalderaGreatsword,
+        CraftRecipe.CraftAstralSovereignBlade,
         CraftRecipe.CraftSwiftleafBoots,
         CraftRecipe.CraftIronshodGreaves,
         CraftRecipe.CraftWindstriderSandals,
+        CraftRecipe.CraftCinderstepSabatons,
+        CraftRecipe.CraftCelestialStrideGreaves,
         CraftRecipe.CraftBarkskinVest,
         CraftRecipe.CraftPackweaverCloak,
         CraftRecipe.CraftStoneguardPlate,
         CraftRecipe.CraftGlacierforgedMail,
+        CraftRecipe.CraftObsidianAegisPlate,
+        CraftRecipe.CraftStarweaverRegalia,
         CraftRecipe.CraftBeastcallerBell,
         CraftRecipe.CraftWayfinderLantern,
         CraftRecipe.CraftHearthstoneCharm,
         CraftRecipe.CraftStarlightAegisRune,
+        CraftRecipe.CraftCalderaEmberSigil,
+        CraftRecipe.CraftAstralCrownRelic,
+        CraftRecipe.CraftTerraBastionRune,
+        CraftRecipe.CraftFroststrideRune,
+        CraftRecipe.CraftEmberfuryRune,
+        CraftRecipe.CraftGaleflowRune,
+        CraftRecipe.CraftAstralSovereignRune,
         CraftRecipe.CraftSunberryTart,
         CraftRecipe.CraftEmberSpiceBiscuit,
         CraftRecipe.CraftFrostmintWafer,
         CraftRecipe.CraftStarlightHoneyDrop,
         CraftRecipe.CraftAmberNectarTreat,
+        CraftRecipe.CraftCalderaCinderCake,
+        CraftRecipe.CraftAstralAmbrosia,
         CraftRecipe.CraftTrailblazersStew,
     )
 
@@ -375,7 +580,7 @@ object CraftingCalculator {
         achievementCraftReductionPct: Double = 0.0,
         homesteadAlchemyReductionPct: Double = 0.0,
     ): Long {
-        val skillReduction = SkillCatalog.craftingSpeedReductionPct(craftingSkillLevel)
+        val skillReduction = SkillCatalog.forgingSpeedReductionPct(craftingSkillLevel)
         val buildingReduction = when (recipe.station) {
             CraftingStation.BLACKSMITH -> BuildingCatalog.blacksmithCraftSpeedReductionPct(stationBuildingLevel)
             CraftingStation.ALCHEMY_LAB -> BuildingCatalog.alchemyCraftSpeedReductionPct(stationBuildingLevel)

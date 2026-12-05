@@ -23,18 +23,18 @@ data class ElementalMatchupPreview(
 
 /**
  * 5-Element tactical counter cycle for Arena Bounties & Apex Wardens:
- * Flame -> Frost -> Moss -> Stone -> Astral -> Flame.
+ * Ember -> Frost -> Gale -> Terra -> Astral -> Ember.
  */
 object ElementalAffinityRules {
     const val PET_COUNTER_BONUS_PCT: Double = 0.30
     const val RUNE_FOCUS_BONUS_PCT: Double = 0.10
 
     fun counterFor(enemyElement: PetElement): PetElement = when (enemyElement) {
-        PetElement.FROST -> PetElement.FLAME
-        PetElement.MOSS -> PetElement.FROST
-        PetElement.STONE -> PetElement.MOSS
-        PetElement.ASTRAL -> PetElement.STONE
-        PetElement.FLAME -> PetElement.ASTRAL
+        PetElement.FROST -> PetElement.EMBER
+        PetElement.GALE -> PetElement.FROST
+        PetElement.TERRA -> PetElement.GALE
+        PetElement.ASTRAL -> PetElement.TERRA
+        PetElement.EMBER -> PetElement.ASTRAL
     }
 
     fun evaluateMatchup(

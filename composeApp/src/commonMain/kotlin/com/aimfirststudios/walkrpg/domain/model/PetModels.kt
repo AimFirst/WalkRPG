@@ -57,6 +57,7 @@ data class Pet(
     val level: Int = 1,
     val rarity: PetRarity = PetSpeciesCatalog.infoFor(species).rarity,
     val traits: List<String> = emptyList(),
+    val isAscended: Boolean = false,
 ) : HasSprite {
     val isEgg: Boolean get() = stage == PetStage.EGG
 
@@ -70,7 +71,7 @@ data class Pet(
         get() = speciesInfo.element
 
     val currentStats: PetStats
-        get() = speciesInfo.statsAtLevel(level)
+        get() = speciesInfo.statsAtLevel(level, isAscended = isAscended)
 
     val unlockedTraits: List<PetTrait>
         get() = PetTraitCatalog.unlockedTraitsFor(this)
@@ -116,4 +117,5 @@ data class TribeFusionCodexEntry(
     val parentBSpecies: String,
     val discoveredByPlayerId: String?,
     val discoveredAtEpochMillis: Long = 0L,
+    val ascendedDiscovered: Boolean = false,
 )

@@ -107,7 +107,7 @@ class CombatGambitsAndGiftsTest {
             jobId = swordJob.id,
             outputItemId = EquipmentItem.SunfireBlade.id,
             updatedOutputQuantity = 1L,
-            updatedCraftingSkill = rowanInit.playerSkills.skillOf(rowanInit.player.id, com.kinhearth.domain.catalog.SkillType.CRAFTING),
+            updatedCraftingSkill = rowanInit.playerSkills.skillOf(rowanInit.player.id, com.kinhearth.domain.catalog.SkillType.FORGING),
         )
         backend.equipItem(rowanInit.player.id, EquipmentSlot.WEAPON, EquipmentItem.SunfireBlade.id)
 
